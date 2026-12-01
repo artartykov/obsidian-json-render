@@ -1,8 +1,9 @@
-/*
+.markdown-preview-view .block-language-json-render {
+  margin-block: var(--p-spacing);
+}
 
-This CSS file will be included with your plugin, and
-available in the app when your plugin is enabled.
-
-If your plugin does not need CSS, delete this file.
-
-*/
+.json-render-error-detail {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}

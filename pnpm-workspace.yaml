@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  '@parcel/watcher': false
 
 # Obsidian requires release tags to match the version exactly (no "v" prefix)
 tagVersionPrefix: ''

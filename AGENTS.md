@@ -5,6 +5,7 @@
 - Target: Obsidian Community Plugin (TypeScript → bundled JavaScript).
 - Entry point: `src/main.ts` compiled to `main.js` and loaded by Obsidian.
 - Required release artifacts: `main.js`, `manifest.json`, and optional `styles.css`.
+- At the start of a session, read all ADR files in `docs/adr/` once, and follow their decisions.
 
 ## Environment & tooling
 

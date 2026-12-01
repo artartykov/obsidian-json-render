@@ -8,7 +8,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
-  build:
+  quality:
     runs-on: ubuntu-latest
 
     steps:

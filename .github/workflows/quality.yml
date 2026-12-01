@@ -2,7 +2,7 @@ name: quality
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
     branches: ['**']
     types: [opened, synchronize, reopened, ready_for_review]

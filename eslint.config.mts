@@ -1,6 +1,7 @@
 import obsidianmd from 'eslint-plugin-obsidianmd';
 import globals from 'globals';
 import { globalIgnores, defineConfig } from 'eslint/config';
+import noComments from './scripts/no-comments.mjs';
 
 export default defineConfig(
   globalIgnores([
@@ -8,6 +9,7 @@ export default defineConfig(
     'dist',
     'esbuild.config.mjs',
     'commitlint.config.mjs',
+    'scripts',
     'version-bump.mjs',
     'versions.json',
     'main.js',
@@ -30,4 +32,8 @@ export default defineConfig(
     },
   },
   ...obsidianmd.configs.recommended,
+  {
+    plugins: { 'no-comments': noComments },
+    rules: { 'no-comments/no-comments': 'error' },
+  },
 );

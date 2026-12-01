@@ -1,12 +1,45 @@
-name: Release Obsidian plugin
+name: release
 
 on:
   push:
-    tags:
-      - '*'
+    branches: [main]
 
 jobs:
-  build:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      pr: ${{ steps.rp.outputs.pr }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+
+  versions:
+    needs: release-please
+    if: needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: '${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}' }
+      - run: npm_package_version="$(jq -r .version package.json)" node version-bump.mjs
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898099+github-actions[bot]@users.noreply.github.com'
+          git add manifest.json versions.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: update versions.json'
+            git push
+          fi
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,10 +61,8 @@ jobs:
             main.js
             ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
       - env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
-          gh release create "$tag" \
-            --title="$tag" \
-            --draft \
+          gh release upload "$TAG" \
             main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}

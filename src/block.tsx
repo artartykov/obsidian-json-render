@@ -9,11 +9,14 @@ import {
 import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { registry } from './registry';
+import { PortalContainerContext } from './shadcn/portal';
+import { mountShadow } from './shadow';
 import { parseSpec } from './spec';
 import { StateWriter } from './state-writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private root: Root | null = null;
+  private detachPortals: (() => void) | null = null;
 
   constructor(
     private readonly app: App,
@@ -33,12 +36,16 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
     const store = createStateStore(result.spec.state ?? {});
     this.addChild(new StateWriter(this.app, this.ctx, this.containerEl, this.source, store));
-    this.root = createRoot(this.containerEl.createDiv({ cls: 'json-render' }));
+    const { content, portals, detach } = mountShadow(this.containerEl);
+    this.detachPortals = detach;
+    this.root = createRoot(content);
     this.root.render(
       <StrictMode>
-        <JSONUIProvider registry={registry} store={store}>
-          <Renderer spec={result.spec} registry={registry} />
-        </JSONUIProvider>
+        <PortalContainerContext.Provider value={portals}>
+          <JSONUIProvider registry={registry} store={store}>
+            <Renderer spec={result.spec} registry={registry} />
+          </JSONUIProvider>
+        </PortalContainerContext.Provider>
       </StrictMode>,
     );
   }
@@ -58,5 +65,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   onunload(): void {
     this.root?.unmount();
     this.root = null;
+    this.detachPortals?.();
+    this.detachPortals = null;
   }
 }

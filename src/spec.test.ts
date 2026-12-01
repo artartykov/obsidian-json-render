@@ -53,10 +53,10 @@ describe('parseSpec', () => {
   });
 
   test('rejects invalid prop values', () => {
-    const result = parseSpec(single('Badge', { text: 'x', color: 'neon' }));
+    const result = parseSpec(single('Badge', { text: 'x', variant: 'neon' }));
     expect(result).toEqual({
       ok: false,
-      errors: [expect.stringContaining('elements.a.props (Badge) color:')],
+      errors: [expect.stringContaining('elements.a.props (Badge) variant:')],
     });
   });
 
@@ -65,7 +65,7 @@ describe('parseSpec', () => {
       root: 'a',
       elements: {
         a: { type: 'Stack', props: {}, children: ['b', 'c'] },
-        b: { type: 'Badge', props: { text: 'x', color: 'neon' } },
+        b: { type: 'Badge', props: { text: 'x', variant: 'neon' } },
         c: { type: 'Nope', props: {} },
       },
     });
@@ -73,9 +73,15 @@ describe('parseSpec', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([
-      expect.stringMatching(/^elements\.c\.type: .*"Stack", "Card"/),
-      expect.stringMatching(/^elements\.b\.props \(Badge\) color: /),
+      expect.stringMatching(/^elements\.c\.type: .*"Card", "Stack"/),
+      expect.stringMatching(/^elements\.b\.props \(Badge\) variant: /),
     ]);
+  });
+
+  test('lets nullable props be omitted and accepts className', () => {
+    expect(parseSpec(single('Card', {})).ok).toBe(true);
+    expect(parseSpec(single('Button', { label: 'Go', variant: null })).ok).toBe(true);
+    expect(parseSpec(single('Stack', { className: 'my-snippet' })).ok).toBe(true);
   });
 
   test('rejects unknown props', () => {
@@ -87,7 +93,10 @@ describe('parseSpec', () => {
   });
 
   test('accepts expressions in place of prop values', () => {
-    expect(parseSpec(single('Input', { value: { $bindState: '/name' } })).ok).toBe(true);
+    expect(
+      parseSpec(single('Input', { label: 'Name', name: 'name', value: { $bindState: '/name' } }))
+        .ok,
+    ).toBe(true);
     expect(parseSpec(single('Text', { text: { $state: '/name' } })).ok).toBe(true);
   });
 

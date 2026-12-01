@@ -26,7 +26,7 @@ export class StateWriter extends Component {
       }),
     );
     this.registerDomEvent(this.el, 'focusout', (event) => {
-      if (this.dirty && isTextField(event.target)) this.schedule();
+      if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
   }
 
@@ -50,8 +50,11 @@ export class StateWriter extends Component {
   }
 
   private isTyping(): boolean {
-    const active = this.el.doc.activeElement;
-    return !!active && this.el.contains(active) && isTextField(active);
+    const outer = this.el.doc.activeElement;
+    if (!outer || !this.el.contains(outer)) return false;
+    let active: Element = outer;
+    while (active.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return isTextField(active);
   }
 
   private async flush(): Promise<void> {

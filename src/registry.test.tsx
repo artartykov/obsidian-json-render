@@ -20,41 +20,35 @@ const form = (state: Record<string, unknown>) => ({
   root: 'stack',
   state,
   elements: {
-    stack: { type: 'Stack', props: {}, children: ['name', 'priority', 'done', 'badge'] },
-    name: { type: 'Input', props: { value: { $bindState: '/name' } } },
-    priority: {
-      type: 'Select',
-      props: { value: { $bindState: '/priority' }, options: ['low', 'high'] },
+    stack: { type: 'Stack', props: {}, children: ['name', 'done', 'badge'] },
+    name: { type: 'Input', props: { label: 'Name', name: 'name', value: { $bindState: '/name' } } },
+    done: {
+      type: 'Checkbox',
+      props: { label: 'Done', name: 'done', checked: { $bindState: '/done' } },
     },
-    done: { type: 'Checkbox', props: { label: 'Done', checked: { $bindState: '/done' } } },
-    badge: {
-      type: 'Badge',
-      props: { text: 'Completed', color: 'green' },
-      visible: { $state: '/done' },
-    },
+    badge: { type: 'Badge', props: { text: 'Completed' }, visible: { $state: '/done' } },
   },
 });
 
 describe('registry', () => {
   test('shows bound values from the spec state', () => {
-    const html = render(form({ name: 'Write docs', priority: 'high', done: true }));
+    const html = render(form({ name: 'Write docs', done: true }));
     expect(html).toContain('value="Write docs"');
-    expect(html).toContain('<option value="high" selected="">');
-    expect(html).toContain('checked=""');
-    expect(html).toContain('json-render-badge-green');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('Completed');
   });
 
   test('hides elements whose visibility condition is false', () => {
-    const html = render(form({ name: '', priority: 'low', done: false }));
-    expect(html).not.toContain('checked=""');
+    const html = render(form({ name: '', done: false }));
+    expect(html).toContain('aria-checked="false"');
     expect(html).not.toContain('Completed');
   });
 
-  test('maps button variants to Obsidian classes', () => {
+  test('renders shadcn components', () => {
     const html = render({
       root: 'b',
       elements: { b: { type: 'Button', props: { label: 'Save', variant: 'primary' } } },
     });
-    expect(html).toBe('<button class="json-render-button mod-cta">Save</button>');
+    expect(html).toMatch(/^<button data-slot="button"[^>]*bg-primary[^>]*>Save<\/button>$/);
   });
 });

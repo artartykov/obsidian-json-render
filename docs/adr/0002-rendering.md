@@ -4,4 +4,4 @@
 
 ## Decision
 
-`json-render` code blocks are rendered with Vercel json-render. The plugin defines its own component catalog instead of using a prebuilt library. State changes made through interactive components are saved back to the note, in the block's `state` field.
+`json-render` code blocks are rendered with Vercel json-render. Each block renders inside its own Shadow DOM, styled with Tailwind CSS compiled at build time. Popups render into a separate Shadow DOM attached to the document body. Invalid specs render an error message in the block instead of nothing.

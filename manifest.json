@@ -2,7 +2,7 @@
   "id": "json-render",
   "name": "JSON Render",
   "version": "0.1.0",
-  "minAppVersion": "1.0.0",
+  "minAppVersion": "1.15.1",
   "description": "Render JSON as interactive UI components.",
   "author": "artartykov",
   "authorUrl": "https://github.com/artartykov",

@@ -15,6 +15,7 @@ const context = await esbuild.context({
     js: banner,
   },
   entryPoints: ['src/main.ts'],
+  define: { 'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development') },
   bundle: true,
   external: [
     'obsidian',

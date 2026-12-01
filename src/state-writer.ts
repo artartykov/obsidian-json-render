@@ -4,6 +4,11 @@ import { setStateInSource } from './state-source';
 
 const WRITE_DELAY_MS = 500;
 
+export interface StateWriterOptions {
+  persisted: Record<string, unknown>;
+  onWrite: (source: string) => void;
+}
+
 export class StateWriter extends Component {
   private timer: number | null = null;
   private dirty = false;
@@ -14,6 +19,7 @@ export class StateWriter extends Component {
     private readonly el: HTMLElement,
     private readonly source: string,
     private readonly store: StateStore,
+    private readonly options: StateWriterOptions,
   ) {
     super();
   }
@@ -28,6 +34,10 @@ export class StateWriter extends Component {
     this.registerDomEvent(this.el, 'focusout', (event) => {
       if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
+    if (JSON.stringify(this.store.getSnapshot()) !== JSON.stringify(this.options.persisted)) {
+      this.dirty = true;
+      this.schedule();
+    }
   }
 
   onunload(): void {
@@ -68,9 +78,12 @@ export class StateWriter extends Component {
       const lines = data.split('\n');
       const body = lines.slice(section.lineStart + 1, section.lineEnd).join('\n');
       if (body !== this.source) return data;
+      const updated = setStateInSource(body, state);
+      if (updated === body) return data;
+      this.options.onWrite(updated);
       return [
         ...lines.slice(0, section.lineStart + 1),
-        setStateInSource(body, state),
+        updated,
         ...lines.slice(section.lineEnd),
       ].join('\n');
     });

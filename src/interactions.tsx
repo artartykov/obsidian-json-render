@@ -5,8 +5,7 @@ import { PortalOwnerContext } from './shadcn/portal';
 
 const PRESS_ATTR = 'data-json-render-press';
 
-const NATIVE_CONTROLS =
-  'button, a[href], input, textarea, select, summary, [tabindex]:not([tabindex="-1"])';
+const NATIVE_TAGS = 'button, a[href], input, textarea, select, summary';
 
 interface Context {
   on: (event: string) => EventHandle;
@@ -129,9 +128,9 @@ function wanted(decoration: Decoration, leaf: boolean): Map<string, string> {
   const { box } = decoration;
   const result = new Map<string, string>();
   result.set(PRESS_ATTR, '');
-  const ownControls =
-    box.matches(NATIVE_CONTROLS) || (leaf && box.querySelector(CONTROLS) !== null);
-  if (ownControls && !decoration.values.has(PRESSABLE_ATTR)) return result;
+  const tabindex = original(decoration, 'tabindex');
+  const native = box.matches(NATIVE_TAGS) || (tabindex !== null && tabindex !== '-1');
+  if (native || (leaf && box.querySelector(CONTROLS) !== null)) return result;
   result.set(PRESSABLE_ATTR, '');
   result.set('tabindex', '0');
   const role = original(decoration, 'role');

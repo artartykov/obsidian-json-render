@@ -34,7 +34,10 @@ export const CONTROLS = `${CLICK_CONTROLS}, [tabindex]:not([tabindex="-1"])`;
 
 export const INTERACTIVE_ROLE_SET = new Set(INTERACTIVE_ROLES);
 
-export const KEY_ACTIVATED = `button, summary, input:is(${BUTTON_INPUTS})`;
+export const ENTER_CLICKS =
+  'button, summary, a[href], input:is([type="button"], [type="submit"], [type="reset"])';
+
+export const SPACE_CLICKS = `button, summary, input:is(${BUTTON_INPUTS})`;
 
 export const POPUP_TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"]';
 
@@ -78,7 +81,7 @@ export function usedBy(
     if (node.parentElement === wrapper) break;
     if (node.hasAttribute(PRESSABLE_ATTR)) continue;
     if (node.tagName === 'LABEL') {
-      if ((node as HTMLLabelElement).control) return true;
+      if (labelsInside(node, area)) return true;
       continue;
     }
     if (node.matches(controls)) return true;
@@ -103,14 +106,14 @@ export function keyTarget(
   if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
   const own = element.parentElement === wrapper || (leaf && !!wrapper?.contains(element));
   if (!own) return null;
-  const clicks = element.matches(KEY_ACTIVATED) || (key === 'Enter' && element.matches('a[href]'));
+  const clicks = element.matches(key === 'Enter' ? ENTER_CLICKS : SPACE_CLICKS);
   return { kind: clicks ? 'native' : 'plain', element };
 }
 
 export function forwardsToControl(event: Event, area: Element): boolean {
   for (const node of event.composedPath()) {
     if (node === area || !isElement(node)) break;
-    if (node.tagName === 'LABEL') return (node as HTMLLabelElement).control !== null;
+    if (node.tagName === 'LABEL') return labelsInside(node, area);
   }
   return false;
 }
@@ -118,14 +121,23 @@ export function forwardsToControl(event: Event, area: Element): boolean {
 export function onControl(event: Event, area: Element): boolean {
   for (const node of event.composedPath()) {
     if (node === area || !isElement(node)) break;
-    if (node.tagName === 'LABEL' && (node as HTMLLabelElement).control) return true;
+    if (node.tagName === 'LABEL' && labelsInside(node, area)) return true;
     if (isControl(node)) return true;
   }
   return false;
 }
 
-export function opensPopup(event: Event): boolean {
-  return event.composedPath().some((node) => isElement(node) && node.matches(POPUP_TRIGGERS));
+export function opensPopup(event: Event, area: Element): boolean {
+  for (const node of event.composedPath()) {
+    if (node === area || !isElement(node)) break;
+    if (node.matches(POPUP_TRIGGERS)) return true;
+  }
+  return false;
+}
+
+function labelsInside(label: Element, area: Element): boolean {
+  const control = (label as HTMLLabelElement).control;
+  return control !== null && area.contains(control);
 }
 
 export function isControl(node: Element): boolean {

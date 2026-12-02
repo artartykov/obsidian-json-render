@@ -20,6 +20,7 @@ import {
 import { selectingText } from './selection';
 
 const DRAG_SLOP_PX = 10;
+const OTHER_KEY_MS = 1000;
 
 export { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR } from './press-dom';
 
@@ -43,11 +44,15 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
   current.current = { press, preventDefault: options.preventDefault };
   const state = useRef({
     down: null as { x: number; y: number } | null,
-    keyClick: null as Element | null,
+    keyClick: 0,
+    keyClickArmed: false,
+    otherKey: 0,
+    otherKeyDown: false,
     spaceTarget: null as Element | null,
     spacePressed: false,
     pointerPressed: false,
     pointerUsed: false,
+    selfPrevented: null as Event | null,
   }).current;
 
   const run = async () => {
@@ -62,10 +67,11 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     void run();
   };
 
-  const armKeyClick = (element: Element) => {
-    state.keyClick = element;
+  const armKeyClick = () => {
+    const id = ++state.keyClick;
+    state.keyClickArmed = true;
     window.setTimeout(() => {
-      if (state.keyClick === element) state.keyClick = null;
+      if (state.keyClick === id) state.keyClickArmed = false;
     }, 0);
   };
 
@@ -100,10 +106,29 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     },
 
     onPointerDownCapture: (event: PointerEvent) => {
-      if (!current.current.preventDefault || event.button !== 0) return;
+      if (!leaf || !current.current.preventDefault || event.button !== 0) return;
       const native = event.nativeEvent;
       const area = scope(native);
-      if (area && !nested(native, area)) event.preventDefault();
+      if (!area || nested(native, area) || event.defaultPrevented) return;
+      event.preventDefault();
+      state.selfPrevented = native;
+    },
+
+    onKeyDownCapture: (event: KeyboardEvent) => {
+      if (!generatesClicks(event) || !scope(event.nativeEvent)) return;
+      const id = ++state.otherKey;
+      state.otherKeyDown = true;
+      window.setTimeout(() => {
+        if (state.otherKey === id) state.otherKeyDown = false;
+      }, OTHER_KEY_MS);
+    },
+
+    onKeyUpCapture: (event: KeyboardEvent) => {
+      if (!generatesClicks(event) || !state.otherKeyDown) return;
+      const id = state.otherKey;
+      window.setTimeout(() => {
+        if (state.otherKey === id) state.otherKeyDown = false;
+      }, 0);
     },
 
     onClick: (event: MouseEvent) => {
@@ -111,8 +136,8 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       const area = scope(native);
       if (!area || handled.has(native) || event.button !== 0) return;
       handled.add(native);
-      if (event.detail === 0 && state.keyClick) {
-        state.keyClick = null;
+      if (event.detail === 0 && (state.keyClickArmed || state.otherKeyDown)) {
+        state.keyClickArmed = false;
         return;
       }
       if (state.pointerPressed && event.detail > 0) {
@@ -140,7 +165,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       const taken = event.defaultPrevented;
       const clicks = target.kind === 'native';
       if (!modified(event) && (!clicks || current.current.preventDefault)) event.preventDefault();
-      if (event.key === 'Enter' && clicks && !event.defaultPrevented) armKeyClick(target.element);
+      if (event.key === 'Enter' && clicks && !event.defaultPrevented) armKeyClick();
       if (modified(event) || event.repeat) return;
       if (event.key === ' ') {
         state.spacePressed = clicks && taken;
@@ -162,7 +187,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       const target = pressTarget(event, area);
       if (!target) return;
       handled.add(native);
-      if (target.kind === 'native') armKeyClick(target.element);
+      if (target.kind === 'native') armKeyClick();
       if (spacePressed || modified(event) || target.element !== spaceTarget) return;
       if (current.current.preventDefault) event.preventDefault();
       fire();
@@ -173,14 +198,11 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       const area = scope(native);
       if (!area) return;
       state.down = { x: event.clientX, y: event.clientY };
-      state.pointerUsed = event.defaultPrevented;
+      const taken = event.defaultPrevented && state.selfPrevented !== native;
+      state.selfPrevented = null;
+      state.pointerUsed = taken;
       state.pointerPressed = false;
-      if (
-        ownControl(native) &&
-        opensPopup(native, area) &&
-        event.defaultPrevented &&
-        event.button === 0
-      ) {
+      if (ownControl(native) && opensPopup(native, area) && taken && event.button === 0) {
         state.pointerPressed = true;
         fire();
       }
@@ -188,6 +210,10 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
   };
 
   return { ref, listeners };
+}
+
+function generatesClicks(event: KeyboardEvent): boolean {
+  return !['Enter', ' ', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key);
 }
 
 function modified(event: KeyboardEvent): boolean {

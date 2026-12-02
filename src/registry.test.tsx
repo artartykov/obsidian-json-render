@@ -1,7 +1,7 @@
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { registry } from './registry';
 import { parseSpec } from './spec';
 
@@ -71,5 +71,18 @@ describe('registry', () => {
     });
     expect(html).not.toContain(wrapper);
     expect(render(form({ name: '', done: false }))).not.toContain(wrapper);
+  });
+
+  test('keeps catalog slot checks', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render({
+      root: 'card',
+      elements: {
+        card: { type: 'Card', props: {}, slots: { footer: ['text'] } },
+        text: { type: 'Text', props: { text: 'x' } },
+      },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown slot "footer"'));
+    warn.mockRestore();
   });
 });

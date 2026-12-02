@@ -1,10 +1,12 @@
-import type {
-  ComponentRegistry,
-  ComponentRenderer,
-  ComponentRenderProps,
-} from '@json-render/react';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { attachGestures, PRESSABLE_ATTR, type GestureHandlers } from './gestures';
+import type { EventHandle } from '@json-render/react';
+import { useEffect, type ReactNode } from 'react';
+import {
+  CONTROLS,
+  INTERACTIVE_ROLE_SET,
+  PRESSABLE_ATTR,
+  useGestures,
+  type GestureHandlers,
+} from './gestures';
 
 const PRESS_ATTR = 'data-json-render-press';
 const CONTEXT_MENU_ATTR = 'data-json-render-context-menu';
@@ -12,29 +14,33 @@ const CONTEXT_MENU_ATTR = 'data-json-render-context-menu';
 const NATIVE_CONTROLS =
   'button, a[href], input, textarea, select, summary, [tabindex]:not([tabindex="-1"])';
 
-export function withInteractions(
-  registry: ComponentRegistry,
-  ownEvents: Record<string, readonly string[] | undefined>,
-): ComponentRegistry {
-  return Object.fromEntries(
-    Object.entries(registry).map(([name, component]) => [
-      name,
-      interactive(component, ownEvents[name] ?? []),
-    ]),
-  );
+interface Context {
+  on: (event: string) => EventHandle;
 }
 
-function interactive(
-  Component: ComponentRenderer,
-  ownEvents: readonly string[],
-): ComponentRenderer {
-  const handle = (props: ComponentRenderProps, event: string) => {
-    const binding = props.on(event);
+type ComponentFn = (context: Context) => ReactNode;
+
+export function withInteractions<T extends object>(
+  components: T,
+  ownEvents: Record<string, readonly string[] | undefined>,
+): T {
+  const entries = Object.entries(components as unknown as Record<string, ComponentFn>);
+  return Object.fromEntries(
+    entries.map(([name, component]) => [name, interactive(component, ownEvents[name] ?? [])]),
+  ) as T;
+}
+
+function interactive(component: ComponentFn, ownEvents: readonly string[]): ComponentFn {
+  const handle = (context: Context, event: string) => {
+    const binding = context.on(event);
     return binding.bound && !ownEvents.includes(event) ? binding.emit : null;
   };
-  return function Interactive(props: ComponentRenderProps) {
-    const handlers = { press: handle(props, 'press'), contextMenu: handle(props, 'contextMenu') };
-    const rendered = <Component {...props} />;
+  return (context) => {
+    const handlers = {
+      press: handle(context, 'press'),
+      contextMenu: handle(context, 'contextMenu'),
+    };
+    const rendered = component(context);
     if (!handlers.press && !handlers.contextMenu) return rendered;
     return <InteractionTarget handlers={handlers}>{rendered}</InteractionTarget>;
   };
@@ -47,24 +53,16 @@ function InteractionTarget({
   handlers: GestureHandlers;
   children: ReactNode;
 }): ReactNode {
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const handlersRef = useRef(handlers);
-  handlersRef.current = handlers;
+  const { ref, listeners } = useGestures(handlers);
 
   useEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (!wrapper) return;
-    return attachGestures(wrapper, () => handlersRef.current);
-  }, []);
-
-  useEffect(() => {
-    const box = wrapperRef.current?.firstElementChild;
+    const box = ref.current?.firstElementChild;
     if (!(box instanceof HTMLElement)) return;
     return decorate(box, handlers);
   });
 
   return (
-    <div ref={wrapperRef} style={{ display: 'contents' }}>
+    <div ref={ref} style={{ display: 'contents' }} {...listeners}>
       {children}
     </div>
   );
@@ -75,13 +73,14 @@ function decorate(box: HTMLElement, handlers: GestureHandlers): () => void {
   const before = { tabindex: box.getAttribute('tabindex'), role: box.getAttribute('role') };
   const marks = [
     ...(native ? [] : [PRESSABLE_ATTR]),
-    ...(!native && handlers.press ? [PRESS_ATTR] : []),
+    ...(handlers.press ? [PRESS_ATTR] : []),
     ...(handlers.contextMenu ? [CONTEXT_MENU_ATTR] : []),
   ];
   for (const mark of marks) box.setAttribute(mark, '');
   if (!native) {
     box.setAttribute('tabindex', '0');
-    if (before.role === null) box.setAttribute('role', 'button');
+    const interactiveRole = before.role !== null && INTERACTIVE_ROLE_SET.has(before.role);
+    if (!interactiveRole && !box.querySelector(CONTROLS)) box.setAttribute('role', 'button');
   }
   return () => {
     for (const mark of marks) box.removeAttribute(mark);

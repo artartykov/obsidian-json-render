@@ -4,4 +4,4 @@
 
 ## Decision
 
-Every element can emit interaction events. An event is added only if mouse, touch and keyboard can all fire it. An event never takes a gesture the element already uses. Only the innermost bound element fires. A bound element is focusable and announced as interactive; an unbound one behaves as before.
+Any element can have `press` and `contextMenu`. Both work with mouse, touch and keyboard: `press` is a click, a tap or Enter, and `contextMenu` is a right click, a long press or Shift+F10. A component that already has one of these events keeps its own. An element bound to `press` or `contextMenu` can be focused with Tab and is announced as a button unless it contains other controls. Other elements are unchanged. Nested controls and nested elements with the same event handle it themselves.

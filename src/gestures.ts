@@ -1,3 +1,13 @@
+import {
+  useEffect,
+  useRef,
+  type DOMAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
+
 export interface GestureHandlers {
   press: (() => void) | null;
   contextMenu: (() => void) | null;
@@ -5,154 +15,225 @@ export interface GestureHandlers {
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 10;
+const MENU_DEDUPE_MS = 1000;
+
+const INTERACTIVE_ROLES = [
+  'button',
+  'link',
+  'checkbox',
+  'switch',
+  'radio',
+  'tab',
+  'menuitem',
+  'option',
+  'combobox',
+  'slider',
+  'spinbutton',
+  'textbox',
+];
+
+const EDITABLE = 'input, textarea, [contenteditable=""], [contenteditable="true"]';
 
 const CLICK_CONTROLS = [
   'button',
   'a[href]',
-  'input',
-  'textarea',
   'select',
-  'label',
   'summary',
-  '[contenteditable=""]',
-  '[contenteditable="true"]',
-  ...[
-    'button',
-    'link',
-    'checkbox',
-    'switch',
-    'radio',
-    'tab',
-    'menuitem',
-    'option',
-    'combobox',
-    'slider',
-    'spinbutton',
-    'textbox',
-  ].map((role) => `[role="${role}"]`),
+  EDITABLE,
+  ...INTERACTIVE_ROLES.map((role) => `[role="${role}"]`),
 ].join(',');
 
-const MENU_CONTROLS = 'input, textarea, [contenteditable=""], [contenteditable="true"]';
+export const CONTROLS = `${CLICK_CONTROLS}, [tabindex]:not([tabindex="-1"])`;
+
+export const INTERACTIVE_ROLE_SET = new Set(INTERACTIVE_ROLES);
+
+const PORTAL_PANELS = '[role="dialog"], [role="alertdialog"]';
 
 export const PRESSABLE_ATTR = 'data-json-render-pressable';
 
 const handled = new WeakSet<Event>();
 
-export function attachGestures(wrapper: HTMLElement, handlers: () => GestureHandlers): () => void {
-  let timer: number | null = null;
-  let origin: { x: number; y: number } | null = null;
-  let longPressAt = -Infinity;
-  let suppressClick = false;
+interface Gestures {
+  ref: RefObject<HTMLDivElement | null>;
+  listeners: DOMAttributes<HTMLDivElement>;
+}
+
+export function useGestures(handlers: GestureHandlers): Gestures {
+  const ref = useRef<HTMLDivElement>(null);
+  const current = useRef(handlers);
+  current.current = handlers;
+  const state = useRef({
+    timer: null as number | null,
+    origin: null as { x: number; y: number } | null,
+    menuAt: -Infinity,
+    suppressClick: false,
+    pointerUsed: false,
+  }).current;
 
   const cancelLongPress = () => {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    origin = null;
+    if (state.timer !== null) window.clearTimeout(state.timer);
+    state.timer = null;
+    state.origin = null;
   };
 
-  const onClickCapture = (event: MouseEvent) => {
-    if (!suppressClick) return;
-    suppressClick = false;
-    event.preventDefault();
-    event.stopPropagation();
+  useEffect(() => cancelLongPress, []);
+
+  const scope = (event: Event): Element | null => {
+    const wrapper = ref.current;
+    return wrapper ? scopeOf(event, wrapper) : null;
   };
 
-  const onClick = (event: MouseEvent) => {
-    const { press } = handlers();
-    if (!press || handled.has(event) || event.button !== 0) return;
-    handled.add(event);
-    if (usedBy(event, wrapper, CLICK_CONTROLS) || selectingText(wrapper)) return;
-    press();
-  };
+  const used = (event: Event, area: Element, controls: string): boolean =>
+    usedBy(event, area, ref.current, controls);
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    const { press } = handlers();
-    if (!press || handled.has(event) || !isPressableTarget(event)) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    handled.add(event);
-    if (event.key === 'Enter') press();
-  };
-
-  const onKeyUp = (event: KeyboardEvent) => {
-    const { press } = handlers();
-    if (!press || handled.has(event) || event.key !== ' ' || !isPressableTarget(event)) return;
-    handled.add(event);
-    press();
-  };
-
-  const onContextMenu = (event: MouseEvent) => {
-    const { contextMenu } = handlers();
-    if (!contextMenu || handled.has(event) || usedBy(event, wrapper, MENU_CONTROLS)) return;
-    handled.add(event);
-    event.preventDefault();
-    event.stopPropagation();
-    if (performance.now() - longPressAt < LONG_PRESS_MS * 2) return;
-    if (origin !== null) suppressClick = true;
-    cancelLongPress();
+  const fireLongPressMenu = (contextMenu: () => void) => {
+    state.menuAt = performance.now();
     contextMenu();
   };
 
-  const onPointerDown = (event: PointerEvent) => {
-    suppressClick = false;
-    if (event.pointerType !== 'touch' || !handlers().contextMenu || handled.has(event)) return;
-    if (usedBy(event, wrapper, MENU_CONTROLS)) return;
-    handled.add(event);
-    cancelLongPress();
-    origin = { x: event.clientX, y: event.clientY };
-    timer = window.setTimeout(() => {
-      timer = null;
-      longPressAt = performance.now();
-      suppressClick = true;
-      clearSelection(wrapper);
-      handlers().contextMenu?.();
-    }, LONG_PRESS_MS);
-  };
+  const listeners: DOMAttributes<HTMLDivElement> = {
+    onClickCapture: (event: MouseEvent) => {
+      if (!state.suppressClick || event.detail === 0) return;
+      state.suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
 
-  const onPointerMove = (event: PointerEvent) => {
-    if (origin === null) return;
-    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > LONG_PRESS_SLOP_PX)
+    onClick: (event: MouseEvent) => {
+      const native = event.nativeEvent;
+      const { press } = current.current;
+      const area = scope(native);
+      if (!press || !area || handled.has(native) || event.button !== 0) return;
+      handled.add(native);
+      const pointerUsed = state.pointerUsed && event.detail > 0;
+      state.pointerUsed = false;
+      if (pointerUsed || used(native, area, CLICK_CONTROLS) || selectingText(area)) return;
+      press();
+    },
+
+    onKeyDown: (event: KeyboardEvent) => {
+      const native = event.nativeEvent;
+      const area = scope(native);
+      if (!area || handled.has(native)) return;
+      const { press, contextMenu } = current.current;
+      if (contextMenu && isMenuKey(event)) {
+        if (used(native, area, EDITABLE)) return;
+        handled.add(native);
+        event.preventDefault();
+        event.stopPropagation();
+        contextMenu();
+        return;
+      }
+      if (!press || (event.key !== 'Enter' && event.key !== ' ')) return;
+      if (!isPressableTarget(native, area)) return;
+      handled.add(native);
+      event.preventDefault();
+      if (event.key === 'Enter') press();
+    },
+
+    onKeyUp: (event: KeyboardEvent) => {
+      const native = event.nativeEvent;
+      const { press } = current.current;
+      const area = scope(native);
+      if (!press || !area || handled.has(native) || event.key !== ' ') return;
+      if (!isPressableTarget(native, area)) return;
+      handled.add(native);
+      press();
+    },
+
+    onContextMenu: (event: MouseEvent) => {
+      const native = event.nativeEvent;
+      const { contextMenu } = current.current;
+      const area = scope(native);
+      if (!contextMenu || !area || handled.has(native) || used(native, area, EDITABLE)) return;
+      handled.add(native);
+      event.preventDefault();
+      event.stopPropagation();
+      if (performance.now() - state.menuAt < MENU_DEDUPE_MS) {
+        state.menuAt = -Infinity;
+        return;
+      }
+      if (state.origin !== null) state.suppressClick = true;
       cancelLongPress();
+      contextMenu();
+    },
+
+    onPointerDown: (event: PointerEvent) => {
+      const native = event.nativeEvent;
+      const area = scope(native);
+      if (!area) return;
+      state.suppressClick = false;
+      state.pointerUsed = event.defaultPrevented;
+      if (event.pointerType === 'mouse' || !current.current.contextMenu) return;
+      if (handled.has(native) || used(native, area, EDITABLE)) return;
+      handled.add(native);
+      cancelLongPress();
+      state.origin = { x: event.clientX, y: event.clientY };
+      state.timer = window.setTimeout(() => {
+        state.timer = null;
+        state.suppressClick = true;
+        clearSelection(area);
+        const { contextMenu } = current.current;
+        if (contextMenu) fireLongPressMenu(contextMenu);
+      }, LONG_PRESS_MS);
+    },
+
+    onPointerMove: (event: PointerEvent) => {
+      const { origin } = state;
+      if (origin === null) return;
+      if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > LONG_PRESS_SLOP_PX)
+        cancelLongPress();
+    },
+
+    onPointerUp: cancelLongPress,
+    onPointerCancel: cancelLongPress,
   };
 
-  const listeners: [string, EventListener][] = [
-    ['click', onClick as EventListener],
-    ['keydown', onKeyDown as EventListener],
-    ['keyup', onKeyUp as EventListener],
-    ['contextmenu', onContextMenu as EventListener],
-    ['pointerdown', onPointerDown as EventListener],
-    ['pointermove', onPointerMove as EventListener],
-    ['pointerup', cancelLongPress],
-    ['pointercancel', cancelLongPress],
-  ];
-  for (const [type, listener] of listeners) wrapper.addEventListener(type, listener);
-  wrapper.addEventListener('click', onClickCapture as EventListener, true);
-  return () => {
-    cancelLongPress();
-    for (const [type, listener] of listeners) wrapper.removeEventListener(type, listener);
-    wrapper.removeEventListener('click', onClickCapture as EventListener, true);
-  };
+  return { ref, listeners };
 }
 
-function usedBy(event: Event, wrapper: HTMLElement, controls: string): boolean {
+function scopeOf(event: Event, wrapper: HTMLElement): Element | null {
+  const path = event.composedPath();
+  if (path.includes(wrapper)) return wrapper;
+  if (wrapper.firstElementChild) return null;
+  for (const node of path) {
+    if (node instanceof Element && node.matches(PORTAL_PANELS)) return node;
+  }
+  return null;
+}
+
+function usedBy(
+  event: Event,
+  area: Element,
+  wrapper: HTMLElement | null,
+  controls: string,
+): boolean {
   for (const node of event.composedPath()) {
-    if (node === wrapper) return false;
-    if (!(node instanceof Element)) continue;
+    if (node === area || !(node instanceof Element)) break;
+    if (node.parentElement === wrapper) break;
     if (node.hasAttribute(PRESSABLE_ATTR)) continue;
+    if (node.tagName === 'LABEL') {
+      if ((node as HTMLLabelElement).control) return true;
+      continue;
+    }
     if (node.matches(controls)) return true;
   }
   return false;
 }
 
-function isPressableTarget(event: KeyboardEvent): boolean {
-  const target = event.composedPath()[0];
-  return target instanceof Element && target.hasAttribute(PRESSABLE_ATTR);
+function isMenuKey(event: KeyboardEvent): boolean {
+  return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
 }
 
-function selectionOf(wrapper: HTMLElement): Selection | null {
-  const root = wrapper.getRootNode();
+function isPressableTarget(event: Event, area: Element): boolean {
+  const target = event.composedPath()[0];
+  return target instanceof Element && (target.hasAttribute(PRESSABLE_ATTR) || target === area);
+}
+
+function selectionOf(area: Element): Selection | null {
+  const root = area.getRootNode();
   const fromShadow = root.instanceOf(ShadowRoot) ? shadowSelection(root) : null;
-  return fromShadow ?? wrapper.doc.getSelection();
+  return fromShadow ?? area.doc.getSelection();
 }
 
 function shadowSelection(root: ShadowRoot): Selection | null {
@@ -160,13 +241,13 @@ function shadowSelection(root: ShadowRoot): Selection | null {
   return getter ? getter.call(root) : null;
 }
 
-function selectingText(wrapper: HTMLElement): boolean {
-  const selection = selectionOf(wrapper);
+function selectingText(area: Element): boolean {
+  const selection = selectionOf(area);
   if (!selection || selection.isCollapsed || selection.toString().trim() === '') return false;
   const anchor = selection.anchorNode;
-  return anchor !== null && wrapper.contains(anchor);
+  return anchor !== null && area.contains(anchor);
 }
 
-function clearSelection(wrapper: HTMLElement): void {
-  if (selectingText(wrapper)) selectionOf(wrapper)?.removeAllRanges();
+function clearSelection(area: Element): void {
+  if (selectingText(area)) selectionOf(area)?.removeAllRanges();
 }

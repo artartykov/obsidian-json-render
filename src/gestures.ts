@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
+import { PORTAL_OWNER_ATTR } from './shadcn/portal';
 
 export interface GestureHandlers {
   press: (() => void) | null;
@@ -15,7 +16,9 @@ export interface GestureHandlers {
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 10;
-const MENU_DEDUPE_MS = 1000;
+const LONG_PRESS_MENU_DEDUPE_MS = 1000;
+const KEY_MENU_DEDUPE_MS = 300;
+const KEY_CLICK_MS = 500;
 
 const INTERACTIVE_ROLES = [
   'button',
@@ -58,14 +61,18 @@ interface Gestures {
   listeners: DOMAttributes<HTMLDivElement>;
 }
 
-export function useGestures(handlers: GestureHandlers): Gestures {
+export function useGestures(handlers: GestureHandlers, owner: string): Gestures {
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef(handlers);
   current.current = handlers;
   const state = useRef({
     timer: null as number | null,
     origin: null as { x: number; y: number } | null,
-    menuAt: -Infinity,
+    skipMenuUntil: 0,
+    keyMenu: false,
+    keyClickUntil: 0,
+    spacePressed: false,
+    pointerPressed: false,
     suppressClick: false,
     pointerUsed: false,
   }).current;
@@ -80,16 +87,13 @@ export function useGestures(handlers: GestureHandlers): Gestures {
 
   const scope = (event: Event): Element | null => {
     const wrapper = ref.current;
-    return wrapper ? scopeOf(event, wrapper) : null;
+    return wrapper ? scopeOf(event, wrapper, owner) : null;
   };
 
   const used = (event: Event, area: Element, controls: string): boolean =>
     usedBy(event, area, ref.current, controls);
 
-  const fireLongPressMenu = (contextMenu: () => void) => {
-    state.menuAt = performance.now();
-    contextMenu();
-  };
+  const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current);
 
   const listeners: DOMAttributes<HTMLDivElement> = {
     onClickCapture: (event: MouseEvent) => {
@@ -105,7 +109,16 @@ export function useGestures(handlers: GestureHandlers): Gestures {
       const area = scope(native);
       if (!press || !area || handled.has(native) || event.button !== 0) return;
       handled.add(native);
-      const pointerUsed = state.pointerUsed && event.detail > 0;
+      if (event.detail === 0 && performance.now() < state.keyClickUntil) {
+        state.keyClickUntil = 0;
+        return;
+      }
+      if (state.pointerPressed && event.detail > 0) {
+        state.pointerPressed = false;
+        return;
+      }
+      const ownControl = boxOf(native, ref.current)?.matches(CLICK_CONTROLS) ?? false;
+      const pointerUsed = state.pointerUsed && event.detail > 0 && !ownControl;
       state.pointerUsed = false;
       if (pointerUsed || used(native, area, CLICK_CONTROLS) || selectingText(area)) return;
       press();
@@ -121,23 +134,42 @@ export function useGestures(handlers: GestureHandlers): Gestures {
         handled.add(native);
         event.preventDefault();
         event.stopPropagation();
+        state.keyMenu = true;
+        state.skipMenuUntil = performance.now() + KEY_MENU_DEDUPE_MS;
         contextMenu();
         return;
       }
       if (!press || (event.key !== 'Enter' && event.key !== ' ')) return;
-      if (!isPressableTarget(native, area)) return;
+      const target = pressTarget(native, area);
+      if (!target) return;
       handled.add(native);
-      event.preventDefault();
-      if (event.key === 'Enter') press();
+      const taken = event.defaultPrevented;
+      if (target === 'plain') event.preventDefault();
+      state.spacePressed = event.key === ' ' && target === 'native' && taken;
+      if (event.key !== 'Enter' && !state.spacePressed) return;
+      if (target === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+      press();
     },
 
     onKeyUp: (event: KeyboardEvent) => {
       const native = event.nativeEvent;
+      if (state.keyMenu && (event.key === 'ContextMenu' || event.key === 'F10')) {
+        state.keyMenu = false;
+        state.skipMenuUntil = performance.now() + KEY_MENU_DEDUPE_MS;
+        event.preventDefault();
+        return;
+      }
       const { press } = current.current;
       const area = scope(native);
+      if (event.key === ' ' && state.spacePressed) {
+        state.spacePressed = false;
+        return;
+      }
       if (!press || !area || handled.has(native) || event.key !== ' ') return;
-      if (!isPressableTarget(native, area)) return;
+      const target = pressTarget(native, area);
+      if (!target) return;
       handled.add(native);
+      if (target === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
       press();
     },
 
@@ -149,8 +181,8 @@ export function useGestures(handlers: GestureHandlers): Gestures {
       handled.add(native);
       event.preventDefault();
       event.stopPropagation();
-      if (performance.now() - state.menuAt < MENU_DEDUPE_MS) {
-        state.menuAt = -Infinity;
+      if (performance.now() < state.skipMenuUntil) {
+        state.skipMenuUntil = 0;
         return;
       }
       if (state.origin !== null) state.suppressClick = true;
@@ -164,6 +196,13 @@ export function useGestures(handlers: GestureHandlers): Gestures {
       if (!area) return;
       state.suppressClick = false;
       state.pointerUsed = event.defaultPrevented;
+      state.pointerPressed = false;
+      const { press } = current.current;
+      const ownControl = boxOf(native, ref.current)?.matches(CLICK_CONTROLS) ?? false;
+      if (press && ownControl && event.defaultPrevented && event.button === 0) {
+        state.pointerPressed = true;
+        press();
+      }
       if (event.pointerType === 'mouse' || !current.current.contextMenu) return;
       if (handled.has(native) || used(native, area, EDITABLE)) return;
       handled.add(native);
@@ -173,8 +212,8 @@ export function useGestures(handlers: GestureHandlers): Gestures {
         state.timer = null;
         state.suppressClick = true;
         clearSelection(area);
-        const { contextMenu } = current.current;
-        if (contextMenu) fireLongPressMenu(contextMenu);
+        state.skipMenuUntil = performance.now() + LONG_PRESS_MENU_DEDUPE_MS;
+        current.current.contextMenu?.();
       }, LONG_PRESS_MS);
     },
 
@@ -192,12 +231,23 @@ export function useGestures(handlers: GestureHandlers): Gestures {
   return { ref, listeners };
 }
 
-function scopeOf(event: Event, wrapper: HTMLElement): Element | null {
+function scopeOf(event: Event, wrapper: HTMLElement, owner: string): Element | null {
   const path = event.composedPath();
   if (path.includes(wrapper)) return wrapper;
   if (wrapper.firstElementChild) return null;
+  let panel: Element | null = null;
   for (const node of path) {
-    if (node instanceof Element && node.matches(PORTAL_PANELS)) return node;
+    if (!(node instanceof Element)) continue;
+    if (!panel && node.matches(PORTAL_PANELS)) panel = node;
+    if (node.hasAttribute(PORTAL_OWNER_ATTR))
+      return node.getAttribute(PORTAL_OWNER_ATTR) === owner ? panel : null;
+  }
+  return null;
+}
+
+function boxOf(event: Event, wrapper: HTMLElement | null): Element | null {
+  for (const node of event.composedPath()) {
+    if (node instanceof Element && node.parentElement === wrapper) return node;
   }
   return null;
 }
@@ -225,9 +275,15 @@ function isMenuKey(event: KeyboardEvent): boolean {
   return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
 }
 
-function isPressableTarget(event: Event, area: Element): boolean {
+function keyTarget(
+  event: Event,
+  area: Element,
+  wrapper: HTMLElement | null,
+): 'plain' | 'native' | null {
   const target = event.composedPath()[0];
-  return target instanceof Element && (target.hasAttribute(PRESSABLE_ATTR) || target === area);
+  if (!(target instanceof Element) || target.matches(EDITABLE)) return null;
+  if (target.hasAttribute(PRESSABLE_ATTR) || target === area) return 'plain';
+  return target.parentElement === wrapper ? 'native' : null;
 }
 
 function selectionOf(area: Element): Selection | null {

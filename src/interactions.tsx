@@ -1,5 +1,5 @@
 import type { EventHandle } from '@json-render/react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import {
   CONTROLS,
   INTERACTIVE_ROLE_SET,
@@ -7,6 +7,7 @@ import {
   useGestures,
   type GestureHandlers,
 } from './gestures';
+import { PortalOwnerContext } from './shadcn/portal';
 
 const PRESS_ATTR = 'data-json-render-press';
 const CONTEXT_MENU_ATTR = 'data-json-render-context-menu';
@@ -53,43 +54,92 @@ function InteractionTarget({
   handlers: GestureHandlers;
   children: ReactNode;
 }): ReactNode {
-  const { ref, listeners } = useGestures(handlers);
+  const owner = useId();
+  const { ref, listeners } = useGestures(handlers, owner);
+  const decoration = useRef<Decoration | null>(null);
+  const hasPress = handlers.press !== null;
+  const hasMenu = handlers.contextMenu !== null;
 
   useEffect(() => {
     const box = ref.current?.firstElementChild;
+    const current = decoration.current;
+    if (current && current.box !== box) {
+      undecorate(current);
+      decoration.current = null;
+    }
     if (!(box instanceof HTMLElement)) return;
-    return decorate(box, handlers);
+    decoration.current ??= { box, originals: new Map(), values: new Map() };
+    decorate(decoration.current, wanted(decoration.current, hasPress, hasMenu));
   });
 
+  useEffect(
+    () => () => {
+      if (decoration.current) undecorate(decoration.current);
+      decoration.current = null;
+    },
+    [],
+  );
+
   return (
-    <div ref={ref} style={{ display: 'contents' }} {...listeners}>
-      {children}
-    </div>
+    <PortalOwnerContext.Provider value={owner}>
+      <div ref={ref} style={{ display: 'contents' }} {...listeners}>
+        {children}
+      </div>
+    </PortalOwnerContext.Provider>
   );
 }
 
-function decorate(box: HTMLElement, handlers: GestureHandlers): () => void {
-  const native = box.matches(NATIVE_CONTROLS);
-  const before = { tabindex: box.getAttribute('tabindex'), role: box.getAttribute('role') };
-  const marks = [
-    ...(native ? [] : [PRESSABLE_ATTR]),
-    ...(handlers.press ? [PRESS_ATTR] : []),
-    ...(handlers.contextMenu ? [CONTEXT_MENU_ATTR] : []),
-  ];
-  for (const mark of marks) box.setAttribute(mark, '');
-  if (!native) {
-    box.setAttribute('tabindex', '0');
-    const interactiveRole = before.role !== null && INTERACTIVE_ROLE_SET.has(before.role);
-    if (!interactiveRole && !box.querySelector(CONTROLS)) box.setAttribute('role', 'button');
-  }
-  return () => {
-    for (const mark of marks) box.removeAttribute(mark);
-    restoreAttribute(box, 'tabindex', before.tabindex);
-    restoreAttribute(box, 'role', before.role);
-  };
+interface Decoration {
+  box: HTMLElement;
+  originals: Map<string, string | null>;
+  values: Map<string, string>;
 }
 
-function restoreAttribute(box: HTMLElement, name: string, value: string | null): void {
-  if (value === null) box.removeAttribute(name);
-  else box.setAttribute(name, value);
+function original(decoration: Decoration, name: string): string | null {
+  const { box, originals, values } = decoration;
+  const value = box.getAttribute(name);
+  return values.has(name) && value === values.get(name) ? (originals.get(name) ?? null) : value;
+}
+
+function wanted(decoration: Decoration, press: boolean, menu: boolean): Map<string, string> {
+  const { box } = decoration;
+  const result = new Map<string, string>();
+  if (press) result.set(PRESS_ATTR, '');
+  if (menu) result.set(CONTEXT_MENU_ATTR, '');
+  if (box.matches(NATIVE_CONTROLS) && !decoration.values.has(PRESSABLE_ATTR)) return result;
+  result.set(PRESSABLE_ATTR, '');
+  result.set('tabindex', '0');
+  const role = original(decoration, 'role');
+  const interactiveRole = role !== null && INTERACTIVE_ROLE_SET.has(role);
+  if (!interactiveRole && !box.querySelector(CONTROLS)) result.set('role', 'button');
+  return result;
+}
+
+function decorate(decoration: Decoration, attributes: Map<string, string>): void {
+  const { box, originals, values } = decoration;
+  for (const name of [...values.keys()]) {
+    if (!attributes.has(name)) restore(decoration, name);
+  }
+  for (const [name, value] of attributes) {
+    const now = box.getAttribute(name);
+    if (values.get(name) === value && now === value) continue;
+    if (!values.has(name) || now !== values.get(name)) originals.set(name, now);
+    box.setAttribute(name, value);
+    values.set(name, value);
+  }
+}
+
+function undecorate(decoration: Decoration): void {
+  for (const name of [...decoration.values.keys()]) restore(decoration, name);
+}
+
+function restore(decoration: Decoration, name: string): void {
+  const { box, originals, values } = decoration;
+  if (box.getAttribute(name) === values.get(name)) {
+    const value = originals.get(name) ?? null;
+    if (value === null) box.removeAttribute(name);
+    else box.setAttribute(name, value);
+  }
+  originals.delete(name);
+  values.delete(name);
 }

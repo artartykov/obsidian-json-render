@@ -58,19 +58,22 @@ describe('registry', () => {
   test.each([
     ['Stack', {}],
     ['Badge', { text: 'x' }],
-    ['Toggle', { label: 'x' }],
-    ['Checkbox', { label: 'x', name: 'x' }],
+    ['Alert', { title: 'x' }],
   ])('wraps %s bound to press', (type, props) => {
     const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
     expect(html.startsWith(wrapper)).toBe(true);
   });
 
-  test('leaves components with their own press, and elements without press, unwrapped', () => {
-    const html = render({
-      root: 'a',
-      elements: { a: { type: 'Button', props: { label: 'Save' }, on: { press: toggle } } },
-    });
+  test.each([
+    ['Button', { label: 'Save' }],
+    ['Toggle', { label: 'x' }],
+    ['Checkbox', { label: 'x', name: 'x' }],
+  ])('leaves %s, which has events of its own, unwrapped', (type, props) => {
+    const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
     expect(html).not.toContain(wrapper);
+  });
+
+  test('leaves elements without press unwrapped', () => {
     expect(render(form({ name: '', done: false }))).not.toContain(wrapper);
     const menu = render({
       root: 'a',

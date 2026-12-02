@@ -39,8 +39,6 @@ export const ENTER_CLICKS =
 
 export const SPACE_CLICKS = `button, summary, input:is(${BUTTON_INPUTS})`;
 
-export const POPUP_TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"]';
-
 export const PORTAL_PANELS = '[role="dialog"], [role="alertdialog"]';
 
 export const PRESSABLE_ATTR = 'data-json-render-pressable';
@@ -99,23 +97,13 @@ export function keyTarget(
   key: string,
   area: Element,
   wrapper: HTMLElement | null,
-  leaf: boolean,
 ): KeyTarget | null {
   const element = event.composedPath()[0];
   if (!isElement(element) || element.matches(EDITABLE)) return null;
   if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
-  const own = element.parentElement === wrapper || (leaf && !!wrapper?.contains(element));
-  if (!own) return null;
+  if (element.parentElement !== wrapper) return null;
   const clicks = element.matches(key === 'Enter' ? ENTER_CLICKS : SPACE_CLICKS);
   return { kind: clicks ? 'native' : 'plain', element };
-}
-
-export function forwardsToControl(event: Event, area: Element): boolean {
-  for (const node of event.composedPath()) {
-    if (node === area || !isElement(node)) break;
-    if (node.tagName === 'LABEL') return labelsInside(node, area);
-  }
-  return false;
 }
 
 export function onControl(event: Event, area: Element): boolean {
@@ -123,14 +111,6 @@ export function onControl(event: Event, area: Element): boolean {
     if (node === area || !isElement(node)) break;
     if (node.tagName === 'LABEL' && labelsInside(node, area)) return true;
     if (isControl(node)) return true;
-  }
-  return false;
-}
-
-export function opensPopup(event: Event, area: Element): boolean {
-  for (const node of event.composedPath()) {
-    if (node === area || !isElement(node)) break;
-    if (node.matches(POPUP_TRIGGERS)) return true;
   }
   return false;
 }

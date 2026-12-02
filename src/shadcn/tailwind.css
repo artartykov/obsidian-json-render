@@ -82,13 +82,27 @@
   .json-render-root {
     @apply text-foreground;
   }
+
+  [data-json-render-press]
+    :is(
+      input:not(
+        [type='checkbox'],
+        [type='radio'],
+        [type='button'],
+        [type='submit'],
+        [type='reset'],
+        [type='range'],
+        [type='color'],
+        [type='file']
+      ),
+      textarea,
+      [contenteditable='true'],
+      [contenteditable='']
+    ):not(:disabled) {
+    cursor: auto;
+  }
 }
 
 [data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]) {
   cursor: pointer;
-}
-
-[data-json-render-press]
-  :is(input, textarea, [contenteditable='true'], [contenteditable='']):not(:disabled) {
-  cursor: auto;
 }

@@ -85,7 +85,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
 
   const listeners: DOMAttributes<HTMLDivElement> = {
     onClickCapture: (event: MouseEvent) => {
-      if (!current.current.preventDefault || event.button !== 0) return;
+      if (!current.current.preventDefault || event.button !== 0 || modified(event)) return;
       const native = event.nativeEvent;
       const area = scope(native);
       if (area && !nested(native, area) && !dragged(event)) event.preventDefault();
@@ -96,6 +96,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       const area = scope(native);
       if (!area || handled.has(native) || event.button !== 0) return;
       handled.add(native);
+      if (modified(event)) return;
       if (event.detail === 0 && state.keyClickArmed) {
         state.keyClickArmed = false;
         return;
@@ -155,6 +156,6 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
   return { ref, listeners };
 }
 
-function modified(event: KeyboardEvent): boolean {
+function modified(event: KeyboardEvent | MouseEvent): boolean {
   return event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
 }

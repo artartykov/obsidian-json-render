@@ -64,34 +64,31 @@ describe('registry', () => {
     expect(html.startsWith(wrapper)).toBe(true);
   });
 
-  test.each([
-    ['Button', { label: 'Save' }],
-    ['Toggle', { label: 'x' }],
-    ['Checkbox', { label: 'x', name: 'x' }],
-  ])('leaves %s, which has events of its own, unwrapped', (type, props) => {
-    const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
+  test('leaves Button, which has its own press, unwrapped', () => {
+    const html = render({
+      root: 'a',
+      elements: { a: { type: 'Button', props: { label: 'Save' }, on: { press: toggle } } },
+    });
     expect(html).not.toContain(wrapper);
   });
 
   test('leaves elements without press unwrapped', () => {
     expect(render(form({ name: '', done: false }))).not.toContain(wrapper);
-    const menu = render({
-      root: 'a',
-      elements: { a: { type: 'Stack', props: {}, on: { contextMenu: toggle } } },
-    });
-    expect(menu).not.toContain(wrapper);
   });
 
   test('keeps catalog slot checks', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    render({
-      root: 'card',
-      elements: {
-        card: { type: 'Card', props: {}, slots: { footer: ['text'] } },
-        text: { type: 'Text', props: { text: 'x' } },
-      },
-    });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown slot "footer"'));
-    warn.mockRestore();
+    try {
+      render({
+        root: 'card',
+        elements: {
+          card: { type: 'Card', props: {}, slots: { footer: ['text'] } },
+          text: { type: 'Text', props: { text: 'x' } },
+        },
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown slot "footer"'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -32,6 +32,31 @@ describe('parseSpec', () => {
     expect(result.spec.elements.a).toHaveProperty('watch');
   });
 
+  test.each([
+    ['Checkbox', { label: 'x', name: 'x' }, 'press', 'change'],
+    ['Stack', {}, 'contextMenu', 'press'],
+    ['Button', { label: 'x' }, 'change', 'press'],
+  ])('rejects an event %s does not have', (type, props, event, expected) => {
+    const action = { action: 'setState', params: { statePath: '/x', value: 1 } };
+    const source = JSON.stringify({
+      root: 'a',
+      elements: { a: { type, props, on: { [event]: action } } },
+    });
+    expect(parseSpec(source)).toEqual({
+      ok: false,
+      errors: [`elements.a.on.${event} (${type}): unknown event, expected ${expected}`],
+    });
+  });
+
+  test('accepts press on components without events of their own', () => {
+    const action = { action: 'setState', params: { statePath: '/x', value: 1 } };
+    const source = JSON.stringify({
+      root: 'a',
+      elements: { a: { type: 'Card', props: {}, on: { press: action } } },
+    });
+    expect(parseSpec(source).ok).toBe(true);
+  });
+
   test('reports JSON syntax errors with a line number', () => {
     const result = parseSpec('{\n  "root": "a",\n  "elements": {\n}');
     expect(result).toEqual({ ok: false, errors: [expect.stringMatching(/line 4$/)] });

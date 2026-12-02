@@ -1,7 +1,7 @@
 import { validateSpec, type Spec } from '@json-render/core';
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
-import { catalog, components } from './catalog';
+import { catalog, components, eventsOf } from './catalog';
 
 const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
 
@@ -25,6 +25,7 @@ export function parseSpec(source: string): ParseResult {
     ...(stateFrom ? [] : ['stateFrom: expected an array of note names']),
     ...(structure.success ? [] : formatZodError(structure.error)),
     ...propErrors(candidate),
+    ...eventErrors(candidate),
   ];
   if (errors.length > 0 || !stateFrom) return { ok: false, errors };
 
@@ -94,6 +95,22 @@ function propErrors(candidate: unknown): string[] {
     return result.success
       ? []
       : formatZodError(result.error, `elements.${key}.props (${element.type}) `);
+  });
+}
+
+function eventErrors(candidate: unknown): string[] {
+  if (!isRecord(candidate) || !isRecord(candidate.elements)) return [];
+  return Object.entries(candidate.elements).flatMap(([key, element]) => {
+    if (!isRecord(element) || !isRecord(element.on)) return [];
+    const type = element.type;
+    if (!isComponentName(type)) return [];
+    const allowed = eventsOf(type);
+    return Object.keys(element.on)
+      .filter((name) => !allowed.includes(name))
+      .map(
+        (name) =>
+          `elements.${key}.on.${name} (${type}): unknown event, expected ${allowed.join(', ')}`,
+      );
   });
 }
 

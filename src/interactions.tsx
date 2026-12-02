@@ -1,9 +1,7 @@
 import type { EventHandle } from '@json-render/react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR, usePress } from './press';
-import { PortalOwnerContext } from './shadcn/portal';
-
-const PRESS_ATTR = 'data-json-render-press';
+import { PRESS_ATTR, PortalOwnerContext } from './shadcn/portal';
 
 const NATIVE_TAGS = 'button, a[href], input, textarea, select, summary';
 
@@ -48,9 +46,12 @@ function InteractionTarget({
   const owner = useId();
   const { ref, listeners } = usePress(press, { owner, preventDefault });
   const decoration = useRef<Decoration | null>(null);
+  const [portalOnly, setPortalOnly] = useState(false);
+  const portalOwner = useMemo(() => ({ id: owner, pressable: portalOnly }), [owner, portalOnly]);
 
   const refresh = useRef(() => {
     const box = ref.current?.firstElementChild;
+    setPortalOnly(ref.current !== null && !box);
     const current = decoration.current;
     if (current && current.box !== box) {
       undecorate(current);
@@ -65,7 +66,15 @@ function InteractionTarget({
 
   useEffect(() => {
     const wrapper = ref.current;
-    const observer = wrapper ? new MutationObserver(refresh) : null;
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        refresh();
+      });
+    };
+    const observer = wrapper ? new MutationObserver(schedule) : null;
     if (wrapper)
       observer?.observe(wrapper, {
         childList: true,
@@ -81,6 +90,7 @@ function InteractionTarget({
         ],
       });
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
       observer?.disconnect();
       if (decoration.current) undecorate(decoration.current);
       decoration.current = null;
@@ -88,7 +98,7 @@ function InteractionTarget({
   }, [ref, refresh]);
 
   return (
-    <PortalOwnerContext.Provider value={owner}>
+    <PortalOwnerContext.Provider value={portalOwner}>
       <div ref={ref} style={{ display: 'contents' }} {...listeners}>
         {children}
       </div>

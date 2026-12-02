@@ -41,6 +41,11 @@ export const CONTROLS = `${CLICK_CONTROLS}, [tabindex]:not([tabindex="-1"])`;
 
 export const INTERACTIVE_ROLE_SET = new Set(INTERACTIVE_ROLES);
 
+const KEY_ACTIVATED =
+  'button, summary, a[href], input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])';
+
+const POPUP_TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"]';
+
 const PORTAL_PANELS = '[role="dialog"], [role="alertdialog"]';
 
 export const PRESSABLE_ATTR = 'data-json-render-pressable';
@@ -186,7 +191,12 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       state.down = { x: event.clientX, y: event.clientY };
       state.pointerUsed = event.defaultPrevented;
       state.pointerPressed = false;
-      if (ownControl(native) && event.defaultPrevented && event.button === 0) {
+      if (
+        ownControl(native) &&
+        opensPopup(native) &&
+        event.defaultPrevented &&
+        event.button === 0
+      ) {
         state.pointerPressed = true;
         fire();
       }
@@ -254,9 +264,9 @@ function keyTarget(
   const element = event.composedPath()[0];
   if (!isElement(element) || element.matches(EDITABLE)) return null;
   if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
-  if (element.parentElement === wrapper || (leaf && wrapper?.contains(element)))
-    return { kind: 'native', element };
-  return null;
+  const own = element.parentElement === wrapper || (leaf && !!wrapper?.contains(element));
+  if (!own) return null;
+  return { kind: element.matches(KEY_ACTIVATED) ? 'native' : 'plain', element };
 }
 
 function forwardsToControl(event: Event, area: Element): boolean {
@@ -274,6 +284,10 @@ function onControl(event: Event, area: Element): boolean {
     if (isControl(node)) return true;
   }
   return false;
+}
+
+function opensPopup(event: Event): boolean {
+  return event.composedPath().some((node) => isElement(node) && node.matches(POPUP_TRIGGERS));
 }
 
 function isControl(node: Element): boolean {
@@ -296,9 +310,17 @@ function selectingText(area: Element): boolean {
   if (!selection || selection.isCollapsed || selection.toString().trim() === '') return false;
   const root = area.getRootNode();
   if (root.instanceOf(ShadowRoot) && 'getComposedRanges' in selection) {
-    const ranges = selection.getComposedRanges({ shadowRoots: [root] });
-    return ranges.some((range) => !range.collapsed && area.contains(range.startContainer));
+    try {
+      const ranges = selection.getComposedRanges({ shadowRoots: [root] });
+      return ranges.some((range) => !range.collapsed && area.contains(range.startContainer));
+    } catch {
+      return anchoredIn(selection, area);
+    }
   }
+  return anchoredIn(selection, area);
+}
+
+function anchoredIn(selection: Selection, area: Element): boolean {
   const anchor = selection.anchorNode;
   return anchor !== null && area.contains(anchor);
 }

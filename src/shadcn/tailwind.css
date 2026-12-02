@@ -88,6 +88,7 @@
   cursor: pointer;
 }
 
-[data-json-render-press] :is(input, textarea, [contenteditable='true'], [contenteditable='']) {
+[data-json-render-press]
+  :is(input, textarea, [contenteditable='true'], [contenteditable='']):not(:disabled) {
   cursor: auto;
 }

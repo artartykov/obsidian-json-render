@@ -83,7 +83,20 @@ function InteractionTarget({
   useEffect(() => {
     const wrapper = ref.current;
     const observer = wrapper ? new MutationObserver(refresh) : null;
-    if (wrapper) observer?.observe(wrapper, { childList: true, subtree: true });
+    if (wrapper)
+      observer?.observe(wrapper, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [
+          PRESSABLE_ATTR,
+          'tabindex',
+          'role',
+          'disabled',
+          'contenteditable',
+          'href',
+        ],
+      });
     return () => {
       observer?.disconnect();
       if (decoration.current) undecorate(decoration.current);

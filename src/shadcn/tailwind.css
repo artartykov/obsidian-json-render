@@ -87,3 +87,7 @@
 [data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]) {
   cursor: pointer;
 }
+
+[data-json-render-press] :is(input, textarea, [contenteditable='true'], [contenteditable='']) {
+  cursor: auto;
+}

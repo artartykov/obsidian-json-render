@@ -55,7 +55,7 @@ function InteractionTarget({
   preventDefault,
   children,
 }: {
-  press: () => void;
+  press: () => void | Promise<void>;
   leaf: boolean;
   preventDefault: boolean;
   children: ReactNode;
@@ -63,8 +63,10 @@ function InteractionTarget({
   const owner = useId();
   const { ref, listeners } = usePress(press, { owner, leaf, preventDefault });
   const decoration = useRef<Decoration | null>(null);
+  const leafRef = useRef(leaf);
+  leafRef.current = leaf;
 
-  useEffect(() => {
+  const refresh = useRef(() => {
     const box = ref.current?.firstElementChild;
     const current = decoration.current;
     if (current && current.box !== box) {
@@ -73,16 +75,21 @@ function InteractionTarget({
     }
     if (!box?.instanceOf(HTMLElement)) return;
     decoration.current ??= { box, originals: new Map(), values: new Map() };
-    decorate(decoration.current, wanted(decoration.current, leaf));
-  });
+    decorate(decoration.current, wanted(decoration.current, leafRef.current));
+  }).current;
 
-  useEffect(
-    () => () => {
+  useEffect(refresh);
+
+  useEffect(() => {
+    const wrapper = ref.current;
+    const observer = wrapper ? new MutationObserver(refresh) : null;
+    if (wrapper) observer?.observe(wrapper, { childList: true, subtree: true });
+    return () => {
+      observer?.disconnect();
       if (decoration.current) undecorate(decoration.current);
       decoration.current = null;
-    },
-    [],
-  );
+    };
+  }, [ref, refresh]);
 
   return (
     <PortalOwnerContext.Provider value={owner}>

@@ -65,7 +65,7 @@ describe('registry', () => {
     expect(html.startsWith(wrapper)).toBe(true);
   });
 
-  test('leaves elements without a press of their own unwrapped', () => {
+  test('leaves components with their own press, and elements without press, unwrapped', () => {
     const html = render({
       root: 'a',
       elements: { a: { type: 'Button', props: { label: 'Save' }, on: { press: toggle } } },

@@ -58,7 +58,7 @@ export interface PressOptions {
   preventDefault: boolean;
 }
 
-export function usePress(press: () => void, options: PressOptions): Press {
+export function usePress(press: () => void | Promise<void>, options: PressOptions): Press {
   const { owner, leaf } = options;
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef({ press, preventDefault: options.preventDefault });
@@ -72,9 +72,16 @@ export function usePress(press: () => void, options: PressOptions): Press {
     pointerUsed: false,
   }).current;
 
+  const run = async () => {
+    try {
+      await current.current.press();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   const fire = () => {
-    const result: unknown = current.current.press();
-    if (result instanceof Promise) result.catch((error: unknown) => console.error(error));
+    void run();
   };
 
   const scope = (event: Event): Element | null => {
@@ -82,8 +89,10 @@ export function usePress(press: () => void, options: PressOptions): Press {
     return wrapper ? scopeOf(event, wrapper, owner) : null;
   };
 
-  const ownControl = (event: Event): boolean =>
-    leaf || (boxOf(event, ref.current)?.matches(CLICK_CONTROLS) ?? false);
+  const ownControl = (event: Event): boolean => {
+    const box = boxOf(event, ref.current);
+    return leaf || (box !== null && isControl(box));
+  };
 
   const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current, leaf);
 
@@ -136,6 +145,10 @@ export function usePress(press: () => void, options: PressOptions): Press {
       const target = pressTarget(native, area);
       if (!target) return;
       handled.add(native);
+      if (event.repeat) {
+        if (target.kind === 'plain') event.preventDefault();
+        return;
+      }
       const taken = event.defaultPrevented;
       if (target.kind === 'plain' || current.current.preventDefault) event.preventDefault();
       const clickFollows = target.kind === 'native' && !event.defaultPrevented;
@@ -258,9 +271,13 @@ function onControl(event: Event, area: Element): boolean {
   for (const node of event.composedPath()) {
     if (node === area || !isElement(node)) break;
     if (node.tagName === 'LABEL' && (node as HTMLLabelElement).control) return true;
-    if (node.matches(CLICK_CONTROLS)) return true;
+    if (isControl(node)) return true;
   }
   return false;
+}
+
+function isControl(node: Element): boolean {
+  return !node.hasAttribute(PRESSABLE_ATTR) && node.matches(CLICK_CONTROLS);
 }
 
 function selectionOf(area: Element): Selection | null {

@@ -51,4 +51,25 @@ describe('registry', () => {
     });
     expect(html).toMatch(/^<button data-slot="button"[^>]*bg-primary[^>]*>Save<\/button>$/);
   });
+
+  const toggle = { action: 'setState', params: { statePath: '/done', value: true } };
+  const wrapper = '<div style="display:contents">';
+
+  test.each([
+    ['press', 'Stack', {}],
+    ['contextMenu', 'Badge', { text: 'x' }],
+    ['contextMenu', 'Button', { label: 'Save' }],
+  ])('wraps an element bound to %s (%s) for gestures', (event, type, props) => {
+    const html = render({ root: 'a', elements: { a: { type, props, on: { [event]: toggle } } } });
+    expect(html.startsWith(wrapper)).toBe(true);
+  });
+
+  test('leaves elements without interaction bindings unwrapped', () => {
+    const html = render({
+      root: 'a',
+      elements: { a: { type: 'Button', props: { label: 'Save' }, on: { press: toggle } } },
+    });
+    expect(html).not.toContain(wrapper);
+    expect(render(form({ name: '', done: false }))).not.toContain(wrapper);
+  });
 });

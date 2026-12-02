@@ -82,4 +82,12 @@
   .json-render-root {
     @apply text-foreground;
   }
+
+  [data-json-render-press] {
+    cursor: pointer;
+  }
+
+  [data-json-render-context-menu] {
+    -webkit-touch-callout: none;
+  }
 }

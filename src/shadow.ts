@@ -1,26 +1,29 @@
 import tailwindCss from './shadcn/tailwind.generated.css';
 
 export interface ShadowMount {
+  host: HTMLElement;
   content: HTMLElement;
   portals: HTMLElement;
-  detach: () => void;
+  detachPortals: () => void;
 }
 
 const sheets = new WeakMap<Document, CSSStyleSheet>();
 
-export function mountShadow(parent: HTMLElement): ShadowMount {
-  const content = createShadowRoot(parent.createDiv({ cls: 'json-render' }));
-  const portalHost = parent.doc.body.createDiv({ cls: 'json-render-portals' });
-  const portals = createShadowRoot(portalHost);
-  return { content, portals, detach: () => portalHost.detach() };
+export function mountShadow(doc: Document): ShadowMount {
+  const host = doc.body.createDiv({ cls: 'json-render' });
+  const portalHost = doc.body.createDiv({ cls: 'json-render-portals' });
+  return {
+    host,
+    content: createShadowRoot(host),
+    portals: createShadowRoot(portalHost),
+    detachPortals: () => portalHost.detach(),
+  };
 }
 
 function createShadowRoot(host: HTMLElement): HTMLElement {
   const shadowRoot = host.attachShadow({ mode: 'open' });
   shadowRoot.adoptedStyleSheets = [stylesheetFor(host.doc)];
-  const root = shadowRoot.appendChild(host.doc.createElement('div'));
-  root.className = 'json-render-root';
-  return root;
+  return shadowRoot.createDiv({ cls: 'json-render-root' });
 }
 
 function stylesheetFor(doc: Document): CSSStyleSheet {

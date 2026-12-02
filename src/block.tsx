@@ -1,22 +1,16 @@
-import { createStateStore } from '@json-render/core';
-import { JSONUIProvider, Renderer } from '@json-render/react';
 import {
   MarkdownRenderChild,
   setIcon,
   type App,
   type MarkdownPostProcessorContext,
 } from 'obsidian';
-import { StrictMode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { registry } from './registry';
-import { PortalContainerContext } from './shadcn/portal';
-import { mountShadow } from './shadow';
+import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
+import { createLiveBlock, type LiveBlock } from './live-block';
 import { parseSpec } from './spec';
 import { StateWriter } from './state-writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
-  private root: Root | null = null;
-  private detachPortals: (() => void) | null = null;
+  private live: LiveBlock | null = null;
 
   constructor(
     private readonly app: App,
@@ -34,19 +28,19 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       return;
     }
 
-    const store = createStateStore(result.spec.state ?? {});
-    this.addChild(new StateWriter(this.app, this.ctx, this.containerEl, this.source, store));
-    const { content, portals, detach } = mountShadow(this.containerEl);
-    this.detachPortals = detach;
-    this.root = createRoot(content);
-    this.root.render(
-      <StrictMode>
-        <PortalContainerContext.Provider value={portals}>
-          <JSONUIProvider registry={registry} store={store}>
-            <Renderer spec={result.spec} registry={registry} />
-          </JSONUIProvider>
-        </PortalContainerContext.Provider>
-      </StrictMode>,
+    rememberView(this.ctx.docId, this.containerEl);
+    const live =
+      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
+      createLiveBlock(this.containerEl.doc, result.spec);
+    live.owner = this;
+    this.live = live;
+    this.containerEl.appendChild(live.host);
+    this.addChild(
+      new StateWriter(this.app, this.ctx, this.containerEl, this.source, live.store, {
+        persisted: result.spec.state ?? {},
+        onWrite: (written) =>
+          offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live),
+      }),
     );
   }
 
@@ -63,9 +57,10 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   onunload(): void {
-    this.root?.unmount();
-    this.root = null;
-    this.detachPortals?.();
-    this.detachPortals = null;
+    const live = this.live;
+    this.live = null;
+    if (!live || live.owner !== this) return;
+    live.owner = null;
+    if (!isOffered(live)) live.destroy();
   }
 }

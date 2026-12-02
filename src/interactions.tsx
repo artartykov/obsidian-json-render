@@ -1,16 +1,9 @@
 import type { EventHandle } from '@json-render/react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import {
-  CONTROLS,
-  INTERACTIVE_ROLE_SET,
-  PRESSABLE_ATTR,
-  useGestures,
-  type GestureHandlers,
-} from './gestures';
+import { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR, usePress } from './press';
 import { PortalOwnerContext } from './shadcn/portal';
 
 const PRESS_ATTR = 'data-json-render-press';
-const CONTEXT_MENU_ATTR = 'data-json-render-context-menu';
 
 const NATIVE_CONTROLS =
   'button, a[href], input, textarea, select, summary, [tabindex]:not([tabindex="-1"])';
@@ -32,33 +25,25 @@ export function withInteractions<T extends object>(
 }
 
 function interactive(component: ComponentFn, ownEvents: readonly string[]): ComponentFn {
-  const handle = (context: Context, event: string) => {
-    const binding = context.on(event);
-    return binding.bound && !ownEvents.includes(event) ? binding.emit : null;
-  };
+  const ownPress = ownEvents.includes('press');
   return (context) => {
-    const handlers = {
-      press: handle(context, 'press'),
-      contextMenu: handle(context, 'contextMenu'),
-    };
+    const binding = context.on('press');
     const rendered = component(context);
-    if (!handlers.press && !handlers.contextMenu) return rendered;
-    return <InteractionTarget handlers={handlers}>{rendered}</InteractionTarget>;
+    if (ownPress || !binding.bound) return rendered;
+    return <InteractionTarget press={binding.emit}>{rendered}</InteractionTarget>;
   };
 }
 
 function InteractionTarget({
-  handlers,
+  press,
   children,
 }: {
-  handlers: GestureHandlers;
+  press: () => void;
   children: ReactNode;
 }): ReactNode {
   const owner = useId();
-  const { ref, listeners } = useGestures(handlers, owner);
+  const { ref, listeners } = usePress(press, owner);
   const decoration = useRef<Decoration | null>(null);
-  const hasPress = handlers.press !== null;
-  const hasMenu = handlers.contextMenu !== null;
 
   useEffect(() => {
     const box = ref.current?.firstElementChild;
@@ -69,7 +54,7 @@ function InteractionTarget({
     }
     if (!(box instanceof HTMLElement)) return;
     decoration.current ??= { box, originals: new Map(), values: new Map() };
-    decorate(decoration.current, wanted(decoration.current, hasPress, hasMenu));
+    decorate(decoration.current, wanted(decoration.current));
   });
 
   useEffect(
@@ -101,11 +86,10 @@ function original(decoration: Decoration, name: string): string | null {
   return values.has(name) && value === values.get(name) ? (originals.get(name) ?? null) : value;
 }
 
-function wanted(decoration: Decoration, press: boolean, menu: boolean): Map<string, string> {
+function wanted(decoration: Decoration): Map<string, string> {
   const { box } = decoration;
   const result = new Map<string, string>();
-  if (press) result.set(PRESS_ATTR, '');
-  if (menu) result.set(CONTEXT_MENU_ATTR, '');
+  result.set(PRESS_ATTR, '');
   if (box.matches(NATIVE_CONTROLS) && !decoration.values.has(PRESSABLE_ATTR)) return result;
   result.set(PRESSABLE_ATTR, '');
   result.set('tabindex', '0');

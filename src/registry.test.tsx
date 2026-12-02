@@ -56,21 +56,26 @@ describe('registry', () => {
   const wrapper = '<div style="display:contents">';
 
   test.each([
-    ['press', 'Stack', {}],
-    ['contextMenu', 'Badge', { text: 'x' }],
-    ['contextMenu', 'Button', { label: 'Save' }],
-  ])('wraps an element bound to %s (%s) for gestures', (event, type, props) => {
-    const html = render({ root: 'a', elements: { a: { type, props, on: { [event]: toggle } } } });
+    ['Stack', {}],
+    ['Badge', { text: 'x' }],
+    ['Toggle', { label: 'x' }],
+  ])('wraps %s bound to press', (type, props) => {
+    const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
     expect(html.startsWith(wrapper)).toBe(true);
   });
 
-  test('leaves elements without interaction bindings unwrapped', () => {
+  test('leaves elements without a press of their own unwrapped', () => {
     const html = render({
       root: 'a',
       elements: { a: { type: 'Button', props: { label: 'Save' }, on: { press: toggle } } },
     });
     expect(html).not.toContain(wrapper);
     expect(render(form({ name: '', done: false }))).not.toContain(wrapper);
+    const menu = render({
+      root: 'a',
+      elements: { a: { type: 'Stack', props: {}, on: { contextMenu: toggle } } },
+    });
+    expect(menu).not.toContain(wrapper);
   });
 
   test('keeps catalog slot checks', () => {

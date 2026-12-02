@@ -29,7 +29,7 @@ export function parseSpec(source: string): ParseResult {
   if (errors.length > 0 || !stateFrom) return { ok: false, errors };
 
   const spec = candidate as Spec;
-  const issues = structureErrors(spec, stateFrom.length > 0 ? STATE_DEPENDENT_ISSUES : []);
+  const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
 

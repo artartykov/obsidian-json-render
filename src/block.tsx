@@ -11,6 +11,7 @@ import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
 import { InlineState } from './inline-state';
 import { createLiveBlock, type LiveBlock } from './live-block';
 import { parseSpec, structureErrors } from './spec';
+import { linkPath, propertyStateFrom } from './state-from';
 import { StateWriter, type StateSnapshot, type StateTarget } from './state-writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
@@ -45,33 +46,43 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     rememberView(this.ctx.docId, this.containerEl);
     const session = this.addChild(new Component());
     this.session = session;
-    const inline = result.spec.state ?? {};
-    if (result.stateFrom.length === 0) {
-      this.mount(session, result.spec, inline, null);
+    const property = propertyStateFrom(this.app, this.ctx.sourcePath);
+    session.registerEvent(
+      this.app.metadataCache.on('changed', (file) => {
+        if (file.path !== this.ctx.sourcePath) return;
+        const current = propertyStateFrom(this.app, this.ctx.sourcePath);
+        if (JSON.stringify(current) !== JSON.stringify(property)) this.restart(session);
+      }),
+    );
+    if (!property.ok) {
+      this.renderErrors(property.errors);
       return;
     }
 
-    void this.mountWithData(session, result.spec, inline, result.stateFrom);
+    const inline = result.spec.state ?? {};
+    const names = [...property.names, ...result.stateFrom.map(linkPath)];
+    if (names.length === 0) this.show(session, result.spec, inline, null);
+    else void this.mountWithData(session, result.spec, inline, names);
   }
 
   private async mountWithData(
     session: Component,
     spec: Spec,
     inline: StateSnapshot,
-    stateFrom: string[],
+    names: string[],
   ): Promise<void> {
     const data = session.addChild(
-      new DataSync(this.app, this.ctx.sourcePath, stateFrom, Object.keys(inline), () =>
+      new DataSync(this.app, this.ctx.sourcePath, names, Object.keys(inline), () =>
         this.restart(session),
       ),
     );
     const loaded = await data.loadState();
     if (this.session !== session) return;
-    if (!loaded.ok) {
-      this.renderErrors(loaded.errors);
-      return;
-    }
-    const state = { ...inline, ...loaded.values };
+    if (!loaded.ok) this.renderErrors(loaded.errors);
+    else this.show(session, spec, { ...inline, ...loaded.values }, data);
+  }
+
+  private show(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const errors = structureErrors({ ...spec, state });
     if (errors.length > 0) this.renderErrors(errors);
     else this.mount(session, spec, state, data);

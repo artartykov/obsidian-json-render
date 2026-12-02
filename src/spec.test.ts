@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseSpec } from './spec';
+import { parseSpec, structureErrors } from './spec';
 
 const single = (type: string, props: unknown) =>
   JSON.stringify({ root: 'a', state: { name: '' }, elements: { a: { type, props } } });
@@ -126,7 +126,7 @@ describe('parseSpec', () => {
     expect(result.spec).not.toHaveProperty('stateFrom');
   });
 
-  test('leaves state-dependent checks to the block when stateFrom is set', () => {
+  test('leaves state-dependent checks to structureErrors', () => {
     const spec = {
       root: 'list',
       state: { draft: '' },
@@ -135,8 +135,11 @@ describe('parseSpec', () => {
         item: { type: 'Text', props: { text: { $item: 'title' } } },
       },
     };
-    expect(parseSpec(JSON.stringify(spec)).ok).toBe(false);
-    expect(parseSpec(JSON.stringify({ stateFrom: ['Tasks'], ...spec })).ok).toBe(true);
+    const result = parseSpec(JSON.stringify(spec));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(structureErrors(result.spec)).toEqual([expect.stringContaining('"/todos"')]);
+    expect(structureErrors({ ...result.spec, state: { draft: '', todos: [] } })).toEqual([]);
   });
 
   test.each([['Tasks'], [[]], [['Tasks', '']], [[1]]])('rejects stateFrom %j', (stateFrom) => {

@@ -47,7 +47,10 @@ export class DataSync extends Component implements StateTarget {
       return file.path === this.sourcePath ? [`Data note is this note: ${name}`] : [];
     });
     if (errors.length > 0) return { ok: false, errors };
-    this.files = files.filter((file): file is TFile => file !== null);
+    this.files = files.filter(
+      (file, index): file is TFile =>
+        file !== null && files.findIndex((other) => other?.path === file.path) === index,
+    );
     const result = await this.read();
     if (!result.ok) return result;
     this.owners = result.owners;

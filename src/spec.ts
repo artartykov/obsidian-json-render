@@ -107,10 +107,10 @@ function eventErrors(candidate: unknown): string[] {
     const allowed = eventsOf(type);
     return Object.keys(element.on)
       .filter((name) => !allowed.includes(name))
-      .map(
-        (name) =>
-          `elements.${key}.on.${name} (${type}): unknown event, expected ${allowed.join(', ')}`,
-      );
+      .map((name) => {
+        const expected = allowed.length > 0 ? `expected ${allowed.join(', ')}` : 'it has no events';
+        return `elements.${key}.on.${name} (${type}): unknown event, ${expected}`;
+      });
   });
 }
 

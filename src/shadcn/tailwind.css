@@ -83,7 +83,7 @@
     @apply text-foreground;
   }
 
-  :is([data-json-render-press], [data-json-render-portal-press])
+  [data-json-render-press]
     :is(
       input:not(
         [type='checkbox'],
@@ -103,7 +103,6 @@
   }
 }
 
-[data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]),
-[data-json-render-portal-press]:is([role='dialog'], [role='alertdialog']) {
+[data-json-render-press]:not([aria-disabled='true'], [data-disabled]) {
   cursor: pointer;
 }

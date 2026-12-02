@@ -33,9 +33,10 @@ describe('parseSpec', () => {
   });
 
   test.each([
-    ['Checkbox', { label: 'x', name: 'x' }, 'press', 'change'],
-    ['Stack', {}, 'contextMenu', 'press'],
-    ['Button', { label: 'x' }, 'change', 'press'],
+    ['Checkbox', { label: 'x', name: 'x' }, 'press', 'expected change'],
+    ['Stack', {}, 'contextMenu', 'expected press'],
+    ['Button', { label: 'x' }, 'change', 'expected press'],
+    ['Badge', { text: 'x' }, 'press', 'it has no events'],
   ])('rejects an event %s does not have', (type, props, event, expected) => {
     const action = { action: 'setState', params: { statePath: '/x', value: 1 } };
     const source = JSON.stringify({
@@ -44,11 +45,11 @@ describe('parseSpec', () => {
     });
     expect(parseSpec(source)).toEqual({
       ok: false,
-      errors: [`elements.a.on.${event} (${type}): unknown event, expected ${expected}`],
+      errors: [`elements.a.on.${event} (${type}): unknown event, ${expected}`],
     });
   });
 
-  test('accepts press on components without events of their own', () => {
+  test('accepts press on containers', () => {
     const action = { action: 'setState', params: { statePath: '/x', value: 1 } };
     const source = JSON.stringify({
       root: 'a',

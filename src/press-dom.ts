@@ -1,6 +1,4 @@
-import { PORTAL_OWNER_ATTR } from './shadcn/portal';
-
-export const INTERACTIVE_ROLES = [
+const INTERACTIVE_ROLES = [
   'button',
   'link',
   'checkbox',
@@ -21,68 +19,33 @@ export const INTERACTIVE_ROLES = [
   'textbox',
 ];
 
-export const BUTTON_INPUTS =
-  '[type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"]';
-
-export const EDITABLE = `input:not(${BUTTON_INPUTS}, [type="range"], [type="color"], [type="file"]), textarea, [contenteditable=""], [contenteditable="true"]`;
-
 export const CLICK_CONTROLS = [
   'button',
   'a[href]',
   'input',
   'select',
+  'textarea',
   'summary',
-  EDITABLE,
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
   ...INTERACTIVE_ROLES.map((role) => `[role="${role}"]`),
 ].join(',');
 
 export const CONTROLS = `${CLICK_CONTROLS}, [tabindex]:not([tabindex="-1"])`;
 
-export const INTERACTIVE_ROLE_SET = new Set(INTERACTIVE_ROLES);
-
-export const ENTER_CLICKS =
-  'button, summary, a[href], input:is([type="button"], [type="submit"], [type="reset"])';
-
-export const SPACE_CLICKS = `button, summary, input:is(${BUTTON_INPUTS})`;
-
-export const PORTAL_PANELS = '[role="dialog"], [role="alertdialog"]';
-
 export const PRESSABLE_ATTR = 'data-json-render-pressable';
 
-export function isElement(node: EventTarget | null | undefined): node is Element {
+function isElement(node: EventTarget | null | undefined): node is Element {
   return !!node && 'instanceOf' in node && (node as Node).instanceOf(Element);
 }
 
-export function scopeOf(event: Event, wrapper: HTMLElement, owner: string): Element | null {
-  const path = event.composedPath();
-  if (path.includes(wrapper)) return wrapper;
-  if (wrapper.firstElementChild) return null;
-  let panel: Element | null = null;
-  for (const node of path) {
-    if (!isElement(node)) continue;
-    if (!panel && node.matches(PORTAL_PANELS)) panel = node;
-    if (node.hasAttribute(PORTAL_OWNER_ATTR))
-      return node.getAttribute(PORTAL_OWNER_ATTR) === owner ? panel : null;
-  }
-  return null;
+export function isPressTarget(node: EventTarget | undefined): node is Element {
+  return isElement(node) && node.hasAttribute(PRESSABLE_ATTR);
 }
 
-export function boxOf(event: Event, wrapper: HTMLElement | null): Element | null {
-  for (const node of event.composedPath()) {
-    if (isElement(node) && node.parentElement === wrapper) return node;
-  }
-  return null;
-}
-
-export function usedBy(
-  event: Event,
-  area: Element,
-  wrapper: HTMLElement | null,
-  controls: string,
-): boolean {
+export function usedBy(event: Event, area: Element, controls: string): boolean {
   for (const node of event.composedPath()) {
     if (node === area || !isElement(node)) break;
-    if (node.parentElement === wrapper) break;
     if (node.hasAttribute(PRESSABLE_ATTR)) continue;
     if (node.tagName === 'LABEL') {
       if (labelsInside(node, area)) return true;
@@ -93,34 +56,11 @@ export function usedBy(
   return false;
 }
 
-export interface KeyTarget {
-  kind: 'plain' | 'native';
-  element: Element;
-}
-
-export function keyTarget(
-  event: Event,
-  key: string,
-  area: Element,
-  wrapper: HTMLElement | null,
-): KeyTarget | null {
-  const element = event.composedPath()[0];
-  if (!isElement(element) || element.matches(EDITABLE)) return null;
-  if (area !== wrapper) {
-    const inside = area.contains(element) && !isControl(element);
-    return key === 'Enter' && inside ? { kind: 'plain', element } : null;
-  }
-  if (element.hasAttribute(PRESSABLE_ATTR)) return { kind: 'plain', element };
-  if (element.parentElement !== wrapper) return null;
-  const clicks = element.matches(key === 'Enter' ? ENTER_CLICKS : SPACE_CLICKS);
-  return { kind: clicks ? 'native' : 'plain', element };
-}
-
 export function onControl(event: Event, area: Element): boolean {
   for (const node of event.composedPath()) {
     if (node === area || !isElement(node)) break;
     if (node.tagName === 'LABEL' && labelsInside(node, area)) return true;
-    if (isControl(node)) return true;
+    if (!node.hasAttribute(PRESSABLE_ATTR) && node.matches(CLICK_CONTROLS)) return true;
   }
   return false;
 }
@@ -128,8 +68,4 @@ export function onControl(event: Event, area: Element): boolean {
 function labelsInside(label: Element, area: Element): boolean {
   const control = (label as HTMLLabelElement).control;
   return control !== null && area.contains(control);
-}
-
-export function isControl(node: Element): boolean {
-  return !node.hasAttribute(PRESSABLE_ATTR) && node.matches(CLICK_CONTROLS);
 }

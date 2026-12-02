@@ -57,8 +57,9 @@ describe('registry', () => {
 
   test.each([
     ['Stack', {}],
-    ['Badge', { text: 'x' }],
-    ['Alert', { title: 'x' }],
+    ['Card', {}],
+    ['Grid', {}],
+    ['Collapsible', { title: 'x' }],
   ])('wraps %s bound to press', (type, props) => {
     const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
     expect(html.startsWith(wrapper)).toBe(true);

@@ -1,9 +1,8 @@
 import type { EventHandle } from '@json-render/react';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR, usePress } from './press';
-import { PRESS_ATTR, PortalOwnerContext } from './shadcn/portal';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { CONTROLS, PRESSABLE_ATTR, usePress } from './press';
 
-const NATIVE_TAGS = 'button, a[href], input, textarea, select, summary';
+const PRESS_ATTR = 'data-json-render-press';
 
 interface Context {
   on: (event: string) => EventHandle;
@@ -11,12 +10,15 @@ interface Context {
 
 type ComponentFn = (context: Context) => ReactNode;
 
-export function withInteractions<T extends object>(components: T, withEvents: Set<string>): T {
+export function withInteractions<T extends object>(
+  components: T,
+  pressable: ReadonlySet<string>,
+): T {
   const entries = Object.entries(components as unknown as Record<string, ComponentFn>);
   return Object.fromEntries(
     entries.map(([name, component]) => [
       name,
-      withEvents.has(name) ? component : interactive(component),
+      pressable.has(name) ? interactive(component) : component,
     ]),
   ) as T;
 }
@@ -43,15 +45,11 @@ function InteractionTarget({
   preventDefault: boolean;
   children: ReactNode;
 }): ReactNode {
-  const owner = useId();
-  const { ref, listeners } = usePress(press, { owner, preventDefault });
+  const { ref, listeners } = usePress(press, { preventDefault });
   const decoration = useRef<Decoration | null>(null);
-  const [portalOnly, setPortalOnly] = useState(false);
-  const portalOwner = useMemo(() => ({ id: owner, pressable: portalOnly }), [owner, portalOnly]);
 
   const refresh = useRef(() => {
     const box = ref.current?.firstElementChild;
-    setPortalOnly(ref.current !== null && !box);
     const current = decoration.current;
     if (current && current.box !== box) {
       undecorate(current);
@@ -98,11 +96,9 @@ function InteractionTarget({
   }, [ref, refresh]);
 
   return (
-    <PortalOwnerContext.Provider value={portalOwner}>
-      <div ref={ref} style={{ display: 'contents' }} {...listeners}>
-        {children}
-      </div>
-    </PortalOwnerContext.Provider>
+    <div ref={ref} style={{ display: 'contents' }} {...listeners}>
+      {children}
+    </div>
   );
 }
 
@@ -112,24 +108,13 @@ interface Decoration {
   values: Map<string, string>;
 }
 
-function original(decoration: Decoration, name: string): string | null {
-  const { box, originals, values } = decoration;
-  const value = box.getAttribute(name);
-  return values.has(name) && value === values.get(name) ? (originals.get(name) ?? null) : value;
-}
-
-function wanted(decoration: Decoration): Map<string, string> {
-  const { box } = decoration;
-  const result = new Map<string, string>();
-  result.set(PRESS_ATTR, '');
-  const tabindex = original(decoration, 'tabindex');
-  const native = box.matches(NATIVE_TAGS) || (tabindex !== null && tabindex !== '-1');
-  if (native) return result;
-  result.set(PRESSABLE_ATTR, '');
-  result.set('tabindex', '0');
-  const role = original(decoration, 'role');
-  const interactiveRole = role !== null && INTERACTIVE_ROLE_SET.has(role);
-  if (!interactiveRole && !box.querySelector(CONTROLS)) result.set('role', 'button');
+function wanted({ box }: Decoration): Map<string, string> {
+  const result = new Map([
+    [PRESS_ATTR, ''],
+    [PRESSABLE_ATTR, ''],
+    ['tabindex', '0'],
+  ]);
+  if (!box.querySelector(CONTROLS)) result.set('role', 'button');
   return result;
 }
 

@@ -6,20 +6,12 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import {
-  CLICK_CONTROLS,
-  boxOf,
-  isControl,
-  keyTarget,
-  onControl,
-  scopeOf,
-  usedBy,
-} from './press-dom';
+import { CLICK_CONTROLS, isPressTarget, onControl, usedBy } from './press-dom';
 import { selectingText } from './selection';
 
 const DRAG_SLOP_PX = 10;
 
-export { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR } from './press-dom';
+export { CONTROLS, PRESSABLE_ATTR } from './press-dom';
 
 const handled = new WeakSet<Event>();
 
@@ -29,20 +21,16 @@ interface Press {
 }
 
 export interface PressOptions {
-  owner: string;
   preventDefault: boolean;
 }
 
 export function usePress(press: () => void | Promise<void>, options: PressOptions): Press {
-  const { owner } = options;
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef({ press, preventDefault: options.preventDefault });
   current.current = { press, preventDefault: options.preventDefault };
   const state = useRef({
     down: null as { x: number; y: number } | null,
     pointerUsed: false,
-    keyClick: 0,
-    keyClickArmed: false,
     spaceTarget: null as Element | null,
   }).current;
 
@@ -58,24 +46,18 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     void run();
   };
 
-  const armKeyClick = () => {
-    const id = ++state.keyClick;
-    state.keyClickArmed = true;
-    (ref.current?.win ?? window).setTimeout(() => {
-      if (state.keyClick === id) state.keyClickArmed = false;
-    }, 0);
-  };
-
-  const scope = (event: Event): Element | null => {
+  const scope = (event: Event): HTMLDivElement | null => {
     const wrapper = ref.current;
-    return wrapper ? scopeOf(event, wrapper, owner) : null;
+    return wrapper && event.composedPath().includes(wrapper) ? wrapper : null;
   };
 
-  const nested = (event: Event, area: Element): boolean =>
-    usedBy(event, area, ref.current, CLICK_CONTROLS);
+  const nested = (event: Event, area: HTMLDivElement): boolean =>
+    usedBy(event, area, CLICK_CONTROLS);
 
-  const pressTarget = (event: KeyboardEvent, area: Element) =>
-    keyTarget(event.nativeEvent, event.key, area, ref.current);
+  const keyTarget = (event: KeyboardEvent): Element | null => {
+    const target = event.nativeEvent.composedPath()[0];
+    return isPressTarget(target) ? target : null;
+  };
 
   const dragged = (event: MouseEvent): boolean => {
     const { down } = state;
@@ -97,12 +79,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       if (!area || handled.has(native) || event.button !== 0) return;
       handled.add(native);
       if (modified(event)) return;
-      if (event.detail === 0 && state.keyClickArmed) {
-        state.keyClickArmed = false;
-        return;
-      }
-      const box = boxOf(native, ref.current);
-      const pointerUsed = state.pointerUsed && event.detail > 0 && !(box && isControl(box));
+      const pointerUsed = state.pointerUsed && event.detail > 0;
       const wasDragged = dragged(event);
       state.pointerUsed = false;
       state.down = null;
@@ -114,17 +91,15 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     onKeyDown: (event: KeyboardEvent) => {
       const native = event.nativeEvent;
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      const area = scope(native);
-      if (!area || handled.has(native)) return;
-      const target = pressTarget(event, area);
+      if (!scope(native) || handled.has(native)) return;
+      const target = keyTarget(event);
       if (!target) return;
       handled.add(native);
-      const clicks = target.kind === 'native';
-      if (!modified(event) && (!clicks || current.current.preventDefault)) event.preventDefault();
-      if (event.key === 'Enter' && clicks && !event.defaultPrevented) armKeyClick();
-      if (modified(event) || event.repeat) return;
+      if (modified(event)) return;
+      event.preventDefault();
+      if (event.repeat) return;
       if (event.key === ' ') {
-        state.spaceTarget = target.element;
+        state.spaceTarget = target;
         return;
       }
       fire();
@@ -135,14 +110,11 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       if (event.key !== ' ') return;
       const spaceTarget = state.spaceTarget;
       state.spaceTarget = null;
-      const area = scope(native);
-      if (!area || handled.has(native)) return;
-      const target = pressTarget(event, area);
+      if (!scope(native) || handled.has(native)) return;
+      const target = keyTarget(event);
       if (!target) return;
       handled.add(native);
-      if (target.kind === 'native') armKeyClick();
-      if (modified(event) || target.element !== spaceTarget) return;
-      if (current.current.preventDefault) event.preventDefault();
+      if (modified(event) || target !== spaceTarget) return;
       fire();
     },
 

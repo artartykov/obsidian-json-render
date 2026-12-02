@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/artartykov/obsidian-json-render/compare/0.3.0...0.4.0) (2026-12-02)
+
+
+### Features
+
+* load block state from json blocks in other notes ([#10](https://github.com/artartykov/obsidian-json-render/issues/10)) ([f427a2c](https://github.com/artartykov/obsidian-json-render/commit/f427a2c06617a7756b79c5819376da1fe8d394a8))
+
 ## [0.3.0](https://github.com/artartykov/obsidian-json-render/compare/0.2.0...0.3.0) (2026-12-02)
 
 

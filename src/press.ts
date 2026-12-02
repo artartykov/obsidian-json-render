@@ -51,23 +51,32 @@ interface Press {
   listeners: DOMAttributes<HTMLDivElement>;
 }
 
-export function usePress(press: () => void, owner: string): Press {
+export function usePress(press: () => void, owner: string, leaf: boolean): Press {
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef(press);
   current.current = press;
   const state = useRef({
     keyClickUntil: 0,
+    spaceTarget: null as Element | null,
     spacePressed: false,
     pointerPressed: false,
     pointerUsed: false,
   }).current;
+
+  const fire = () => {
+    const result: unknown = current.current();
+    if (result instanceof Promise) result.catch((error: unknown) => console.error(error));
+  };
 
   const scope = (event: Event): Element | null => {
     const wrapper = ref.current;
     return wrapper ? scopeOf(event, wrapper, owner) : null;
   };
 
-  const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current);
+  const ownControl = (event: Event): boolean =>
+    leaf || (boxOf(event, ref.current)?.matches(CLICK_CONTROLS) ?? false);
+
+  const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current, leaf);
 
   const listeners: DOMAttributes<HTMLDivElement> = {
     onClick: (event: MouseEvent) => {
@@ -83,42 +92,53 @@ export function usePress(press: () => void, owner: string): Press {
         state.pointerPressed = false;
         return;
       }
-      const ownControl = boxOf(native, ref.current)?.matches(CLICK_CONTROLS) ?? false;
-      const pointerUsed = state.pointerUsed && event.detail > 0 && !ownControl;
+      const own = ownControl(native);
+      const pointerUsed = state.pointerUsed && event.detail > 0 && !own;
       state.pointerUsed = false;
-      if (pointerUsed || usedBy(native, area, ref.current, CLICK_CONTROLS) || selectingText(area))
+      if (pointerUsed || selectingText(area)) return;
+      if (
+        leaf ? forwardsToControl(native, area) : usedBy(native, area, ref.current, CLICK_CONTROLS)
+      )
         return;
-      current.current();
+      fire();
     },
 
     onKeyDown: (event: KeyboardEvent) => {
       const native = event.nativeEvent;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const area = scope(native);
-      if (!area || handled.has(native) || (event.key !== 'Enter' && event.key !== ' ')) return;
+      if (!area || handled.has(native)) return;
       const target = pressTarget(native, area);
       if (!target) return;
       handled.add(native);
       const taken = event.defaultPrevented;
-      if (target === 'plain') event.preventDefault();
-      state.spacePressed = event.key === ' ' && target === 'native' && taken;
-      if (event.key !== 'Enter' && !state.spacePressed) return;
-      if (target === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
-      current.current();
+      if (target.kind === 'plain') event.preventDefault();
+      if (event.key === ' ') {
+        state.spacePressed = target.kind === 'native' && taken;
+        state.spaceTarget = state.spacePressed ? null : target.element;
+        if (!state.spacePressed) return;
+      }
+      if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+      fire();
     },
 
     onKeyUp: (event: KeyboardEvent) => {
       const native = event.nativeEvent;
-      if (event.key === ' ' && state.spacePressed) {
+      if (event.key !== ' ') return;
+      const spaceTarget = state.spaceTarget;
+      state.spaceTarget = null;
+      if (state.spacePressed) {
         state.spacePressed = false;
         return;
       }
       const area = scope(native);
-      if (!area || handled.has(native) || event.key !== ' ') return;
+      if (!area || handled.has(native)) return;
       const target = pressTarget(native, area);
-      if (!target) return;
+      if (!target || target.element !== spaceTarget) return;
       handled.add(native);
-      if (target === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
-      current.current();
+      if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+      fire();
     },
 
     onPointerDown: (event: PointerEvent) => {
@@ -126,10 +146,9 @@ export function usePress(press: () => void, owner: string): Press {
       if (!scope(native)) return;
       state.pointerUsed = event.defaultPrevented;
       state.pointerPressed = false;
-      const ownControl = boxOf(native, ref.current)?.matches(CLICK_CONTROLS) ?? false;
-      if (ownControl && event.defaultPrevented && event.button === 0) {
+      if (ownControl(native) && event.defaultPrevented && event.button === 0) {
         state.pointerPressed = true;
-        current.current();
+        fire();
       }
     },
   };
@@ -177,15 +196,31 @@ function usedBy(
   return false;
 }
 
+interface KeyTarget {
+  kind: 'plain' | 'native';
+  element: Element;
+}
+
 function keyTarget(
   event: Event,
   area: Element,
   wrapper: HTMLElement | null,
-): 'plain' | 'native' | null {
-  const target = event.composedPath()[0];
-  if (!(target instanceof Element) || target.matches(EDITABLE)) return null;
-  if (target.hasAttribute(PRESSABLE_ATTR) || target === area) return 'plain';
-  return target.parentElement === wrapper ? 'native' : null;
+  leaf: boolean,
+): KeyTarget | null {
+  const element = event.composedPath()[0];
+  if (!(element instanceof Element) || element.matches(EDITABLE)) return null;
+  if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
+  if (element.parentElement === wrapper || (leaf && wrapper?.contains(element)))
+    return { kind: 'native', element };
+  return null;
+}
+
+function forwardsToControl(event: Event, area: Element): boolean {
+  for (const node of event.composedPath()) {
+    if (node === area || !(node instanceof Element)) break;
+    if (node.tagName === 'LABEL') return (node as HTMLLabelElement).control !== null;
+  }
+  return false;
 }
 
 function selectionOf(area: Element): Selection | null {

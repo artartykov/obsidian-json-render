@@ -59,6 +59,7 @@ describe('registry', () => {
     ['Stack', {}],
     ['Badge', { text: 'x' }],
     ['Toggle', { label: 'x' }],
+    ['Checkbox', { label: 'x', name: 'x' }],
   ])('wraps %s bound to press', (type, props) => {
     const html = render({ root: 'a', elements: { a: { type, props, on: { press: toggle } } } });
     expect(html.startsWith(wrapper)).toBe(true);

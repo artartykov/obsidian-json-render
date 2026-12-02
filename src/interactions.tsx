@@ -14,35 +14,48 @@ interface Context {
 
 type ComponentFn = (context: Context) => ReactNode;
 
+export interface ComponentInfo {
+  ownPress: boolean;
+  leaf: boolean;
+}
+
 export function withInteractions<T extends object>(
   components: T,
-  ownEvents: Record<string, readonly string[] | undefined>,
+  info: Record<string, ComponentInfo | undefined>,
 ): T {
   const entries = Object.entries(components as unknown as Record<string, ComponentFn>);
   return Object.fromEntries(
-    entries.map(([name, component]) => [name, interactive(component, ownEvents[name] ?? [])]),
+    entries.map(([name, component]) => [
+      name,
+      interactive(component, info[name] ?? { ownPress: false, leaf: false }),
+    ]),
   ) as T;
 }
 
-function interactive(component: ComponentFn, ownEvents: readonly string[]): ComponentFn {
-  const ownPress = ownEvents.includes('press');
+function interactive(component: ComponentFn, { ownPress, leaf }: ComponentInfo): ComponentFn {
   return (context) => {
     const binding = context.on('press');
     const rendered = component(context);
     if (ownPress || !binding.bound) return rendered;
-    return <InteractionTarget press={binding.emit}>{rendered}</InteractionTarget>;
+    return (
+      <InteractionTarget press={binding.emit} leaf={leaf}>
+        {rendered}
+      </InteractionTarget>
+    );
   };
 }
 
 function InteractionTarget({
   press,
+  leaf,
   children,
 }: {
   press: () => void;
+  leaf: boolean;
   children: ReactNode;
 }): ReactNode {
   const owner = useId();
-  const { ref, listeners } = usePress(press, owner);
+  const { ref, listeners } = usePress(press, owner, leaf);
   const decoration = useRef<Decoration | null>(null);
 
   useEffect(() => {
@@ -54,7 +67,7 @@ function InteractionTarget({
     }
     if (!(box instanceof HTMLElement)) return;
     decoration.current ??= { box, originals: new Map(), values: new Map() };
-    decorate(decoration.current, wanted(decoration.current));
+    decorate(decoration.current, wanted(decoration.current, leaf));
   });
 
   useEffect(
@@ -86,11 +99,13 @@ function original(decoration: Decoration, name: string): string | null {
   return values.has(name) && value === values.get(name) ? (originals.get(name) ?? null) : value;
 }
 
-function wanted(decoration: Decoration): Map<string, string> {
+function wanted(decoration: Decoration, leaf: boolean): Map<string, string> {
   const { box } = decoration;
   const result = new Map<string, string>();
   result.set(PRESS_ATTR, '');
-  if (box.matches(NATIVE_CONTROLS) && !decoration.values.has(PRESSABLE_ATTR)) return result;
+  const ownControls =
+    box.matches(NATIVE_CONTROLS) || (leaf && box.querySelector(CONTROLS) !== null);
+  if (ownControls && !decoration.values.has(PRESSABLE_ATTR)) return result;
   result.set(PRESSABLE_ATTR, '');
   result.set('tabindex', '0');
   const role = original(decoration, 'role');

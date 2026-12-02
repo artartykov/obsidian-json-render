@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseSpec } from './spec';
+import { parseSpec, structureErrors } from './spec';
 
 const single = (type: string, props: unknown) =>
   JSON.stringify({ root: 'a', state: { name: '' }, elements: { a: { type, props } } });
@@ -106,5 +106,51 @@ describe('parseSpec', () => {
       elements: { a: { type: 'Stack', props: {}, children: ['missing'] } },
     });
     expect(parseSpec(source).ok).toBe(false);
+  });
+
+  test('returns no data notes when stateFrom is absent', () => {
+    const result = parseSpec(single('Text', { text: 'x' }));
+    expect(result.ok && result.stateFrom).toEqual([]);
+  });
+
+  test('returns stateFrom separately from the spec', () => {
+    const source = JSON.stringify({
+      stateFrom: ['Tasks', 'Data/Habits.md'],
+      root: 'a',
+      elements: { a: { type: 'Text', props: { text: { $state: '/todos' } } } },
+    });
+    const result = parseSpec(source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stateFrom).toEqual(['Tasks', 'Data/Habits.md']);
+    expect(result.spec).not.toHaveProperty('stateFrom');
+  });
+
+  test('leaves state-dependent checks to structureErrors', () => {
+    const spec = {
+      root: 'list',
+      state: { draft: '' },
+      elements: {
+        list: { type: 'Stack', props: {}, repeat: { statePath: '/todos' }, children: ['item'] },
+        item: { type: 'Text', props: { text: { $item: 'title' } } },
+      },
+    };
+    const result = parseSpec(JSON.stringify(spec));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(structureErrors(result.spec)).toEqual([expect.stringContaining('"/todos"')]);
+    expect(structureErrors({ ...result.spec, state: { draft: '', todos: [] } })).toEqual([]);
+  });
+
+  test.each([['Tasks'], [[]], [['Tasks', '']], [[1]]])('rejects stateFrom %j', (stateFrom) => {
+    const source = JSON.stringify({
+      stateFrom,
+      root: 'a',
+      elements: { a: { type: 'Text', props: { text: 'x' } } },
+    });
+    expect(parseSpec(source)).toEqual({
+      ok: false,
+      errors: ['stateFrom: expected an array of note names'],
+    });
   });
 });

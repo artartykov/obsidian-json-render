@@ -1,16 +1,22 @@
+import type { Spec } from '@json-render/core';
 import {
+  Component,
   MarkdownRenderChild,
   setIcon,
   type App,
   type MarkdownPostProcessorContext,
 } from 'obsidian';
+import { DataSync } from './data-sync';
 import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
+import { InlineState } from './inline-state';
 import { createLiveBlock, type LiveBlock } from './live-block';
-import { parseSpec } from './spec';
-import { StateWriter } from './state-writer';
+import { parseSpec, structureErrors } from './spec';
+import { linkPath, propertyStateFrom } from './state-from';
+import { StateWriter, type StateSnapshot, type StateTarget } from './state-writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private live: LiveBlock | null = null;
+  private session: Component | null = null;
 
   constructor(
     private readonly app: App,
@@ -22,6 +28,15 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   onload(): void {
+    this.start();
+  }
+
+  onunload(): void {
+    this.session = null;
+    this.release();
+  }
+
+  private start(): void {
     const result = parseSpec(this.source);
     if (!result.ok) {
       this.renderErrors(result.errors);
@@ -29,19 +44,89 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     }
 
     rememberView(this.ctx.docId, this.containerEl);
+    const session = this.addChild(new Component());
+    this.session = session;
+    const property = propertyStateFrom(this.app, this.ctx.sourcePath);
+    session.registerEvent(
+      this.app.metadataCache.on('changed', (file) => {
+        if (file.path !== this.ctx.sourcePath) return;
+        const current = propertyStateFrom(this.app, this.ctx.sourcePath);
+        if (JSON.stringify(current) !== JSON.stringify(property)) this.restart(session);
+      }),
+    );
+    if (!property.ok) {
+      this.renderErrors(property.errors);
+      return;
+    }
+
+    const inline = result.spec.state ?? {};
+    const names = [...property.names, ...result.stateFrom.map(linkPath)];
+    if (names.length === 0) this.show(session, result.spec, inline, null);
+    else void this.mountWithData(session, result.spec, inline, names);
+  }
+
+  private async mountWithData(
+    session: Component,
+    spec: Spec,
+    inline: StateSnapshot,
+    names: string[],
+  ): Promise<void> {
+    const data = session.addChild(
+      new DataSync(this.app, this.ctx.sourcePath, names, Object.keys(inline), () =>
+        this.restart(session),
+      ),
+    );
+    const loaded = await data.loadState();
+    if (this.session !== session) return;
+    if (!loaded.ok) this.renderErrors(loaded.errors);
+    else this.show(session, spec, { ...inline, ...loaded.values }, data);
+  }
+
+  private show(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
+    const errors = structureErrors({ ...spec, state });
+    if (errors.length > 0) this.renderErrors(errors);
+    else this.mount(session, spec, state, data);
+  }
+
+  private restart(session: Component): void {
+    if (this.session !== session) return;
+    this.session = null;
+    this.removeChild(session);
+    this.release();
+    this.containerEl.empty();
+    this.start();
+  }
+
+  private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const live =
       takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
-      createLiveBlock(this.containerEl.doc, result.spec);
+      createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     this.live = live;
     this.containerEl.appendChild(live.host);
-    this.addChild(
-      new StateWriter(this.app, this.ctx, this.containerEl, this.source, live.store, {
-        persisted: result.spec.state ?? {},
-        onWrite: (written) =>
+    data?.attach(live.store);
+    const targets: StateTarget[] = [
+      new InlineState(
+        this.app,
+        this.ctx,
+        this.containerEl,
+        this.source,
+        spec.state ?? {},
+        data?.keys ?? new Set(),
+        (written) =>
           offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live),
-      }),
-    );
+      ),
+      ...(data ? [data] : []),
+    ];
+    session.addChild(new StateWriter(this.containerEl, live.store, targets));
+  }
+
+  private release(): void {
+    const live = this.live;
+    this.live = null;
+    if (!live || live.owner !== this) return;
+    live.owner = null;
+    if (!isOffered(live)) live.destroy();
   }
 
   private renderErrors(errors: string[]): void {
@@ -54,13 +139,5 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     title.createDiv({ cls: 'callout-title-inner', text: 'Invalid json-render block' });
     const content = callout.createDiv({ cls: 'callout-content' });
     for (const error of errors) content.createDiv({ cls: 'json-render-error-detail', text: error });
-  }
-
-  onunload(): void {
-    const live = this.live;
-    this.live = null;
-    if (!live || live.owner !== this) return;
-    live.owner = null;
-    if (!isOffered(live)) live.destroy();
   }
 }

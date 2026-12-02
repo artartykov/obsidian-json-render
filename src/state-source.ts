@@ -1,7 +1,11 @@
-import { applyEdits, modify, type FormattingOptions } from 'jsonc-parser';
+import { applyEdits, modify, type FormattingOptions, type JSONPath } from 'jsonc-parser';
 
 export function setStateInSource(source: string, state: Record<string, unknown>): string {
-  const edits = modify(source, ['state'], state, { formattingOptions: detectFormatting(source) });
+  return setValueInSource(source, ['state'], state);
+}
+
+export function setValueInSource(source: string, path: JSONPath, value: unknown): string {
+  const edits = modify(source, path, value, { formattingOptions: detectFormatting(source) });
   return applyEdits(source, edits);
 }
 

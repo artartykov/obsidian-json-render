@@ -3,7 +3,10 @@ import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
 import { catalog, components } from './catalog';
 
-export type ParseResult = { ok: true; spec: Spec } | { ok: false; errors: string[] };
+const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
+
+export type ParseResult =
+  { ok: true; spec: Spec; stateFrom: string[] } | { ok: false; errors: string[] };
 
 export function parseSpec(source: string): ParseResult {
   const syntaxErrors: ParseError[] = [];
@@ -15,22 +18,38 @@ export function parseSpec(source: string): ParseResult {
     };
   }
 
-  const candidate = withDefaultChildren(value);
+  const { stateFrom, rest } = takeStateFrom(value);
+  const candidate = withDefaultChildren(rest);
   const structure = catalog.validate(candidate);
   const errors = [
+    ...(stateFrom ? [] : ['stateFrom: expected an array of note names']),
     ...(structure.success ? [] : formatZodError(structure.error)),
     ...propErrors(candidate),
   ];
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0 || !stateFrom) return { ok: false, errors };
 
   const spec = candidate as Spec;
-  const issues = structureErrors(spec);
-  return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec };
+  const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
+  return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
 
-function formatSyntaxError(source: string, error: ParseError): string {
-  const line = source.slice(0, error.offset).split('\n').length;
+export function formatSyntaxError(source: string, error: ParseError, firstLine = 1): string {
+  const line = source.slice(0, error.offset).split('\n').length + firstLine - 1;
   return `JSON syntax error: ${printParseErrorCode(error.error)} at line ${line}`;
+}
+
+function takeStateFrom(value: unknown): { stateFrom: string[] | null; rest: unknown } {
+  if (!isRecord(value) || !('stateFrom' in value)) return { stateFrom: [], rest: value };
+  const { stateFrom, ...rest } = value;
+  return { stateFrom: isNoteList(stateFrom) ? stateFrom : null, rest };
+}
+
+function isNoteList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((name) => typeof name === 'string' && name.trim() !== '')
+  );
 }
 
 function formatZodError(error: ZodError | undefined, prefix = ''): string[] {
@@ -42,7 +61,7 @@ function formatZodError(error: ZodError | undefined, prefix = ''): string[] {
   });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -88,8 +107,8 @@ function lenientProps(propsSchema: ZodObject, dynamic: string[]): ZodObject {
   return z.strictObject(shape);
 }
 
-function structureErrors(spec: Spec): string[] {
+export function structureErrors(spec: Spec, ignored: readonly string[] = []): string[] {
   return validateSpec(spec)
-    .issues.filter((issue) => issue.severity === 'error')
+    .issues.filter((issue) => issue.severity === 'error' && !ignored.includes(issue.code))
     .map((issue) => issue.message);
 }

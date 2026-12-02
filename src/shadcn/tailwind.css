@@ -83,7 +83,7 @@
     @apply text-foreground;
   }
 
-  [data-json-render-press]
+  :is([data-json-render-press], [data-json-render-portal-press])
     :is(
       input:not(
         [type='checkbox'],

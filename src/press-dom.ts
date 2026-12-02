@@ -106,9 +106,11 @@ export function keyTarget(
 ): KeyTarget | null {
   const element = event.composedPath()[0];
   if (!isElement(element) || element.matches(EDITABLE)) return null;
-  if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
-  if (area !== wrapper && area.contains(element) && !isControl(element))
-    return { kind: 'plain', element };
+  if (area !== wrapper) {
+    const inside = area.contains(element) && !isControl(element);
+    return key === 'Enter' && inside ? { kind: 'plain', element } : null;
+  }
+  if (element.hasAttribute(PRESSABLE_ATTR)) return { kind: 'plain', element };
   if (element.parentElement !== wrapper) return null;
   const clicks = element.matches(key === 'Enter' ? ENTER_CLICKS : SPACE_CLICKS);
   return { kind: clicks ? 'native' : 'plain', element };

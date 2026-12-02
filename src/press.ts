@@ -6,49 +6,23 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import { PORTAL_OWNER_ATTR } from './shadcn/portal';
+import {
+  CLICK_CONTROLS,
+  boxOf,
+  forwardsToControl,
+  isControl,
+  keyTarget,
+  onControl,
+  opensPopup,
+  scopeOf,
+  usedBy,
+} from './press-dom';
+import { selectingText } from './selection';
 
 const KEY_CLICK_MS = 500;
 const DRAG_SLOP_PX = 10;
 
-const INTERACTIVE_ROLES = [
-  'button',
-  'link',
-  'checkbox',
-  'switch',
-  'radio',
-  'tab',
-  'menuitem',
-  'option',
-  'combobox',
-  'slider',
-  'spinbutton',
-  'textbox',
-];
-
-const EDITABLE = 'input, textarea, [contenteditable=""], [contenteditable="true"]';
-
-const CLICK_CONTROLS = [
-  'button',
-  'a[href]',
-  'select',
-  'summary',
-  EDITABLE,
-  ...INTERACTIVE_ROLES.map((role) => `[role="${role}"]`),
-].join(',');
-
-export const CONTROLS = `${CLICK_CONTROLS}, [tabindex]:not([tabindex="-1"])`;
-
-export const INTERACTIVE_ROLE_SET = new Set(INTERACTIVE_ROLES);
-
-const KEY_ACTIVATED =
-  'button, summary, a[href], input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])';
-
-const POPUP_TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"]';
-
-const PORTAL_PANELS = '[role="dialog"], [role="alertdialog"]';
-
-export const PRESSABLE_ATTR = 'data-json-render-pressable';
+export { CONTROLS, INTERACTIVE_ROLE_SET, PRESSABLE_ATTR } from './press-dom';
 
 const handled = new WeakSet<Event>();
 
@@ -99,7 +73,8 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     return leaf || (box !== null && isControl(box));
   };
 
-  const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current, leaf);
+  const pressTarget = (event: KeyboardEvent, area: Element) =>
+    keyTarget(event.nativeEvent, event.key, area, ref.current, leaf);
 
   const nested = (event: Event, area: Element): boolean =>
     leaf ? forwardsToControl(event, area) : usedBy(event, area, ref.current, CLICK_CONTROLS);
@@ -144,14 +119,14 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
     onKeyDown: (event: KeyboardEvent) => {
       const native = event.nativeEvent;
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const area = scope(native);
       if (!area || handled.has(native)) return;
-      const target = pressTarget(native, area);
+      const target = pressTarget(event, area);
       if (!target) return;
       handled.add(native);
-      if (event.repeat) {
-        if (target.kind === 'plain') event.preventDefault();
+      if (modified(event) || event.repeat) {
+        if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+        else if (event.repeat) event.preventDefault();
         return;
       }
       const taken = event.defaultPrevented;
@@ -171,13 +146,17 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
       if (event.key !== ' ') return;
       const spaceTarget = state.spaceTarget;
       state.spaceTarget = null;
+      if (modified(event)) {
+        state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+        return;
+      }
       if (state.spacePressed) {
         state.spacePressed = false;
         return;
       }
       const area = scope(native);
       if (!area || handled.has(native)) return;
-      const target = pressTarget(native, area);
+      const target = pressTarget(event, area);
       if (!target || target.element !== spaceTarget) return;
       handled.add(native);
       if (current.current.preventDefault) event.preventDefault();
@@ -206,121 +185,6 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
   return { ref, listeners };
 }
 
-function isElement(node: EventTarget | null | undefined): node is Element {
-  return !!node && 'instanceOf' in node && (node as Node).instanceOf(Element);
-}
-
-function scopeOf(event: Event, wrapper: HTMLElement, owner: string): Element | null {
-  const path = event.composedPath();
-  if (path.includes(wrapper)) return wrapper;
-  if (wrapper.firstElementChild) return null;
-  let panel: Element | null = null;
-  for (const node of path) {
-    if (!isElement(node)) continue;
-    if (!panel && node.matches(PORTAL_PANELS)) panel = node;
-    if (node.hasAttribute(PORTAL_OWNER_ATTR))
-      return node.getAttribute(PORTAL_OWNER_ATTR) === owner ? panel : null;
-  }
-  return null;
-}
-
-function boxOf(event: Event, wrapper: HTMLElement | null): Element | null {
-  for (const node of event.composedPath()) {
-    if (isElement(node) && node.parentElement === wrapper) return node;
-  }
-  return null;
-}
-
-function usedBy(
-  event: Event,
-  area: Element,
-  wrapper: HTMLElement | null,
-  controls: string,
-): boolean {
-  for (const node of event.composedPath()) {
-    if (node === area || !isElement(node)) break;
-    if (node.parentElement === wrapper) break;
-    if (node.hasAttribute(PRESSABLE_ATTR)) continue;
-    if (node.tagName === 'LABEL') {
-      if ((node as HTMLLabelElement).control) return true;
-      continue;
-    }
-    if (node.matches(controls)) return true;
-  }
-  return false;
-}
-
-interface KeyTarget {
-  kind: 'plain' | 'native';
-  element: Element;
-}
-
-function keyTarget(
-  event: Event,
-  area: Element,
-  wrapper: HTMLElement | null,
-  leaf: boolean,
-): KeyTarget | null {
-  const element = event.composedPath()[0];
-  if (!isElement(element) || element.matches(EDITABLE)) return null;
-  if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
-  const own = element.parentElement === wrapper || (leaf && !!wrapper?.contains(element));
-  if (!own) return null;
-  return { kind: element.matches(KEY_ACTIVATED) ? 'native' : 'plain', element };
-}
-
-function forwardsToControl(event: Event, area: Element): boolean {
-  for (const node of event.composedPath()) {
-    if (node === area || !isElement(node)) break;
-    if (node.tagName === 'LABEL') return (node as HTMLLabelElement).control !== null;
-  }
-  return false;
-}
-
-function onControl(event: Event, area: Element): boolean {
-  for (const node of event.composedPath()) {
-    if (node === area || !isElement(node)) break;
-    if (node.tagName === 'LABEL' && (node as HTMLLabelElement).control) return true;
-    if (isControl(node)) return true;
-  }
-  return false;
-}
-
-function opensPopup(event: Event): boolean {
-  return event.composedPath().some((node) => isElement(node) && node.matches(POPUP_TRIGGERS));
-}
-
-function isControl(node: Element): boolean {
-  return !node.hasAttribute(PRESSABLE_ATTR) && node.matches(CLICK_CONTROLS);
-}
-
-function selectionOf(area: Element): Selection | null {
-  const root = area.getRootNode();
-  const fromShadow = root.instanceOf(ShadowRoot) ? shadowSelection(root) : null;
-  return fromShadow ?? area.doc.getSelection();
-}
-
-function shadowSelection(root: ShadowRoot): Selection | null {
-  const getter = (root as ShadowRoot & { getSelection?: () => Selection | null }).getSelection;
-  return getter ? getter.call(root) : null;
-}
-
-function selectingText(area: Element): boolean {
-  const selection = selectionOf(area);
-  if (!selection || selection.isCollapsed || selection.toString().trim() === '') return false;
-  const root = area.getRootNode();
-  if (root.instanceOf(ShadowRoot) && 'getComposedRanges' in selection) {
-    try {
-      const ranges = selection.getComposedRanges({ shadowRoots: [root] });
-      return ranges.some((range) => !range.collapsed && area.contains(range.startContainer));
-    } catch {
-      return anchoredIn(selection, area);
-    }
-  }
-  return anchoredIn(selection, area);
-}
-
-function anchoredIn(selection: Selection, area: Element): boolean {
-  const anchor = selection.anchorNode;
-  return anchor !== null && area.contains(anchor);
+function modified(event: KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
 }

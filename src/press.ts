@@ -61,7 +61,7 @@ export function usePress(press: () => void | Promise<void>, options: PressOption
   const armKeyClick = () => {
     const id = ++state.keyClick;
     state.keyClickArmed = true;
-    window.setTimeout(() => {
+    (ref.current?.win ?? window).setTimeout(() => {
       if (state.keyClick === id) state.keyClickArmed = false;
     }, 0);
   };

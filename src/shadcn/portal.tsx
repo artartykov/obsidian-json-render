@@ -15,6 +15,8 @@ export const PORTAL_OWNER_ATTR = 'data-json-render-portal-owner';
 
 export const PRESS_ATTR = 'data-json-render-press';
 
+export const PORTAL_PRESS_ATTR = 'data-json-render-portal-press';
+
 type PortalProps = ComponentPropsWithoutRef<typeof Primitive.div> & {
   container?: Element | DocumentFragment | null;
 };
@@ -29,7 +31,7 @@ export const Portal = forwardRef<HTMLDivElement, PortalProps>(function Portal(
   if (!target) return null;
   const mark = {
     [PORTAL_OWNER_ATTR]: owner?.id ?? '',
-    ...(owner?.pressable ? { [PRESS_ATTR]: '' } : {}),
+    ...(owner?.pressable ? { [PORTAL_PRESS_ATTR]: '' } : {}),
   };
   return createPortal(
     <PortalOwnerContext.Provider value={null}>

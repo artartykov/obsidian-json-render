@@ -103,6 +103,7 @@
   }
 }
 
-[data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]) {
+[data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]),
+[data-json-render-portal-press]:is([role='dialog'], [role='alertdialog']) {
   cursor: pointer;
 }

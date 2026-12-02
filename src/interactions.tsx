@@ -68,8 +68,8 @@ function InteractionTarget({
     const wrapper = ref.current;
     let frame = 0;
     const schedule = () => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(() => {
+      if (frame || !wrapper) return;
+      frame = wrapper.win.requestAnimationFrame(() => {
         frame = 0;
         refresh();
       });
@@ -90,7 +90,7 @@ function InteractionTarget({
         ],
       });
     return () => {
-      if (frame) window.cancelAnimationFrame(frame);
+      if (frame) wrapper?.win.cancelAnimationFrame(frame);
       observer?.disconnect();
       if (decoration.current) undecorate(decoration.current);
       decoration.current = null;

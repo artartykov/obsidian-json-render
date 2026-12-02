@@ -17,7 +17,7 @@ export function selectingText(area: Element): boolean {
   const ranges = composedRanges(selection, root);
   if (ranges)
     return ranges.some((range) => !range.collapsed && area.contains(range.startContainer));
-  return anchoredIn(selection, area) || selection.anchorNode === root.host;
+  return anchoredIn(selection, area);
 }
 
 function composedRanges(selection: Selection, root: ShadowRoot): StaticRange[] | null {

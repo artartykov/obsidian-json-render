@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/artartykov/obsidian-json-render/compare/0.2.0...0.3.0) (2026-12-02)
+
+
+### Features
+
+* hand off live blocks across re-renders after state writes ([#8](https://github.com/artartykov/obsidian-json-render/issues/8)) ([db77a06](https://github.com/artartykov/obsidian-json-render/commit/db77a06f20dcb7fe00f9c679be9f763c7bcb6407))
+
 ## [0.2.0](https://github.com/artartykov/obsidian-json-render/compare/0.1.1...0.2.0) (2026-12-01)
 
 

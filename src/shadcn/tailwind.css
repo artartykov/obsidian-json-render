@@ -84,6 +84,6 @@
   }
 }
 
-[data-json-render-press] {
+[data-json-render-press]:not(:disabled, [aria-disabled='true'], [data-disabled]) {
   cursor: pointer;
 }

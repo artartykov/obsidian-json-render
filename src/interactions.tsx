@@ -38,7 +38,11 @@ function interactive(component: ComponentFn, { ownPress, leaf }: ComponentInfo):
     const rendered = component(context);
     if (ownPress || !binding.bound) return rendered;
     return (
-      <InteractionTarget press={binding.emit} leaf={leaf}>
+      <InteractionTarget
+        press={binding.emit}
+        leaf={leaf}
+        preventDefault={binding.shouldPreventDefault}
+      >
         {rendered}
       </InteractionTarget>
     );
@@ -48,14 +52,16 @@ function interactive(component: ComponentFn, { ownPress, leaf }: ComponentInfo):
 function InteractionTarget({
   press,
   leaf,
+  preventDefault,
   children,
 }: {
   press: () => void;
   leaf: boolean;
+  preventDefault: boolean;
   children: ReactNode;
 }): ReactNode {
   const owner = useId();
-  const { ref, listeners } = usePress(press, owner, leaf);
+  const { ref, listeners } = usePress(press, { owner, leaf, preventDefault });
   const decoration = useRef<Decoration | null>(null);
 
   useEffect(() => {
@@ -65,7 +71,7 @@ function InteractionTarget({
       undecorate(current);
       decoration.current = null;
     }
-    if (!(box instanceof HTMLElement)) return;
+    if (!box?.instanceOf(HTMLElement)) return;
     decoration.current ??= { box, originals: new Map(), values: new Map() };
     decorate(decoration.current, wanted(decoration.current, leaf));
   });

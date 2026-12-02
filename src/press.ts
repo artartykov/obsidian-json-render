@@ -9,6 +9,7 @@ import {
 import { PORTAL_OWNER_ATTR } from './shadcn/portal';
 
 const KEY_CLICK_MS = 500;
+const DRAG_SLOP_PX = 10;
 
 const INTERACTIVE_ROLES = [
   'button',
@@ -51,11 +52,19 @@ interface Press {
   listeners: DOMAttributes<HTMLDivElement>;
 }
 
-export function usePress(press: () => void, owner: string, leaf: boolean): Press {
+export interface PressOptions {
+  owner: string;
+  leaf: boolean;
+  preventDefault: boolean;
+}
+
+export function usePress(press: () => void, options: PressOptions): Press {
+  const { owner, leaf } = options;
   const ref = useRef<HTMLDivElement>(null);
-  const current = useRef(press);
-  current.current = press;
+  const current = useRef({ press, preventDefault: options.preventDefault });
+  current.current = { press, preventDefault: options.preventDefault };
   const state = useRef({
+    down: null as { x: number; y: number } | null,
     keyClickUntil: 0,
     spaceTarget: null as Element | null,
     spacePressed: false,
@@ -64,7 +73,7 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
   }).current;
 
   const fire = () => {
-    const result: unknown = current.current();
+    const result: unknown = current.current.press();
     if (result instanceof Promise) result.catch((error: unknown) => console.error(error));
   };
 
@@ -78,7 +87,23 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
 
   const pressTarget = (event: Event, area: Element) => keyTarget(event, area, ref.current, leaf);
 
+  const nested = (event: Event, area: Element): boolean =>
+    leaf ? forwardsToControl(event, area) : usedBy(event, area, ref.current, CLICK_CONTROLS);
+
+  const dragged = (event: MouseEvent): boolean => {
+    const { down } = state;
+    if (!down || event.detail === 0) return false;
+    return Math.hypot(event.clientX - down.x, event.clientY - down.y) > DRAG_SLOP_PX;
+  };
+
   const listeners: DOMAttributes<HTMLDivElement> = {
+    onClickCapture: (event: MouseEvent) => {
+      if (!current.current.preventDefault || event.button !== 0) return;
+      const native = event.nativeEvent;
+      const area = scope(native);
+      if (area && !nested(native, area) && !dragged(event)) event.preventDefault();
+    },
+
     onClick: (event: MouseEvent) => {
       const native = event.nativeEvent;
       const area = scope(native);
@@ -95,11 +120,10 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
       const own = ownControl(native);
       const pointerUsed = state.pointerUsed && event.detail > 0 && !own;
       state.pointerUsed = false;
-      if (pointerUsed || selectingText(area)) return;
-      if (
-        leaf ? forwardsToControl(native, area) : usedBy(native, area, ref.current, CLICK_CONTROLS)
-      )
-        return;
+      const wasDragged = dragged(event);
+      state.down = null;
+      if (pointerUsed || wasDragged || nested(native, area)) return;
+      if (!onControl(native, area) && selectingText(area)) return;
       fire();
     },
 
@@ -113,13 +137,14 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
       if (!target) return;
       handled.add(native);
       const taken = event.defaultPrevented;
-      if (target.kind === 'plain') event.preventDefault();
+      if (target.kind === 'plain' || current.current.preventDefault) event.preventDefault();
+      const clickFollows = target.kind === 'native' && !event.defaultPrevented;
       if (event.key === ' ') {
         state.spacePressed = target.kind === 'native' && taken;
         state.spaceTarget = state.spacePressed ? null : target.element;
         if (!state.spacePressed) return;
       }
-      if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+      if (clickFollows) state.keyClickUntil = performance.now() + KEY_CLICK_MS;
       fire();
     },
 
@@ -137,13 +162,15 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
       const target = pressTarget(native, area);
       if (!target || target.element !== spaceTarget) return;
       handled.add(native);
-      if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
+      if (current.current.preventDefault) event.preventDefault();
+      else if (target.kind === 'native') state.keyClickUntil = performance.now() + KEY_CLICK_MS;
       fire();
     },
 
     onPointerDown: (event: PointerEvent) => {
       const native = event.nativeEvent;
       if (!scope(native)) return;
+      state.down = { x: event.clientX, y: event.clientY };
       state.pointerUsed = event.defaultPrevented;
       state.pointerPressed = false;
       if (ownControl(native) && event.defaultPrevented && event.button === 0) {
@@ -156,13 +183,17 @@ export function usePress(press: () => void, owner: string, leaf: boolean): Press
   return { ref, listeners };
 }
 
+function isElement(node: EventTarget | null | undefined): node is Element {
+  return !!node && 'instanceOf' in node && (node as Node).instanceOf(Element);
+}
+
 function scopeOf(event: Event, wrapper: HTMLElement, owner: string): Element | null {
   const path = event.composedPath();
   if (path.includes(wrapper)) return wrapper;
   if (wrapper.firstElementChild) return null;
   let panel: Element | null = null;
   for (const node of path) {
-    if (!(node instanceof Element)) continue;
+    if (!isElement(node)) continue;
     if (!panel && node.matches(PORTAL_PANELS)) panel = node;
     if (node.hasAttribute(PORTAL_OWNER_ATTR))
       return node.getAttribute(PORTAL_OWNER_ATTR) === owner ? panel : null;
@@ -172,7 +203,7 @@ function scopeOf(event: Event, wrapper: HTMLElement, owner: string): Element | n
 
 function boxOf(event: Event, wrapper: HTMLElement | null): Element | null {
   for (const node of event.composedPath()) {
-    if (node instanceof Element && node.parentElement === wrapper) return node;
+    if (isElement(node) && node.parentElement === wrapper) return node;
   }
   return null;
 }
@@ -184,7 +215,7 @@ function usedBy(
   controls: string,
 ): boolean {
   for (const node of event.composedPath()) {
-    if (node === area || !(node instanceof Element)) break;
+    if (node === area || !isElement(node)) break;
     if (node.parentElement === wrapper) break;
     if (node.hasAttribute(PRESSABLE_ATTR)) continue;
     if (node.tagName === 'LABEL') {
@@ -208,7 +239,7 @@ function keyTarget(
   leaf: boolean,
 ): KeyTarget | null {
   const element = event.composedPath()[0];
-  if (!(element instanceof Element) || element.matches(EDITABLE)) return null;
+  if (!isElement(element) || element.matches(EDITABLE)) return null;
   if (element.hasAttribute(PRESSABLE_ATTR) || element === area) return { kind: 'plain', element };
   if (element.parentElement === wrapper || (leaf && wrapper?.contains(element)))
     return { kind: 'native', element };
@@ -217,8 +248,17 @@ function keyTarget(
 
 function forwardsToControl(event: Event, area: Element): boolean {
   for (const node of event.composedPath()) {
-    if (node === area || !(node instanceof Element)) break;
+    if (node === area || !isElement(node)) break;
     if (node.tagName === 'LABEL') return (node as HTMLLabelElement).control !== null;
+  }
+  return false;
+}
+
+function onControl(event: Event, area: Element): boolean {
+  for (const node of event.composedPath()) {
+    if (node === area || !isElement(node)) break;
+    if (node.tagName === 'LABEL' && (node as HTMLLabelElement).control) return true;
+    if (node.matches(CLICK_CONTROLS)) return true;
   }
   return false;
 }
@@ -237,6 +277,11 @@ function shadowSelection(root: ShadowRoot): Selection | null {
 function selectingText(area: Element): boolean {
   const selection = selectionOf(area);
   if (!selection || selection.isCollapsed || selection.toString().trim() === '') return false;
+  const root = area.getRootNode();
+  if (root.instanceOf(ShadowRoot) && 'getComposedRanges' in selection) {
+    const ranges = selection.getComposedRanges({ shadowRoots: [root] });
+    return ranges.some((range) => !range.collapsed && area.contains(range.startContainer));
+  }
   const anchor = selection.anchorNode;
   return anchor !== null && area.contains(anchor);
 }

@@ -107,4 +107,47 @@ describe('parseSpec', () => {
     });
     expect(parseSpec(source).ok).toBe(false);
   });
+
+  test('returns no data notes when stateFrom is absent', () => {
+    const result = parseSpec(single('Text', { text: 'x' }));
+    expect(result.ok && result.stateFrom).toEqual([]);
+  });
+
+  test('returns stateFrom separately from the spec', () => {
+    const source = JSON.stringify({
+      stateFrom: ['Tasks', 'Data/Habits.md'],
+      root: 'a',
+      elements: { a: { type: 'Text', props: { text: { $state: '/todos' } } } },
+    });
+    const result = parseSpec(source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stateFrom).toEqual(['Tasks', 'Data/Habits.md']);
+    expect(result.spec).not.toHaveProperty('stateFrom');
+  });
+
+  test('leaves state-dependent checks to the block when stateFrom is set', () => {
+    const spec = {
+      root: 'list',
+      state: { draft: '' },
+      elements: {
+        list: { type: 'Stack', props: {}, repeat: { statePath: '/todos' }, children: ['item'] },
+        item: { type: 'Text', props: { text: { $item: 'title' } } },
+      },
+    };
+    expect(parseSpec(JSON.stringify(spec)).ok).toBe(false);
+    expect(parseSpec(JSON.stringify({ stateFrom: ['Tasks'], ...spec })).ok).toBe(true);
+  });
+
+  test.each([['Tasks'], [[]], [['Tasks', '']], [[1]]])('rejects stateFrom %j', (stateFrom) => {
+    const source = JSON.stringify({
+      stateFrom,
+      root: 'a',
+      elements: { a: { type: 'Text', props: { text: 'x' } } },
+    });
+    expect(parseSpec(source)).toEqual({
+      ok: false,
+      errors: ['stateFrom: expected an array of note names'],
+    });
+  });
 });

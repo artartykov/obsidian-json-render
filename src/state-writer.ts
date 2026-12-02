@@ -1,12 +1,13 @@
 import type { StateStore } from '@json-render/core';
-import { Component, type App, type MarkdownPostProcessorContext } from 'obsidian';
-import { setStateInSource } from './state-source';
+import { Component } from 'obsidian';
 
 const WRITE_DELAY_MS = 500;
 
-export interface StateWriterOptions {
-  persisted: Record<string, unknown>;
-  onWrite: (source: string) => void;
+export type StateSnapshot = Record<string, unknown>;
+
+export interface StateTarget {
+  isDirty(snapshot: StateSnapshot): boolean;
+  write(snapshot: StateSnapshot): Promise<void>;
 }
 
 export class StateWriter extends Component {
@@ -14,12 +15,9 @@ export class StateWriter extends Component {
   private dirty = false;
 
   constructor(
-    private readonly app: App,
-    private readonly ctx: MarkdownPostProcessorContext,
     private readonly el: HTMLElement,
-    private readonly source: string,
     private readonly store: StateStore,
-    private readonly options: StateWriterOptions,
+    private readonly targets: StateTarget[],
   ) {
     super();
   }
@@ -34,7 +32,8 @@ export class StateWriter extends Component {
     this.registerDomEvent(this.el, 'focusout', (event) => {
       if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
-    if (JSON.stringify(this.store.getSnapshot()) !== JSON.stringify(this.options.persisted)) {
+    const snapshot = this.store.getSnapshot();
+    if (this.targets.some((target) => target.isDirty(snapshot))) {
       this.dirty = true;
       this.schedule();
     }
@@ -70,23 +69,10 @@ export class StateWriter extends Component {
   private async flush(): Promise<void> {
     if (!this.dirty) return;
     this.dirty = false;
-    const section = this.ctx.getSectionInfo(this.el);
-    const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
-    if (!section || !file) return;
-    const state = this.store.getSnapshot();
-    await this.app.vault.process(file, (data) => {
-      const lines = data.split('\n');
-      const body = lines.slice(section.lineStart + 1, section.lineEnd).join('\n');
-      if (body !== this.source) return data;
-      const updated = setStateInSource(body, state);
-      if (updated === body) return data;
-      this.options.onWrite(updated);
-      return [
-        ...lines.slice(0, section.lineStart + 1),
-        updated,
-        ...lines.slice(section.lineEnd),
-      ].join('\n');
-    });
+    const snapshot = this.store.getSnapshot();
+    for (const target of this.targets) {
+      if (target.isDirty(snapshot)) await target.write(snapshot);
+    }
   }
 }
 

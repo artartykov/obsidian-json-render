@@ -11,6 +11,8 @@ let loading: Promise<void> | null = null;
 let css = withPropertyDefaults(prebuiltCss);
 let rebuildQueued = false;
 let prebuilt: Set<string> | null = null;
+let baseline = '';
+let built = '';
 
 export function requestClasses(className: string | null | undefined): void {
   if (!className) return;
@@ -50,8 +52,10 @@ async function load(): Promise<void> {
         return Promise.resolve({ path: id, base: '/', content });
       },
     });
-    if (requested.size > 0) rebuild(next);
     compiler = next;
+    baseline = next.build([...prebuiltClasses()]);
+    built = baseline;
+    if (requested.size > 0) rebuild(next);
   } catch (error) {
     console.error(error);
   }
@@ -67,11 +71,22 @@ function queueRebuild(): void {
 }
 
 function rebuild(current: Compiler): void {
-  css = withPropertyDefaults(current.build([...prebuiltClasses(), ...requested]));
+  const next = current.build([...requested]);
+  if (next === built) return;
+  built = next;
+  if (next === baseline) return;
+  css = withPropertyDefaults(next);
   for (const ref of sheets) {
     const sheet = ref.deref();
-    if (sheet) sheet.replaceSync(css);
-    else sheets.delete(ref);
+    if (!sheet) {
+      sheets.delete(ref);
+      continue;
+    }
+    try {
+      sheet.replaceSync(css);
+    } catch (error) {
+      console.error(error);
+    }
   }
 }
 

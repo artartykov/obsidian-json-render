@@ -21,6 +21,7 @@ const NESTED_CONTROLS = [
   '[role="slider"]',
   '[role="switch"]',
   '[role="tab"]',
+  '[data-slot="slider"]',
 ].join(',');
 
 interface PressProps {

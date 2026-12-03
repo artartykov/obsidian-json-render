@@ -1,6 +1,7 @@
 import { parse, type ParseError } from 'jsonc-parser';
-import { formatSyntaxError, isRecord } from './spec';
-import { setValueInSource } from './state-source';
+import { formatSyntaxError } from '../spec';
+import { isRecord } from '../utils/is-record';
+import { setValueInSource } from './source';
 
 export interface JsonBlock {
   open: number;

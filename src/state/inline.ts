@@ -1,6 +1,6 @@
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
-import { setStateInSource } from './state-source';
-import type { StateSnapshot, StateTarget } from './state-writer';
+import { setStateInSource } from './source';
+import type { StateSnapshot, StateTarget } from './writer';
 
 export class InlineState implements StateTarget {
   constructor(

@@ -1,7 +1,7 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import { collectState, readDataNote, writeDataNote, type DataSource } from './data-note';
-import type { StateSnapshot, StateTarget } from './state-writer';
+import type { StateSnapshot, StateTarget } from './writer';
 
 export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors: string[] };
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { setStateInSource } from './state-source';
+import { setStateInSource } from './source';
 
 describe('setStateInSource', () => {
   test('replaces an existing state and keeps the rest untouched', () => {

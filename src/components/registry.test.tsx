@@ -3,7 +3,7 @@ import { JSONUIProvider, Renderer } from '@json-render/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { registry } from './registry';
-import { parseSpec } from './spec';
+import { parseSpec } from '../spec';
 
 function render(spec: object): string {
   const result = parseSpec(JSON.stringify(spec));

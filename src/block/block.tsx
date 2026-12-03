@@ -6,13 +6,13 @@ import {
   type App,
   type MarkdownPostProcessorContext,
 } from 'obsidian';
-import { DataSync } from './data-sync';
+import { DataSync } from '../state/data-sync';
 import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
-import { InlineState } from './inline-state';
+import { InlineState } from '../state/inline';
 import { createLiveBlock, type LiveBlock } from './live-block';
-import { parseSpec, structureErrors } from './spec';
-import { linkPath, propertyStateFrom } from './state-from';
-import { StateWriter, type StateSnapshot, type StateTarget } from './state-writer';
+import { parseSpec, structureErrors } from '../spec';
+import { linkPath, propertyStateFrom } from '../state/state-from';
+import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private live: LiveBlock | null = null;

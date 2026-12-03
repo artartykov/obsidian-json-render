@@ -1,4 +1,4 @@
-import tailwindCss from './styles/tailwind.generated.css';
+import tailwindCss from '../styles/tailwind.generated.css';
 
 export interface ShadowMount {
   host: HTMLElement;

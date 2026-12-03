@@ -1,6 +1,6 @@
 import { defineCatalog } from '@json-render/core';
 import { schema } from '@json-render/react/schema';
-import { definitions } from './components';
+import { definitions } from '.';
 
 export const components = definitions;
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
+import { pressProps } from '../press';
 import { cn } from '../ui/cn';
 
 export const Stack = defineComponent({
@@ -11,9 +12,10 @@ export const Stack = defineComponent({
     className: z.string().nullable().describe('Additional CSS classes'),
   }),
   slots: ['default'],
-  description: 'Flex container for layouts',
+  events: ['press'],
+  description: 'Flex container for layouts. Bind on.press to make the whole container clickable.',
   example: { direction: 'vertical', gap: 'md' },
-  render: ({ props, children }) => {
+  render: ({ props, children, on }) => {
     const isHorizontal = props.direction === 'horizontal';
     const gapMap: Record<string, string> = {
       none: 'gap-0',
@@ -50,6 +52,7 @@ export const Stack = defineComponent({
           justifyClass,
           props.className,
         )}
+        {...pressProps(on('press'))}
       >
         {children}
       </div>

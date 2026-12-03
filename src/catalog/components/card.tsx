@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
+import { pressProps } from '../press';
 import { cn } from '../ui/cn';
 import {
   Card as CardPrimitive,
@@ -18,10 +19,11 @@ export const Card = defineComponent({
     className: z.string().nullable().describe('Additional CSS classes'),
   }),
   slots: ['default'],
+  events: ['press'],
   description:
-    'Container card for content sections. Use for forms/content boxes, NOT for page headers.',
+    'Container card for content sections. Use for forms/content boxes, NOT for page headers. Bind on.press to make the whole card clickable.',
   example: { title: 'Overview', description: 'Your account summary' },
-  render: ({ props, children }) => {
+  render: ({ props, children, on }) => {
     const maxWidthClass =
       props.maxWidth === 'sm'
         ? 'max-w-xs sm:min-w-[280px]'
@@ -33,7 +35,10 @@ export const Card = defineComponent({
     const centeredClass = props.centered ? 'mx-auto' : '';
 
     return (
-      <CardPrimitive className={cn(maxWidthClass, centeredClass, props.className)}>
+      <CardPrimitive
+        className={cn(maxWidthClass, centeredClass, props.className)}
+        {...pressProps(on('press'))}
+      >
         {(props.title || props.description) && (
           <CardHeader>
             {props.title && <CardTitle>{props.title}</CardTitle>}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
+import { requestClasses } from '../styles/runtime';
 import { cn } from '../ui/cn';
 import {
   Card as CardPrimitive,
@@ -24,6 +25,7 @@ export const Card = defineComponent({
     'Container card for content sections. Use for forms/content boxes, NOT for page headers. Bind on.press to make the whole card clickable.',
   example: { title: 'Overview', description: 'Your account summary' },
   render: ({ props, children, on }) => {
+    requestClasses(props.className);
     const maxWidthClass =
       props.maxWidth === 'sm'
         ? 'max-w-xs sm:min-w-[280px]'

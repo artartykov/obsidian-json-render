@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
+import { requestClasses } from '../styles/runtime';
 import { cn } from '../ui/cn';
 
 export const Grid = defineComponent({
@@ -14,6 +15,7 @@ export const Grid = defineComponent({
   description: 'Grid layout (1-6 columns). Bind on.press to make the whole grid clickable.',
   example: { columns: 3, gap: 'md' },
   render: ({ props, children, on }) => {
+    requestClasses(props.className);
     const colsMap: Record<number, string> = {
       1: 'grid-cols-1',
       2: 'grid-cols-2',

@@ -1,4 +1,5 @@
 import { catalogCss } from '../catalog';
+import { runtimeSheetFor, withPropertyDefaults } from '../catalog/styles/runtime';
 
 export interface ShadowMount {
   host: HTMLElement;
@@ -22,7 +23,7 @@ export function mountShadow(doc: Document): ShadowMount {
 
 function createShadowRoot(host: HTMLElement): HTMLElement {
   const shadowRoot = host.attachShadow({ mode: 'open' });
-  shadowRoot.adoptedStyleSheets = [stylesheetFor(host.doc)];
+  shadowRoot.adoptedStyleSheets = [stylesheetFor(host.doc), runtimeSheetFor(host.doc)];
   return shadowRoot.createDiv({ cls: 'json-render-root' });
 }
 
@@ -34,11 +35,4 @@ function stylesheetFor(doc: Document): CSSStyleSheet {
   sheet.replaceSync(withPropertyDefaults(catalogCss));
   sheets.set(doc, sheet);
   return sheet;
-}
-
-function withPropertyDefaults(css: string): string {
-  const defaults = [...css.matchAll(/@property\s+(--[\w-]+)\s*\{[^}]*?initial-value:\s*([^;}]+)/g)]
-    .map(([, name, value]) => `${name}:${value}`)
-    .join(';');
-  return `${css}@layer base{:host,*,::before,::after,::backdrop{${defaults}}}`;
 }

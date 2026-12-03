@@ -16,6 +16,7 @@ const context = await esbuild.context({
   },
   entryPoints: ['src/main.ts'],
   loader: { '.css': 'text' },
+  alias: { 'tw-animate-css': './node_modules/tw-animate-css/dist/tw-animate.css' },
   define: { 'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development') },
   bundle: true,
   external: [

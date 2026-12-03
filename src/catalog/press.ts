@@ -8,7 +8,7 @@ const NESTED_CONTROLS = [
   'input',
   'select',
   'textarea',
-  'label',
+  'label[for]',
   'summary',
   '[contenteditable]',
   '[role="button"]',

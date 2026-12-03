@@ -1,4 +1,5 @@
 import { compile } from 'tailwindcss';
+import prebuiltCss from './tailwind.generated.css';
 
 type Compiler = Awaited<ReturnType<typeof compile>>;
 
@@ -9,13 +10,17 @@ let compiler: Compiler | null = null;
 let loading: Promise<void> | null = null;
 let css = '';
 let rebuildQueued = false;
+let prebuilt: Set<string> | null = null;
 
 export function requestClasses(className: string | null | undefined): void {
-  const fresh = (className ?? '').split(/\s+/).filter((name) => name && !requested.has(name));
-  if (fresh.length === 0) return;
+  if (!className) return;
+  const known = prebuiltClasses();
+  const fresh = className
+    .split(/\s+/)
+    .filter((name) => name && !known.has(name) && !requested.has(name));
   for (const name of fresh) requested.add(name);
-  if (compiler) queueRebuild();
-  else preloadCompiler();
+  if (!compiler) preloadCompiler();
+  else if (fresh.length > 0) queueRebuild();
 }
 
 export function preloadCompiler(): void {
@@ -55,6 +60,21 @@ async function load(): Promise<void> {
     loading = null;
     console.error(error);
   }
+}
+
+function prebuiltClasses(): Set<string> {
+  prebuilt ??= new Set(
+    [...prebuiltCss.matchAll(/\.((?:\\[0-9a-f]{1,6} ?|\\.|[\w-])+)/gi)].map(([, name]) =>
+      unescapeClass(name ?? ''),
+    ),
+  );
+  return prebuilt;
+}
+
+function unescapeClass(name: string): string {
+  return name.replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, hex?: string, char?: string) =>
+    hex ? String.fromCodePoint(parseInt(hex, 16)) : (char ?? ''),
+  );
 }
 
 function queueRebuild(): void {

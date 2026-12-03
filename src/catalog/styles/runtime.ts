@@ -3,17 +3,18 @@ import { compile } from 'tailwindcss';
 type Compiler = Awaited<ReturnType<typeof compile>>;
 
 const requested = new Set<string>();
-const sheets = new Set<CSSStyleSheet>();
+const sheets = new Set<WeakRef<CSSStyleSheet>>();
 const byDocument = new WeakMap<Document, CSSStyleSheet>();
 let compiler: Compiler | null = null;
 let loading: Promise<void> | null = null;
 let css = '';
+let rebuildQueued = false;
 
 export function requestClasses(className: string | null | undefined): void {
   const fresh = (className ?? '').split(/\s+/).filter((name) => name && !requested.has(name));
   if (fresh.length === 0) return;
   for (const name of fresh) requested.add(name);
-  if (compiler) rebuild(compiler);
+  if (compiler) queueRebuild();
   else preloadCompiler();
 }
 
@@ -28,7 +29,7 @@ export function runtimeSheetFor(doc: Document): CSSStyleSheet {
   const sheet = new view.CSSStyleSheet();
   sheet.replaceSync(css);
   byDocument.set(doc, sheet);
-  sheets.add(sheet);
+  sheets.add(new WeakRef(sheet));
   return sheet;
 }
 
@@ -51,11 +52,25 @@ async function load(): Promise<void> {
     });
     rebuild(compiler);
   } catch (error) {
+    loading = null;
     console.error(error);
   }
 }
 
+function queueRebuild(): void {
+  if (rebuildQueued) return;
+  rebuildQueued = true;
+  queueMicrotask(() => {
+    rebuildQueued = false;
+    if (compiler) rebuild(compiler);
+  });
+}
+
 function rebuild(current: Compiler): void {
   css = withPropertyDefaults(current.build([...requested]));
-  for (const sheet of sheets) sheet.replaceSync(css);
+  for (const ref of sheets) {
+    const sheet = ref.deref();
+    if (sheet) sheet.replaceSync(css);
+    else sheets.delete(ref);
+  }
 }

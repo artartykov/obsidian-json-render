@@ -50,10 +50,9 @@ async function load(): Promise<void> {
         return Promise.resolve({ path: id, base: '/', content });
       },
     });
-    rebuild(next);
+    if (requested.size > 0) rebuild(next);
     compiler = next;
   } catch (error) {
-    loading = null;
     console.error(error);
   }
 }

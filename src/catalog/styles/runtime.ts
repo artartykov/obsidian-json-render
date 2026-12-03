@@ -21,7 +21,7 @@ export function requestClasses(className: unknown): void {
   const known = prebuiltClasses();
   const fresh = names
     .split(/\s+/)
-    .filter((name) => name && !known.has(name) && !requested.has(name));
+    .filter((name) => name && !known.has(name) && !requested.has(name) && balanced(name));
   if (fresh.length === 0) return;
   for (const name of fresh) requested.add(name);
   if (compiler) queueRebuild();
@@ -73,7 +73,13 @@ function queueRebuild(): void {
 }
 
 function rebuild(current: Compiler): void {
-  const next = current.build([...requested]);
+  let next: string;
+  try {
+    next = current.build([...requested]);
+  } catch (error) {
+    console.error(error);
+    return;
+  }
   if (next === built) return;
   built = next;
   if (next === baseline) return;
@@ -90,6 +96,24 @@ function rebuild(current: Compiler): void {
       console.error(error);
     }
   }
+}
+
+function balanced(name: string): boolean {
+  const closing: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+  const open: string[] = [];
+  let quote = '';
+  for (const char of name) {
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char in closing) {
+      open.push(closing[char] ?? '');
+    } else if (char === ')' || char === ']' || char === '}') {
+      if (open.pop() !== char) return false;
+    }
+  }
+  return !quote && open.length === 0;
 }
 
 function prebuiltClasses(): Set<string> {

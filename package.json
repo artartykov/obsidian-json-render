@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -noEmit -skipLibCheck",
     "test": "vitest run --passWithNoTests",
-    "build:css": "tailwindcss -i src/styles/tailwind.css -o src/styles/tailwind.generated.css --minify"
+    "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify"
   },
   "keywords": [],
   "license": "MIT",

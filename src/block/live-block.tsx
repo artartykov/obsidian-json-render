@@ -2,8 +2,8 @@ import { createStateStore, type Spec, type StateStore } from '@json-render/core'
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registry } from '../components/registry';
-import { PortalContainerContext } from '../components/ui/portal';
+import { registry } from '../catalog';
+import { PortalContainerContext } from '../catalog/ui/portal';
 import { mountShadow } from './shadow';
 
 export interface LiveBlock {

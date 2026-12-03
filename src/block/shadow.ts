@@ -1,4 +1,4 @@
-import tailwindCss from '../styles/tailwind.generated.css';
+import { catalogCss } from '../catalog';
 
 export interface ShadowMount {
   host: HTMLElement;
@@ -31,7 +31,7 @@ function stylesheetFor(doc: Document): CSSStyleSheet {
   if (cached) return cached;
   const view = doc.defaultView ?? window;
   const sheet = new view.CSSStyleSheet();
-  sheet.replaceSync(withPropertyDefaults(tailwindCss));
+  sheet.replaceSync(withPropertyDefaults(catalogCss));
   sheets.set(doc, sheet);
   return sheet;
 }

@@ -1,7 +1,7 @@
 import { validateSpec, type Spec } from '@json-render/core';
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
-import { catalog, components } from './components/catalog';
+import { catalog, components } from './catalog';
 import { isRecord } from './utils/is-record';
 
 const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];

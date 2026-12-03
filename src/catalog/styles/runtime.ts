@@ -1,3 +1,4 @@
+import { clsx, type ClassValue } from 'clsx';
 import { compile } from 'tailwindcss';
 import prebuiltCss from './tailwind.generated.css';
 
@@ -15,9 +16,10 @@ let baseline = '';
 let built = '';
 
 export function requestClasses(className: unknown): void {
-  if (typeof className !== 'string' || !className) return;
+  const names = clsx(className as ClassValue);
+  if (!names) return;
   const known = prebuiltClasses();
-  const fresh = className
+  const fresh = names
     .split(/\s+/)
     .filter((name) => name && !known.has(name) && !requested.has(name));
   if (fresh.length === 0) return;

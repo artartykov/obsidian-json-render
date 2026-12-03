@@ -11,7 +11,7 @@ export const Grid = defineComponent({
   }),
   slots: ['default'],
   events: ['press'],
-  description: 'Grid layout (1-6 columns)',
+  description: 'Grid layout (1-6 columns). Bind on.press to make the whole grid clickable.',
   example: { columns: 3, gap: 'md' },
   render: ({ props, children, on }) => {
     const colsMap: Record<number, string> = {

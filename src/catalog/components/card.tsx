@@ -21,7 +21,7 @@ export const Card = defineComponent({
   slots: ['default'],
   events: ['press'],
   description:
-    'Container card for content sections. Use for forms/content boxes, NOT for page headers.',
+    'Container card for content sections. Use for forms/content boxes, NOT for page headers. Bind on.press to make the whole card clickable.',
   example: { title: 'Overview', description: 'Your account summary' },
   render: ({ props, children, on }) => {
     const maxWidthClass =

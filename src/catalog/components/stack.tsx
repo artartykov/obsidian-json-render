@@ -13,7 +13,7 @@ export const Stack = defineComponent({
   }),
   slots: ['default'],
   events: ['press'],
-  description: 'Flex container for layouts',
+  description: 'Flex container for layouts. Bind on.press to make the whole container clickable.',
   example: { direction: 'vertical', gap: 'md' },
   render: ({ props, children, on }) => {
     const isHorizontal = props.direction === 'horizontal';

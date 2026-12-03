@@ -1,5 +1,5 @@
 import { defineRegistry } from '@json-render/react';
-import { shadcnComponents } from '@json-render/shadcn';
 import { catalog } from './catalog';
+import { implementations } from './components';
 
-export const { registry } = defineRegistry(catalog, { components: shadcnComponents });
+export const { registry } = defineRegistry(catalog, { components: implementations });

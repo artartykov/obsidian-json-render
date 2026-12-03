@@ -44,7 +44,7 @@ describe('registry', () => {
     expect(html).not.toContain('Completed');
   });
 
-  test('renders shadcn components', () => {
+  test('renders catalog components', () => {
     const html = render({
       root: 'b',
       elements: { b: { type: 'Button', props: { label: 'Save', variant: 'primary' } } },

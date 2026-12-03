@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-@source '../../node_modules/@json-render/shadcn/dist';
 @source '../';
 
 @custom-variant dark (&:where(:host-context(.theme-dark), :host-context(.theme-dark) *));

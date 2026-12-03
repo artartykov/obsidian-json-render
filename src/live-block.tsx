@@ -3,7 +3,7 @@ import { JSONUIProvider, Renderer } from '@json-render/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registry } from './registry';
-import { PortalContainerContext } from './shadcn/portal';
+import { PortalContainerContext } from './components/ui/portal';
 import { mountShadow } from './shadow';
 
 export interface LiveBlock {

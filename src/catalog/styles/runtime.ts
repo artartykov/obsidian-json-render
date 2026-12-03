@@ -21,7 +21,7 @@ export function requestClasses(className: unknown): void {
   const known = prebuiltClasses();
   const fresh = names
     .split(/\s+/)
-    .filter((name) => name && !known.has(name) && !requested.has(name) && balanced(name));
+    .filter((name) => name && !known.has(name) && !requested.has(name) && isSafeClass(name));
   if (fresh.length === 0) return;
   for (const name of fresh) requested.add(name);
   if (compiler) queueRebuild();
@@ -98,8 +98,9 @@ function rebuild(current: Compiler): void {
   }
 }
 
-function balanced(name: string): boolean {
-  const closing: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+function isSafeClass(name: string): boolean {
+  if (/\/\*|\*\/|[\\;{}]/.test(name)) return false;
+  const closing: Record<string, string> = { '(': ')', '[': ']' };
   const open: string[] = [];
   let quote = '';
   for (const char of name) {
@@ -109,7 +110,7 @@ function balanced(name: string): boolean {
       quote = char;
     } else if (char in closing) {
       open.push(closing[char] ?? '');
-    } else if (char === ')' || char === ']' || char === '}') {
+    } else if (char === ')' || char === ']') {
       if (open.pop() !== char) return false;
     }
   }

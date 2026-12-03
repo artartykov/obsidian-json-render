@@ -81,4 +81,8 @@
   .json-render-root {
     @apply text-foreground;
   }
+
+  [data-pressable] {
+    cursor: pointer;
+  }
 }

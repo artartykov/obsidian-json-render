@@ -61,4 +61,16 @@ describe('registry', () => {
     expect(render(element({ press }))).toContain('data-pressable=""');
     expect(render(element())).not.toContain('data-pressable');
   });
+
+  test.each(['Stack', 'Card', 'Grid'])(
+    'renders a %s whose className state is not a string',
+    (type) => {
+      const html = render({
+        root: 'c',
+        state: { cls: ['p-2', 'm-2'] },
+        elements: { c: { type, props: { className: { $state: '/cls' } } } },
+      });
+      expect(html).toContain('p-2 m-2');
+    },
+  );
 });

@@ -14,8 +14,8 @@ let prebuilt: Set<string> | null = null;
 let baseline = '';
 let built = '';
 
-export function requestClasses(className: string | null | undefined): void {
-  if (!className) return;
+export function requestClasses(className: unknown): void {
+  if (typeof className !== 'string' || !className) return;
   const known = prebuiltClasses();
   const fresh = className
     .split(/\s+/)

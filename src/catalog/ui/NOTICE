@@ -1,6 +1,4 @@
 The files in this directory, except portal.ts, are shadcn/ui components
 (https://github.com/shadcn-ui/ui), Copyright (c) 2023 shadcn, MIT License
 (see LICENSE), as distributed in @json-render/shadcn 0.23.2.
-
-Changes: lib/utils.ts renamed to cn.ts, portal container from portal.ts,
-React type import in skeleton.tsx, "use client" removed, reformatted.
+They have been modified for this plugin.

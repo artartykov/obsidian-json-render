@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/artartykov/obsidian-json-render/compare/0.4.0...0.5.0) (2026-12-03)
+
+
+### Features
+
+* make Stack, Card and Grid pressable ([#20](https://github.com/artartykov/obsidian-json-render/issues/20)) ([4b22128](https://github.com/artartykov/obsidian-json-render/commit/4b22128837445a4f1a12f8e7f6a47b0b89a4a6d8))
+
 ## [0.4.0](https://github.com/artartykov/obsidian-json-render/compare/0.3.0...0.4.0) (2026-12-02)
 
 

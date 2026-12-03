@@ -1,5 +1,4 @@
-import { catalogCss } from '../catalog';
-import { runtimeSheetFor, withPropertyDefaults } from '../catalog/styles/runtime';
+import { stylesheetFor } from '../catalog/styles/runtime';
 
 export interface ShadowMount {
   host: HTMLElement;
@@ -7,8 +6,6 @@ export interface ShadowMount {
   portals: HTMLElement;
   detachPortals: () => void;
 }
-
-const sheets = new WeakMap<Document, CSSStyleSheet>();
 
 export function mountShadow(doc: Document): ShadowMount {
   const host = doc.body.createDiv({ cls: 'json-render' });
@@ -23,16 +20,6 @@ export function mountShadow(doc: Document): ShadowMount {
 
 function createShadowRoot(host: HTMLElement): HTMLElement {
   const shadowRoot = host.attachShadow({ mode: 'open' });
-  shadowRoot.adoptedStyleSheets = [stylesheetFor(host.doc), runtimeSheetFor(host.doc)];
+  shadowRoot.adoptedStyleSheets = [stylesheetFor(host.doc)];
   return shadowRoot.createDiv({ cls: 'json-render-root' });
-}
-
-function stylesheetFor(doc: Document): CSSStyleSheet {
-  const cached = sheets.get(doc);
-  if (cached) return cached;
-  const view = doc.defaultView ?? window;
-  const sheet = new view.CSSStyleSheet();
-  sheet.replaceSync(withPropertyDefaults(catalogCss));
-  sheets.set(doc, sheet);
-  return sheet;
 }

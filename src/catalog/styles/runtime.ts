@@ -8,7 +8,7 @@ const sheets = new Set<WeakRef<CSSStyleSheet>>();
 const byDocument = new WeakMap<Document, CSSStyleSheet>();
 let compiler: Compiler | null = null;
 let loading: Promise<void> | null = null;
-let css = '';
+let css = withPropertyDefaults(prebuiltCss);
 let rebuildQueued = false;
 let prebuilt: Set<string> | null = null;
 
@@ -18,16 +18,17 @@ export function requestClasses(className: string | null | undefined): void {
   const fresh = className
     .split(/\s+/)
     .filter((name) => name && !known.has(name) && !requested.has(name));
+  if (fresh.length === 0) return;
   for (const name of fresh) requested.add(name);
-  if (!compiler) preloadCompiler();
-  else if (fresh.length > 0) queueRebuild();
+  if (compiler) queueRebuild();
+  else preloadCompiler();
 }
 
 export function preloadCompiler(): void {
   loading ??= load();
 }
 
-export function runtimeSheetFor(doc: Document): CSSStyleSheet {
+export function stylesheetFor(doc: Document): CSSStyleSheet {
   const cached = byDocument.get(doc);
   if (cached) return cached;
   const view = doc.defaultView ?? window;
@@ -38,27 +39,40 @@ export function runtimeSheetFor(doc: Document): CSSStyleSheet {
   return sheet;
 }
 
-export function withPropertyDefaults(source: string): string {
-  const defaults = [
-    ...source.matchAll(/@property\s+(--[\w-]+)\s*\{[^}]*?initial-value:\s*([^;}]+)/g),
-  ]
-    .map(([, name, value]) => `${name}:${value}`)
-    .join(';');
-  return `${source}@layer base{:host,*,::before,::after,::backdrop{${defaults}}}`;
-}
-
 async function load(): Promise<void> {
   try {
     const { ownStylesheet, importedStylesheets } = await import('./sources');
-    compiler = await compile(ownStylesheet, {
+    const next = await compile(ownStylesheet, {
       base: '/',
-      loadStylesheet: (id: string) =>
-        Promise.resolve({ path: id, base: '/', content: importedStylesheets[id] ?? '' }),
+      loadStylesheet: (id: string) => {
+        const content = importedStylesheets[id];
+        if (content === undefined) throw new Error(`Unknown stylesheet import: ${id}`);
+        return Promise.resolve({ path: id, base: '/', content });
+      },
     });
-    rebuild(compiler);
+    rebuild(next);
+    compiler = next;
   } catch (error) {
     loading = null;
     console.error(error);
+  }
+}
+
+function queueRebuild(): void {
+  if (rebuildQueued) return;
+  rebuildQueued = true;
+  queueMicrotask(() => {
+    rebuildQueued = false;
+    if (compiler) rebuild(compiler);
+  });
+}
+
+function rebuild(current: Compiler): void {
+  css = withPropertyDefaults(current.build([...prebuiltClasses(), ...requested]));
+  for (const ref of sheets) {
+    const sheet = ref.deref();
+    if (sheet) sheet.replaceSync(css);
+    else sheets.delete(ref);
   }
 }
 
@@ -77,20 +91,11 @@ function unescapeClass(name: string): string {
   );
 }
 
-function queueRebuild(): void {
-  if (rebuildQueued) return;
-  rebuildQueued = true;
-  queueMicrotask(() => {
-    rebuildQueued = false;
-    if (compiler) rebuild(compiler);
-  });
-}
-
-function rebuild(current: Compiler): void {
-  css = withPropertyDefaults(current.build([...requested]));
-  for (const ref of sheets) {
-    const sheet = ref.deref();
-    if (sheet) sheet.replaceSync(css);
-    else sheets.delete(ref);
-  }
+function withPropertyDefaults(source: string): string {
+  const defaults = [
+    ...source.matchAll(/@property\s+(--[\w-]+)\s*\{[^}]*?initial-value:\s*([^;}]+)/g),
+  ]
+    .map(([, name, value]) => `${name}:${value}`)
+    .join(';');
+  return `${source}@layer base{:host,*,::before,::after,::backdrop{${defaults}}}`;
 }

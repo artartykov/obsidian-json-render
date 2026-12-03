@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
+import { pressProps } from '../press';
 import { cn } from '../ui/cn';
 
 export const Grid = defineComponent({
@@ -9,9 +10,10 @@ export const Grid = defineComponent({
     className: z.string().nullable().describe('Additional CSS classes'),
   }),
   slots: ['default'],
+  events: ['press'],
   description: 'Grid layout (1-6 columns)',
   example: { columns: 3, gap: 'md' },
-  render: ({ props, children }) => {
+  render: ({ props, children, on }) => {
     const colsMap: Record<number, string> = {
       1: 'grid-cols-1',
       2: 'grid-cols-2',
@@ -31,6 +33,10 @@ export const Grid = defineComponent({
     const cols = colsMap[n] ?? 'grid-cols-1';
     const gridGap = gridGapMap[props.gap ?? 'md'] ?? 'gap-3';
 
-    return <div className={cn('grid', cols, gridGap, props.className)}>{children}</div>;
+    return (
+      <div className={cn('grid', cols, gridGap, props.className)} {...pressProps(on('press'))}>
+        {children}
+      </div>
+    );
   },
 });

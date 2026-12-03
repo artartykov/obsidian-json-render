@@ -51,4 +51,14 @@ describe('registry', () => {
     });
     expect(html).toMatch(/^<button data-slot="button"[^>]*bg-primary[^>]*>Save<\/button>$/);
   });
+
+  test.each(['Stack', 'Card', 'Grid'])('marks a %s bound to press', (type) => {
+    const press = { action: 'setState', params: { statePath: '/pressed', value: true } };
+    const element = (on?: object) => ({
+      root: 'c',
+      elements: { c: { type, props: {}, on } },
+    });
+    expect(render(element({ press }))).toContain('data-pressable=""');
+    expect(render(element())).not.toContain('data-pressable');
+  });
 });

@@ -16,7 +16,6 @@ const context = await esbuild.context({
   },
   entryPoints: ['src/main.ts'],
   loader: { '.css': 'text' },
-  alias: { '@radix-ui/react-portal': './src/shadcn/portal.tsx' },
   define: { 'process.env.NODE_ENV': JSON.stringify(prod ? 'production' : 'development') },
   bundle: true,
   external: [

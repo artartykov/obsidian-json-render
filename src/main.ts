@@ -1,5 +1,5 @@
 import { Plugin } from 'obsidian';
-import { JsonRenderBlock } from './block';
+import { JsonRenderBlock } from './block/block';
 
 export default class JsonRenderPlugin extends Plugin {
   onload(): void {

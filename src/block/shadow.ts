@@ -1,4 +1,4 @@
-import catalogCss from '../catalog/styles/tailwind.generated.css';
+import { catalogCss } from '../catalog';
 
 export interface ShadowMount {
   host: HTMLElement;

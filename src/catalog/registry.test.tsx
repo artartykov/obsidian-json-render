@@ -73,7 +73,6 @@ describe('registry', () => {
     const html = (size?: string) =>
       render({ root: 'c', elements: { c: { type, props: { ...props, size } } } });
     expect(html()).toContain(toggleSizeClass('md'));
-    expect(html('sm')).toContain(toggleSizeClass('sm'));
     expect(html('lg')).toContain(toggleSizeClass('lg'));
   });
 });

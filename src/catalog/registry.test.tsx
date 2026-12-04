@@ -3,6 +3,7 @@ import { JSONUIProvider, Renderer } from '@json-render/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { registry } from './registry';
+import { toggleSizeClass } from './toggle-size';
 import { parseSpec } from '../spec';
 
 function render(spec: object): string {
@@ -85,5 +86,18 @@ describe('registry', () => {
     const classes = /class="([^"]*)"/.exec(html)?.[1]?.split(' ');
     expect(classes).toContain('flex-nowrap');
     expect(classes).not.toContain('flex-wrap');
+  });
+
+  const toggles = [
+    ['Checkbox', { label: 'Done', name: 'done' }],
+    ['Radio', { label: 'Pick', name: 'pick', options: ['a', 'b'] }],
+    ['Switch', { label: 'On', name: 'on' }],
+  ] as const;
+
+  test.each(toggles)('sizes a %s from the Obsidian checkbox size', (type, props) => {
+    const html = (size?: string) =>
+      render({ root: 'c', elements: { c: { type, props: { ...props, size } } } });
+    expect(html()).toContain(toggleSizeClass('md'));
+    expect(html('lg')).toContain(toggleSizeClass('lg'));
   });
 });

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Checkbox as CheckboxPrimitive } from '../ui/checkbox';
 import { Label } from '../ui/label';
+import { toggleSizeClass, toggleSizeSchema } from '../toggle-size';
 import { validateOnSchema, validationCheckSchema } from './validation';
 
 export const Checkbox = defineComponent({
@@ -13,6 +14,7 @@ export const Checkbox = defineComponent({
     checked: z.boolean().nullable(),
     checks: validationCheckSchema,
     validateOn: validateOnSchema,
+    size: toggleSizeSchema,
   }),
   events: ['change'],
   description:
@@ -39,6 +41,7 @@ export const Checkbox = defineComponent({
         <div className="flex items-center space-x-2">
           <CheckboxPrimitive
             id={props.name ?? undefined}
+            className={toggleSizeClass(props.size)}
             checked={checked}
             onCheckedChange={(c) => {
               setChecked(c === true);

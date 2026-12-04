@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
 import { Switch as SwitchPrimitive } from '../ui/switch';
+import { toggleSizeClass, toggleSizeSchema } from '../toggle-size';
 import { validateOnSchema, validationCheckSchema } from './validation';
 
 export const Switch = defineComponent({
@@ -13,6 +14,7 @@ export const Switch = defineComponent({
     checked: z.boolean().nullable(),
     checks: validationCheckSchema,
     validateOn: validateOnSchema,
+    size: toggleSizeSchema,
   }),
   events: ['change'],
   description:
@@ -42,6 +44,7 @@ export const Switch = defineComponent({
           </Label>
           <SwitchPrimitive
             id={props.name ?? undefined}
+            className={toggleSizeClass(props.size)}
             checked={checked}
             onCheckedChange={(c) => {
               setChecked(c);

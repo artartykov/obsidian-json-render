@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
+import { toggleSizeClass, toggleSizeSchema } from '../toggle-size';
 import { validateOnSchema, validationCheckSchema } from './validation';
 
 export const Radio = defineComponent({
@@ -14,6 +15,7 @@ export const Radio = defineComponent({
     value: z.string().nullable(),
     checks: validationCheckSchema,
     validateOn: validateOnSchema,
+    size: toggleSizeSchema,
   }),
   events: ['change'],
   description:
@@ -41,6 +43,7 @@ export const Radio = defineComponent({
       <div className="space-y-2">
         {props.label && <Label>{props.label}</Label>}
         <RadioGroup
+          className={toggleSizeClass(props.size)}
           value={value}
           onValueChange={(v) => {
             setValue(v);

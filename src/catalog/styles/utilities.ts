@@ -1,36 +1,46 @@
+const stateVariants = '{hover:,group-hover:,active:,}';
+const widthVariants = '{@md:,}';
+
+const surfaces = '{transparent,background,card,muted,accent,secondary,primary}';
+const foregrounds =
+  '{transparent,foreground,card-foreground,muted-foreground,accent-foreground,secondary-foreground,primary-foreground}';
+const lines = '{transparent,border,input,ring,primary}';
+const statuses = '{destructive,success,warning}';
+const lineWidths = '{,-0,-2}';
+
 export const utilityPatterns: readonly string[] = [
-  '{hover:,group-hover:,}opacity-{0,25,50,75,100}',
-  'line-through',
-  'italic',
-  'pointer-events-none',
-  'select-{text,none}',
-  '{p,px,py,pt,pr,pb,pl}-{0,1,2,3,4,6,8}',
-  'flex-1',
-  'shrink-0',
-  'min-w-0',
-  'w-{full,fit}',
-  'h-full',
-  'self-{start,center,end,stretch}',
-  '{@md:,}grid-cols-{1,2,3,4,5,6}',
-  '{@md:,}col-span-{1,2,3,4,5,6}',
-  '{@md:,}flex-{row,col}',
-  '@max-md:hidden',
-  '@container',
-  '{hover:,group-hover:,}bg-{background,card,muted,accent,secondary,primary}',
-  '{hover:,group-hover:,}bg-{destructive,success,warning}/10',
-  '{hover:,group-hover:,}text-{foreground,card-foreground,muted-foreground,accent-foreground,secondary-foreground,primary-foreground}',
-  '{hover:,group-hover:,}text-{destructive,success,warning}',
-  'border',
-  'border-{0,2}',
-  '{hover:,group-hover:,}border-{border,input,ring,primary}',
-  '{hover:,group-hover:,}border-{destructive,success,warning}',
+  `${stateVariants}opacity-{0,25,50,75,100}`,
+  `${stateVariants}shadow-{none,xs,sm,md,lg}`,
+  `${stateVariants}scale-{95,100,105}`,
+  `${stateVariants}bg-${surfaces}`,
+  `${stateVariants}bg-${statuses}/10`,
+  `${stateVariants}text-${foregrounds}`,
+  `${stateVariants}text-${statuses}`,
+  `${stateVariants}border-${lines}`,
+  `${stateVariants}border-${statuses}`,
+  `${stateVariants}divide-${lines}`,
+  `${stateVariants}divide-${statuses}`,
+  `border{,-t,-r,-b,-l}${lineWidths}`,
+  `divide-{x,y}${lineWidths}`,
   'rounded-{none,sm,md,lg,xl,full}',
-  'shadow-{none,sm}',
-  'font-{medium,semibold}',
-  'overflow-{hidden,auto}',
-  'truncate',
+  'font-{normal,medium,semibold,bold}',
+  '{italic,not-italic}',
+  '{line-through,no-underline}',
+  'pointer-events-{none,auto}',
+  'select-{none,text,all,auto}',
+  '{p,px,py,pt,pr,pb,pl}-{0,1,2,3,4,6,8}',
+  'flex-{1,auto,none}',
+  `${widthVariants}flex-{row,col,wrap,nowrap}`,
+  `${widthVariants}grid-cols-{1,2,3,4,5,6}`,
+  `${widthVariants}col-span-{1,2,3,4,5,6}`,
+  '{@md:,@max-md:}hidden',
+  '{w,h}-{auto,full,fit}',
+  '{min-w,min-h}-0',
+  'self-{start,center,end,stretch}',
+  'overflow{,-x,-y}-{auto,hidden,visible}',
   'transition',
   'group',
+  '@container',
 ];
 
 export const classNameDescription = `Space-separated utility classes for this container. Only these patterns are supported, where {a,b} means a or b and an empty option means it can be omitted: ${utilityPatterns.join(' ')}`;

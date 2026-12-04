@@ -74,4 +74,16 @@ describe('registry', () => {
     expect(classes).toContain(base);
     expect(classes).toContain(variant);
   });
+
+  test('lets className stop a horizontal Stack from wrapping', () => {
+    const html = render({
+      root: 'c',
+      elements: {
+        c: { type: 'Stack', props: { direction: 'horizontal', className: 'flex-nowrap' } },
+      },
+    });
+    const classes = /class="([^"]*)"/.exec(html)?.[1]?.split(' ');
+    expect(classes).toContain('flex-nowrap');
+    expect(classes).not.toContain('flex-wrap');
+  });
 });

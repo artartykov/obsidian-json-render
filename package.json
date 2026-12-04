@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm build:css && node esbuild.config.mjs",
-    "build": "pnpm build:css && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "build": "pnpm build:css && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production && node scripts/build-guide.mjs",
     "version": "node version-bump.mjs && git add manifest.json versions.json",
     "lint": "eslint .",
     "prepare": "husky",
@@ -15,7 +15,8 @@
     "typecheck": "tsc -noEmit -skipLibCheck",
     "lsp-ts": "node scripts/ts-query.mjs",
     "test": "pnpm build:css && vitest run --passWithNoTests",
-    "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify"
+    "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify",
+    "build:guide": "pnpm build:css && node scripts/build-guide.mjs"
   },
   "keywords": [],
   "license": "MIT",

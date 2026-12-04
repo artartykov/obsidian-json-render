@@ -65,4 +65,4 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           gh release upload "$TAG" \
-            main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+            main.js manifest.json guide.md ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}

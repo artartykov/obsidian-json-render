@@ -30,8 +30,7 @@
 @source inline('w-{auto,full}');
 @source inline('min-w-0');
 @source inline('self-{start,center,end,stretch}');
-@source inline('overflow-hidden');
-@source inline('overflow-x-auto');
+@source inline('overflow-{hidden,x-auto}');
 @source inline('transition');
 @source inline('duration-{200,300}');
 @source inline('animate-in');

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/artartykov/obsidian-json-render/compare/0.6.0...0.7.0) (2026-12-04)
+
+
+### Features
+
+* publish an LLM guide with each release ([#30](https://github.com/artartykov/obsidian-json-render/issues/30)) ([a164d82](https://github.com/artartykov/obsidian-json-render/commit/a164d82d0c659d48db00bd1b242faff5e8948fc2))
+
 ## [0.6.0](https://github.com/artartykov/obsidian-json-render/compare/0.5.0...0.6.0) (2026-12-04)
 
 

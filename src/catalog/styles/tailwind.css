@@ -6,13 +6,12 @@
 @source inline('{hover:,}shadow-{none,sm,md}');
 @source inline('{hover:,active:}scale-{95,105}');
 @source inline('{hover:,group-hover:,active:,}bg-{transparent,muted,primary}');
-@source inline('{hover:,group-hover:,active:,}bg-{destructive,success,warning}/10');
+@source inline('bg-{destructive,success,warning}/10');
 @source inline('{hover:,group-hover:,}text-{foreground,muted-foreground,primary-foreground}');
-@source inline('{hover:,group-hover:,}text-{destructive,success,warning}');
+@source inline('text-{destructive,success,warning}');
 @source inline('{hover:,group-hover:,}border-{transparent,primary}');
-@source inline('{hover:,group-hover:,}border-{destructive,success,warning}');
-@source inline('border{,-t,-b,-l}{,-2}');
-@source inline('border-0');
+@source inline('border-{destructive,success,warning}');
+@source inline('border{,-t,-b,-l}{,-0,-2}');
 @source inline('divide-{x,y}');
 @source inline('rounded-{none,sm,md,lg,xl,full}');
 @source inline('font-{medium,semibold,bold}');

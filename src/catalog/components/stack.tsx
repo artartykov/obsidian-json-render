@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
+import { classNameDescription } from '../styles/utilities';
 import { cn } from '../ui/cn';
 
 export const Stack = defineComponent({
@@ -9,7 +10,7 @@ export const Stack = defineComponent({
     gap: z.enum(['none', 'sm', 'md', 'lg', 'xl']).nullable(),
     align: z.enum(['start', 'center', 'end', 'stretch']).nullable(),
     justify: z.enum(['start', 'center', 'end', 'between', 'around']).nullable(),
-    className: z.string().nullable().describe('Additional CSS classes'),
+    className: z.string().nullable().describe(classNameDescription),
   }),
   slots: ['default'],
   events: ['press'],

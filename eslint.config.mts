@@ -36,4 +36,8 @@ export default defineConfig(
     plugins: { 'no-comments': noComments },
     rules: { 'no-comments/no-comments': 'error' },
   },
+  {
+    files: ['**/*.test.ts', '**/*.test.tsx'],
+    rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+  },
 );

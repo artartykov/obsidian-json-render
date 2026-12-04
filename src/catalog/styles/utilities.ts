@@ -4,7 +4,7 @@ const lines = '{transparent,primary}';
 const statuses = '{destructive,success,warning}';
 
 export const utilityPatterns: readonly string[] = [
-  '{hover:,group-hover:,}opacity-{25,50,75,100}',
+  '{hover:,group-hover:,}opacity-{50,75,100}',
   '{hover:,}shadow-{none,sm,md}',
   '{hover:,active:}scale-{95,105}',
   `{hover:,group-hover:,active:,}bg-${surfaces}`,

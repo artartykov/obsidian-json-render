@@ -2,7 +2,7 @@
 @import 'tw-animate-css';
 
 @source '../';
-@source inline('{hover:,group-hover:,}opacity-{25,50,75,100}');
+@source inline('{hover:,group-hover:,}opacity-{50,75,100}');
 @source inline('{hover:,}shadow-{none,sm,md}');
 @source inline('{hover:,active:}scale-{95,105}');
 @source inline('{hover:,group-hover:,active:,}bg-{transparent,muted,primary}');

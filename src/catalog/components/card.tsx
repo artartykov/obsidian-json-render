@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
+import { classNameDescription } from '../styles/utilities';
 import { cn } from '../ui/cn';
 import {
   Card as CardPrimitive,
@@ -16,7 +17,7 @@ export const Card = defineComponent({
     description: z.string().nullable(),
     maxWidth: z.enum(['sm', 'md', 'lg', 'full']).nullable(),
     centered: z.boolean().nullable(),
-    className: z.string().nullable().describe('Additional CSS classes'),
+    className: z.string().nullable().describe(classNameDescription),
   }),
   slots: ['default'],
   events: ['press'],

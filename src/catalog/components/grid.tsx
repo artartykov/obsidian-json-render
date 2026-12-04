@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
+import { classNameDescription } from '../styles/utilities';
 import { cn } from '../ui/cn';
 
 export const Grid = defineComponent({
   props: z.object({
     columns: z.number().nullable(),
     gap: z.enum(['sm', 'md', 'lg', 'xl']).nullable(),
-    className: z.string().nullable().describe('Additional CSS classes'),
+    className: z.string().nullable().describe(classNameDescription),
   }),
   slots: ['default'],
   events: ['press'],

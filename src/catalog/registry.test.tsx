@@ -63,6 +63,31 @@ describe('registry', () => {
     expect(render(element())).not.toContain('data-pressable');
   });
 
+  test.each([
+    ['Stack', { direction: 'vertical' }, 'flex-col', '@md:flex-row'],
+    ['Grid', { columns: 1 }, 'grid-cols-1', '@md:grid-cols-3'],
+  ])('keeps a container variant next to the %s prop class', (type, props, base, variant) => {
+    const html = render({
+      root: 'c',
+      elements: { c: { type, props: { ...props, className: variant } } },
+    });
+    const classes = /class="([^"]*)"/.exec(html)?.[1]?.split(' ');
+    expect(classes).toContain(base);
+    expect(classes).toContain(variant);
+  });
+
+  test('lets className stop a horizontal Stack from wrapping', () => {
+    const html = render({
+      root: 'c',
+      elements: {
+        c: { type: 'Stack', props: { direction: 'horizontal', className: 'flex-nowrap' } },
+      },
+    });
+    const classes = /class="([^"]*)"/.exec(html)?.[1]?.split(' ');
+    expect(classes).toContain('flex-nowrap');
+    expect(classes).not.toContain('flex-wrap');
+  });
+
   const toggles = [
     ['Checkbox', { label: 'Done', name: 'done' }],
     ['Radio', { label: 'Pick', name: 'pick', options: ['a', 'b'] }],

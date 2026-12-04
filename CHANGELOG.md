@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/artartykov/obsidian-json-render/compare/0.5.0...0.6.0) (2026-12-04)
+
+
+### Features
+
+* add a size prop to Checkbox, Radio and Switch ([#25](https://github.com/artartykov/obsidian-json-render/issues/25)) ([6693a09](https://github.com/artartykov/obsidian-json-render/commit/6693a09824d942c478f0904c4bd2cfa01b0f098d))
+* support a documented set of utility classes in className ([#24](https://github.com/artartykov/obsidian-json-render/issues/24)) ([d9a0bb7](https://github.com/artartykov/obsidian-json-render/commit/d9a0bb7da4443965020073ba8c87249e7235c72e))
+
 ## [0.5.0](https://github.com/artartykov/obsidian-json-render/compare/0.4.0...0.5.0) (2026-12-03)
 
 

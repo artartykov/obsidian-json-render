@@ -32,6 +32,10 @@
 @source inline('self-{start,center,end,stretch}');
 @source inline('overflow{,-x,-y}-{auto,hidden,visible}');
 @source inline('transition');
+@source inline('duration-{150,200,300}');
+@source inline('animate-in');
+@source inline('{fade-in-0,zoom-in-95}');
+@source inline('slide-in-from-{top,bottom,left,right}-2');
 @source inline('group');
 @source inline('@container');
 
@@ -120,5 +124,13 @@
 
   [data-pressable] {
     cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .json-render-root,
+    .json-render-root * {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }

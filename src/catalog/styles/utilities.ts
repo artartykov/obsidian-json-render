@@ -39,6 +39,10 @@ export const utilityPatterns: readonly string[] = [
   'self-{start,center,end,stretch}',
   'overflow{,-x,-y}-{auto,hidden,visible}',
   'transition',
+  'duration-{150,200,300}',
+  'animate-in',
+  '{fade-in-0,zoom-in-95}',
+  'slide-in-from-{top,bottom,left,right}-2',
   'group',
   '@container',
 ];

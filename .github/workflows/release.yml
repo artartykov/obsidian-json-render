@@ -30,7 +30,7 @@ jobs:
       - run: npm_package_version="$(jq -r .version package.json)" node version-bump.mjs
       - run: |
           git config user.name 'github-actions[bot]'
-          git config user.email '41898099+github-actions[bot]@users.noreply.github.com'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add manifest.json versions.json
           if ! git diff --cached --quiet; then
             git commit -m 'chore: update versions.json'

@@ -45,6 +45,16 @@ Element fields:
 
 The body must be strict JSON: no comments and no trailing commas. Every key listed in `children` must exist in `elements`. If anything is invalid, the block shows an "Invalid json-render block" message with the list of errors instead of the UI.
 
+## Checking blocks
+
+After writing or editing a note, check its blocks with the validator from npm. It needs Node.js 22 or later:
+
+```sh
+npx -y obsidian-json-render validate path/to/note.md
+```
+
+It runs the same checks as the plugin on every `json-render` block in the note and prints each error with the line of the block. It exits with code 1 if a block is invalid or the note has no `json-render` blocks. It does not read data notes, so it cannot report a missing data note or a key defined in more than one place.
+
 ## State
 
 `state` is a JSON object. Components read and write it through JSON Pointer paths such as `/done` or `/tasks/0/title`. Do not use dot notation like `/tasks.length`.

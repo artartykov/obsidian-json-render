@@ -40,4 +40,9 @@ export default defineConfig(
     files: ['**/*.test.ts', '**/*.test.tsx'],
     rules: { 'obsidianmd/no-nodejs-modules': 'off' },
   },
+  {
+    files: ['src/cli/main.ts'],
+    languageOptions: { globals: globals.node },
+    rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+  },
 );

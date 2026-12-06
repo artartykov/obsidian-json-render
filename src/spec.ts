@@ -9,13 +9,15 @@ const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
 export type ParseResult =
   { ok: true; spec: Spec; stateFrom: string[] } | { ok: false; errors: string[] };
 
-export function parseSpec(source: string): ParseResult {
+export function parseSpec(source: string, firstLine = 1): ParseResult {
   const syntaxErrors: ParseError[] = [];
   const value: unknown = parse(source, syntaxErrors, { disallowComments: true });
   if (syntaxErrors.length > 0) {
     return {
       ok: false,
-      errors: [...new Set(syntaxErrors.map((error) => formatSyntaxError(source, error)))],
+      errors: [
+        ...new Set(syntaxErrors.map((error) => formatSyntaxError(source, error, firstLine))),
+      ],
     };
   }
 

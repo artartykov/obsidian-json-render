@@ -27,7 +27,7 @@ export type CollectedState =
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*?)\r?$/;
 
-export function findJsonBlocks(text: string): JsonBlock[] {
+export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
   const lines = text.split('\n');
   const blocks: JsonBlock[] = [];
   let open: { marker: string; line: number; json: boolean } | null = null;
@@ -37,7 +37,11 @@ export function findJsonBlocks(text: string): JsonBlock[] {
     const [, marker = '', info = ''] = match;
     if (open === null) {
       if (marker.startsWith('`') && info.includes('`')) continue;
-      open = { marker, line: index, json: info.trim().split(/\s+/)[0]?.toLowerCase() === 'json' };
+      open = {
+        marker,
+        line: index,
+        json: info.trim().split(/\s+/)[0]?.toLowerCase() === language,
+      };
       continue;
     }
     if (marker[0] !== open.marker[0] || marker.length < open.marker.length || info.trim() !== '')

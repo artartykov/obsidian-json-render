@@ -1,6 +1,6 @@
 {
   "name": "obsidian-json-render",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Render JSON as interactive UI components in Obsidian",
   "type": "module",
   "bin": {

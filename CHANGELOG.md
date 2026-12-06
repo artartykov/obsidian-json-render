@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/artartykov/obsidian-json-render/compare/0.10.0...0.10.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* print usage for --help after a command ([#46](https://github.com/artartykov/obsidian-json-render/issues/46)) ([80e6c6c](https://github.com/artartykov/obsidian-json-render/commit/80e6c6c512c991853d63adbd9f61ebc430d721e5))
+
 ## [0.10.0](https://github.com/artartykov/obsidian-json-render/compare/0.9.0...0.10.0) (2026-12-06)
 
 

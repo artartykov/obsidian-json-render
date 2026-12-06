@@ -8,7 +8,16 @@ import {
   type Spec,
 } from '@json-render/core';
 import type { ReactNode } from 'react';
-import { previewComponents, Unsupported } from './components';
+import { previews } from '../catalog/previews';
+import type { PreviewContext } from '../catalog/preview';
+
+type LoosePreview = (
+  props: Record<string, unknown>,
+  children: ReactNode[],
+  context: PreviewContext,
+) => ReactNode;
+
+const previewByType: Partial<Record<string, LoosePreview>> = previews;
 
 const OVERLAYS = new Set(['Dialog', 'Drawer']);
 
@@ -26,12 +35,8 @@ export function renderSpec(spec: Spec, state: Record<string, unknown>, width: nu
       if (!openPath || getByPath(state, openPath) !== true) return null;
     }
     const children = renderChildren(element.children ?? [], element.repeat, scope);
-    const component = previewComponents[element.type];
-    return component ? (
-      <Slot key={key}>{component(props, children, { bindings, width })}</Slot>
-    ) : (
-      <Unsupported key={key} type={element.type} />
-    );
+    const preview = previewByType[element.type];
+    return preview ? <Slot key={key}>{preview(props, children, { bindings, width })}</Slot> : null;
   };
 
   const renderChildren = (

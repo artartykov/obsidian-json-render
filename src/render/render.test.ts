@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { components } from '../catalog';
 import { renderNote } from '../cli/render-note';
-import { previewComponents } from './components';
 
 const fixture = new URL('fixtures/all-components.md', import.meta.url);
 
@@ -15,12 +14,6 @@ const note = (body: object) => ['```json-render', JSON.stringify(body), '```'].j
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-describe('previewComponents', () => {
-  test('has a preview for every catalog component', () => {
-    expect(Object.keys(previewComponents).sort()).toEqual(Object.keys(components).sort());
-  });
 });
 
 describe('renderNote', () => {

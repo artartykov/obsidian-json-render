@@ -11,7 +11,7 @@ import interLatin600 from '@fontsource/inter/files/inter-latin-600-normal.woff';
 import interLatin700 from '@fontsource/inter/files/inter-latin-700-normal.woff';
 import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm';
 import emoji from 'virtual:emoji';
-import { colors, tailwindConfig } from './theme';
+import { colors, tailwindConfig } from '../catalog/preview-theme';
 
 const fonts = [
   ['Inter', interLatin400, 400],

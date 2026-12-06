@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Button as ButtonPrimitive } from '../ui/button';
 
+export const buttonVariant = (variant: 'primary' | 'secondary' | 'danger' | null) =>
+  variant === 'danger' ? 'destructive' : variant === 'secondary' ? 'secondary' : 'default';
+
 export const Button = defineComponent({
   props: z.object({
     label: z.string(),
@@ -12,16 +15,9 @@ export const Button = defineComponent({
   description: 'Clickable button. Bind on.press for handler.',
   example: { label: 'Submit', variant: 'primary' },
   render: ({ props, emit }) => {
-    const variant =
-      props.variant === 'danger'
-        ? 'destructive'
-        : props.variant === 'secondary'
-          ? 'secondary'
-          : 'default';
-
     return (
       <ButtonPrimitive
-        variant={variant}
+        variant={buttonVariant(props.variant)}
         disabled={props.disabled ?? false}
         onClick={() => emit('press')}
       >

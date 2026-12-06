@@ -8,6 +8,7 @@ export default defineConfig(
     'node_modules',
     'dist',
     'esbuild.config.mjs',
+    'vitest.config.mjs',
     'commitlint.config.mjs',
     'scripts',
     'version-bump.mjs',
@@ -41,8 +42,15 @@ export default defineConfig(
     rules: { 'obsidianmd/no-nodejs-modules': 'off' },
   },
   {
-    files: ['src/cli/main.ts'],
+    files: ['src/cli/**', 'src/render/**'],
     languageOptions: { globals: globals.node },
-    rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+    rules: {
+      'obsidianmd/no-nodejs-modules': 'off',
+      'obsidianmd/hardcoded-config-path': 'off',
+    },
+  },
+  {
+    files: ['**/*.d.ts'],
+    rules: { '@typescript-eslint/no-unused-vars': 'off' },
   },
 );

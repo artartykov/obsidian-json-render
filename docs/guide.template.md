@@ -50,7 +50,7 @@ The body must be strict JSON: no comments and no trailing commas. Every key list
 After writing or editing a note, check its blocks with the validator from npm. It needs Node.js 22 or later:
 
 ```sh
-npx -y obsidian-json-render validate path/to/note.md
+npx -y obsidian-json-render@{{version}} validate path/to/note.md
 ```
 
 It runs the same checks as the plugin on every `json-render` block in the note and prints each error with the line of the block. It exits with code 1 if a block is invalid or the note has no `json-render` blocks. It does not read data notes, so it cannot report a missing data note or a key defined in more than one place.

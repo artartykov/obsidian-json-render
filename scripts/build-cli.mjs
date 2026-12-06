@@ -1,4 +1,5 @@
 import esbuild from 'esbuild';
+import { copyFile } from 'node:fs/promises';
 
 await esbuild.build({
   entryPoints: ['src/cli/main.ts'],
@@ -15,3 +16,5 @@ await esbuild.build({
   outfile: 'dist/cli.mjs',
   logLevel: 'warning',
 });
+
+await copyFile('guide.md', 'dist/guide.md');

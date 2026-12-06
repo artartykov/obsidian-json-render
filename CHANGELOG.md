@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/artartykov/obsidian-json-render/compare/0.9.0...0.10.0) (2026-12-06)
+
+
+### Features
+
+* add a render command to the CLI ([#44](https://github.com/artartykov/obsidian-json-render/issues/44)) ([fbb87f7](https://github.com/artartykov/obsidian-json-render/commit/fbb87f7065288641f2b74d9169878307fa40a343))
+
+
+### Bug Fixes
+
+* use the correct github-actions bot email ([#42](https://github.com/artartykov/obsidian-json-render/issues/42)) ([ff8f600](https://github.com/artartykov/obsidian-json-render/commit/ff8f600eb169af8edee431873923f3e46f2a4d6d))
+
 ## [0.9.0](https://github.com/artartykov/obsidian-json-render/compare/0.8.0...0.9.0) (2026-12-06)
 
 

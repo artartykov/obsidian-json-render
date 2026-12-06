@@ -29,3 +29,6 @@ guide.md
 
 # CLI bundle, published to npm
 dist
+
+# Snapshot test output on mismatch
+*.actual.png

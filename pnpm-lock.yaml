@@ -174,46 +174,6 @@ settings:
 importers:
 
   .:
-    dependencies:
-      '@json-render/core':
-        specifier: 0.23.2
-        version: 0.23.2(zod@4.6.7)
-      '@json-render/react':
-        specifier: 0.23.2
-        version: 0.23.2(react@19.3.1)(zod@4.6.7)
-      class-variance-authority:
-        specifier: 0.7.1
-        version: 0.7.1
-      clsx:
-        specifier: 2.1.1
-        version: 2.1.1
-      embla-carousel-react:
-        specifier: 8.6.0
-        version: 8.6.0(react@19.3.1)
-      jsonc-parser:
-        specifier: ^3.3.1
-        version: 3.3.1
-      lucide-react:
-        specifier: 0.564.0
-        version: 0.564.0(react@19.3.1)
-      radix-ui:
-        specifier: 1.8.1
-        version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
-      tailwind-merge:
-        specifier: 3.7.1
-        version: 3.7.1
-      vaul:
-        specifier: 1.1.2
-        version: 1.1.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
     devDependencies:
       '@commitlint/cli':
         specifier: ^21.3.0
@@ -224,6 +184,12 @@ importers:
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.5
+      '@json-render/core':
+        specifier: 0.23.2
+        version: 0.23.2(zod@4.6.7)
+      '@json-render/react':
+        specifier: 0.23.2
+        version: 0.23.2(react@19.3.1)(zod@4.6.7)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -236,6 +202,15 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
+      class-variance-authority:
+        specifier: 0.7.1
+        version: 0.7.1
+      clsx:
+        specifier: 2.1.1
+        version: 2.1.1
+      embla-carousel-react:
+        specifier: 8.6.0
+        version: 8.6.0(react@19.3.1)
       esbuild:
         specifier: 0.25.5
         version: 0.25.5
@@ -254,15 +229,33 @@ importers:
       jiti:
         specifier: ^2.6.1
         version: 2.7.0
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
       lint-staged:
         specifier: ^17.6.3
         version: 17.6.3
+      lucide-react:
+        specifier: 0.564.0
+        version: 0.564.0(react@19.3.1)
       obsidian:
         specifier: latest
         version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       prettier:
         specifier: ^3.10.1
         version: 3.10.1
+      radix-ui:
+        specifier: 1.8.1
+        version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      tailwind-merge:
+        specifier: 3.7.1
+        version: 3.7.1
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
@@ -278,9 +271,15 @@ importers:
       typescript-language-server:
         specifier: ^6.1.0
         version: 6.1.0
+      vaul:
+        specifier: 1.1.2
+        version: 1.1.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(esbuild@0.25.5)(jiti@2.7.0)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

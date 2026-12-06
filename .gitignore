@@ -26,3 +26,6 @@ src/**/*.generated.css
 
 # Generated from the catalog during build and uploaded to GitHub releases
 guide.md
+
+# CLI bundle, published to npm
+dist

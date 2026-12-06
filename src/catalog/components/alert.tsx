@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Alert as AlertPrimitive, AlertDescription, AlertTitle } from '../ui/alert';
 
+export const alertTypeClasses = {
+  info: 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100',
+  success:
+    'border-green-200 bg-green-50 text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100',
+  warning:
+    'border-yellow-200 bg-yellow-50 text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100',
+  error: '',
+};
+
 export const Alert = defineComponent({
   props: z.object({
     title: z.string(),
@@ -16,14 +25,7 @@ export const Alert = defineComponent({
   },
   render: ({ props }) => {
     const variant = props.type === 'error' ? 'destructive' : 'default';
-    const customClass =
-      props.type === 'success'
-        ? 'border-green-200 bg-green-50 text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100'
-        : props.type === 'warning'
-          ? 'border-yellow-200 bg-yellow-50 text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100'
-          : props.type === 'info'
-            ? 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100'
-            : '';
+    const customClass = props.type ? alertTypeClasses[props.type] : '';
 
     return (
       <AlertPrimitive variant={variant} className={customClass}>

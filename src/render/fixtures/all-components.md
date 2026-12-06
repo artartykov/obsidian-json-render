@@ -15,7 +15,7 @@
     "drawerOpen": true
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "toggles", "pagination", "images", "dialog", "drawer"] },
+    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "toggles", "pagination", "images", "dialog", "drawer"] },
     "heading": { "type": "Heading", "props": { "text": "Все компоненты 🍅", "level": "h1" } },
     "text": { "type": "Text", "props": { "text": "Обычный текст, проверка кириллицы и переноса строк в длинном предложении.", "variant": "muted" } },
     "badges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm" }, "children": ["b1", "b2", "b3", "b4"] },
@@ -23,6 +23,8 @@
     "b2": { "type": "Badge", "props": { "text": "secondary", "variant": "secondary" } },
     "b3": { "type": "Badge", "props": { "text": "destructive", "variant": "destructive" } },
     "b4": { "type": "Badge", "props": { "text": "outline", "variant": "outline" } },
+    "badgeCard": { "type": "Card", "props": { "title": "Бейдж в карточке" }, "children": ["b5"] },
+    "b5": { "type": "Badge", "props": { "text": "по размеру текста", "variant": "secondary" } },
     "grid": { "type": "Grid", "props": { "columns": 3, "gap": "md" }, "children": ["c1", "c2", "c3"] },
     "c1": { "type": "Card", "props": { "title": "Карточка 1", "description": "Описание" }, "children": ["c1t"] },
     "c1t": { "type": "Text", "props": { "text": "Контент" } },

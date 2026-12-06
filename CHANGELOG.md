@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/artartykov/obsidian-json-render/compare/0.7.0...0.8.0) (2026-12-06)
+
+
+### Features
+
+* publish a validate CLI to npm ([#38](https://github.com/artartykov/obsidian-json-render/issues/38)) ([281bcf7](https://github.com/artartykov/obsidian-json-render/commit/281bcf7feb28e1e60a5fab044db5756565d44a64))
+
 ## [0.7.0](https://github.com/artartykov/obsidian-json-render/compare/0.6.0...0.7.0) (2026-12-04)
 
 

@@ -4,10 +4,15 @@ import { Avatar } from './avatar';
 import { Badge } from './badge';
 import { Button } from './button';
 import { ButtonGroup } from './button-group';
+import { Calendar } from './calendar';
 import { Card } from './card';
 import { Carousel } from './carousel';
+import { Chart } from './chart';
 import { Checkbox } from './checkbox';
 import { Collapsible } from './collapsible';
+import { Combobox } from './combobox';
+import { DataTable } from './data-table';
+import { DatePicker } from './date-picker';
 import { Dialog } from './dialog';
 import { Drawer } from './drawer';
 import { DropdownMenu } from './dropdown-menu';
@@ -47,6 +52,8 @@ const all = {
   Drawer,
   Carousel,
   Table,
+  DataTable,
+  Chart,
   Heading,
   Text,
   Image,
@@ -61,6 +68,9 @@ const all = {
   Input,
   Textarea,
   Select,
+  Combobox,
+  DatePicker,
+  Calendar,
   Checkbox,
   Radio,
   Switch,

@@ -4,10 +4,15 @@ import { AvatarSatori } from './components/avatar.satori';
 import { BadgeSatori } from './components/badge.satori';
 import { ButtonGroupSatori } from './components/button-group.satori';
 import { ButtonSatori } from './components/button.satori';
+import { CalendarSatori } from './components/calendar.satori';
 import { CardSatori } from './components/card.satori';
 import { CarouselSatori } from './components/carousel.satori';
+import { ChartSatori } from './components/chart.satori';
 import { CheckboxSatori } from './components/checkbox.satori';
 import { CollapsibleSatori } from './components/collapsible.satori';
+import { ComboboxSatori } from './components/combobox.satori';
+import { DataTableSatori } from './components/data-table.satori';
+import { DatePickerSatori } from './components/date-picker.satori';
 import { DialogSatori } from './components/dialog.satori';
 import { DrawerSatori } from './components/drawer.satori';
 import { DropdownMenuSatori } from './components/dropdown-menu.satori';
@@ -51,6 +56,8 @@ export const previews: { [Name in keyof Definitions]: Preview<Definitions[Name]>
   Drawer: DrawerSatori,
   Carousel: CarouselSatori,
   Table: TableSatori,
+  DataTable: DataTableSatori,
+  Chart: ChartSatori,
   Heading: HeadingSatori,
   Text: TextSatori,
   Image: ImageSatori,
@@ -65,6 +72,9 @@ export const previews: { [Name in keyof Definitions]: Preview<Definitions[Name]>
   Input: InputSatori,
   Textarea: TextareaSatori,
   Select: SelectSatori,
+  Combobox: ComboboxSatori,
+  DatePicker: DatePickerSatori,
+  Calendar: CalendarSatori,
   Checkbox: CheckboxSatori,
   Radio: RadioSatori,
   Switch: SwitchSatori,

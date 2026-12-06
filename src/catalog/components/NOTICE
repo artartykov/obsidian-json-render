@@ -1,4 +1,5 @@
-The files in this directory, except index.ts, are derived from
+The files in this directory, except index.ts and the Calendar, Chart,
+Combobox, DataTable and DatePicker files, are derived from
 @json-render/shadcn 0.23.2 (https://github.com/vercel-labs/json-render),
 Copyright 2025 Vercel Inc., Apache License 2.0 (see LICENSE).
 They have been modified for this plugin.

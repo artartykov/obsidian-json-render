@@ -19,6 +19,17 @@ export const colors = {
   input: '#e5e5e5',
 };
 
+export const chartColorValues = {
+  red: '#e93147',
+  orange: '#ec7500',
+  yellow: '#e0ac00',
+  green: '#08b94e',
+  cyan: '#00bfbc',
+  blue: '#086ddd',
+  purple: '#7852ee',
+  pink: '#d53984',
+};
+
 export const tailwindConfig = {
   theme: {
     extend: {

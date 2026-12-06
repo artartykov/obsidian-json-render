@@ -12,10 +12,25 @@
     "notify": true,
     "agree": true,
     "dialogOpen": true,
-    "drawerOpen": true
+    "drawerOpen": true,
+    "due": "2025-03-14",
+    "country": "Грузия",
+    "books": [
+      { "title": "Дюна", "author": "Герберт", "pages": 412 },
+      { "title": "Эмма", "author": "Остин", "pages": 474 },
+      { "title": "Сталкер", "author": "Стругацкие", "pages": 224 },
+      { "title": "Солярис", "author": "Лем", "pages": 204 }
+    ],
+    "months": [
+      { "month": "Янв", "income": 120, "spent": 80 },
+      { "month": "Фев", "income": 150, "spent": 95 },
+      { "month": "Мар", "income": 130, "spent": 110 },
+      { "month": "Апр", "income": 170, "spent": 90 },
+      { "month": "Май", "income": 1600, "spent": 1250 }
+    ]
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "toggles", "pagination", "images", "dialog", "drawer"] },
+    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
     "heading": { "type": "Heading", "props": { "text": "Все компоненты 🍅", "level": "h1" } },
     "text": { "type": "Text", "props": { "text": "Обычный текст, проверка кириллицы и переноса строк в длинном предложении.", "variant": "muted" } },
     "badges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm" }, "children": ["b1", "b2", "b3", "b4"] },
@@ -38,6 +53,12 @@
     "collText": { "type": "Text", "props": { "text": "Внутри collapsible" } },
     "carousel": { "type": "Carousel", "props": { "items": [{ "title": "Слайд 1", "description": "Первый" }, { "title": "Слайд 2", "description": "Второй" }, { "title": "Слайд 3", "description": "Третий" }] } },
     "table": { "type": "Table", "props": { "columns": ["Имя", "Статус", "Сумма"], "rows": [["Анна", "Готово", "120"], ["Борис", "В работе", "80"]], "caption": "Подпись таблицы" } },
+    "dataTable": { "type": "DataTable", "props": { "columns": [{ "key": "title", "label": "Книга" }, { "key": "author", "label": "Автор" }, { "key": "pages", "label": "Страниц" }], "data": { "$state": "/books" }, "filter": true, "filterPlaceholder": "Поиск книг…", "pageSize": 3 } },
+    "chartBar": { "type": "Chart", "props": { "data": { "$state": "/months" }, "labelKey": "month", "series": [{ "key": "income", "label": "Доход" }, { "key": "spent", "label": "Расход" }] } },
+    "chartLine": { "type": "Chart", "props": { "type": "line", "data": { "$state": "/months" }, "labelKey": "month", "series": [{ "key": "income", "label": "Доход" }, { "key": "spent", "label": "Расход", "color": "red" }], "height": 160 } },
+    "chartArea": { "type": "Card", "props": { "title": "Площадь в карточке" }, "children": ["chartAreaInner"] },
+    "chartAreaInner": { "type": "Chart", "props": { "type": "area", "data": { "$state": "/months" }, "labelKey": "month", "series": [{ "key": "spent", "label": "Расход", "color": "purple" }], "height": 160 } },
+    "chartPie": { "type": "Chart", "props": { "type": "pie", "data": { "$state": "/books" }, "labelKey": "title", "series": [{ "key": "pages" }], "height": 160 } },
     "avatars": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm", "align": "center" }, "children": ["a1", "a2", "a3"] },
     "a1": { "type": "Avatar", "props": { "name": "Анна Иванова", "size": "sm" } },
     "a2": { "type": "Avatar", "props": { "name": "Борис", "size": "md" } },
@@ -66,6 +87,12 @@
     "switch": { "type": "Switch", "props": { "label": "Уведомления", "name": "notify", "checked": { "$bindState": "/notify" } } },
     "slider": { "type": "Slider", "props": { "label": "Громкость", "min": 0, "max": 100, "value": { "$bindState": "/volume" } } },
     "button": { "type": "Button", "props": { "label": "Отправить" } },
+    "pickers": { "type": "Card", "props": { "title": "Выбор" }, "children": ["combobox", "comboboxEmpty", "datePicker", "datePickerEmpty", "calendar"] },
+    "combobox": { "type": "Combobox", "props": { "label": "Страна", "name": "country", "options": ["Армения", "Грузия", "Казахстан"], "value": { "$bindState": "/country" } } },
+    "comboboxEmpty": { "type": "Combobox", "props": { "label": "Город", "name": "city", "options": ["Тбилиси"], "placeholder": "Выберите город" } },
+    "datePicker": { "type": "DatePicker", "props": { "label": "Срок", "name": "due", "locale": "ru", "value": { "$bindState": "/due" } } },
+    "datePickerEmpty": { "type": "DatePicker", "props": { "label": "Начало", "name": "start", "placeholder": "Выберите дату" } },
+    "calendar": { "type": "Calendar", "props": { "locale": "ru", "value": { "$bindState": "/due" } } },
     "toggles": { "type": "Stack", "props": { "direction": "horizontal", "gap": "md", "align": "center" }, "children": ["toggle", "toggleGroup", "buttonGroup"] },
     "toggle": { "type": "Toggle", "props": { "label": "B", "pressed": true, "variant": "outline" } },
     "toggleGroup": { "type": "ToggleGroup", "props": { "items": [{ "label": "Слева", "value": "left" }, { "label": "Центр", "value": "center" }, { "label": "Справа", "value": "right" }], "value": { "$bindState": "/align" } } },

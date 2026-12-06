@@ -2,10 +2,13 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { validateNote } from './validate-note';
 
-const USAGE = `Usage: obsidian-json-render validate <note.md>...
+const USAGE = `Usage:
+  obsidian-json-render guide
+  obsidian-json-render validate <note.md>...
 
-Checks every json-render block in the given notes the same way the plugin does.
-Exits with 1 if a block is invalid or a note has no json-render blocks.`;
+guide      Prints the guide for writing json-render blocks.
+validate   Checks every json-render block in the given notes the same way the plugin does.
+           Exits with 1 if a block is invalid or a note has no json-render blocks.`;
 
 const EXIT = { valid: 0, invalid: 1, usage: 2 } as const;
 
@@ -39,6 +42,10 @@ async function main(args: string[]): Promise<number> {
   const [command, ...paths] = args;
   if (command === '--help' || command === '-h') {
     print(USAGE);
+    return EXIT.valid;
+  }
+  if (command === 'guide' && paths.length === 0) {
+    process.stdout.write(await readFile(new URL('guide.md', import.meta.url), 'utf8'));
     return EXIT.valid;
   }
   if (command !== 'validate' || paths.length === 0) {

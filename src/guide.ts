@@ -5,7 +5,11 @@ import type { ComponentDefinition } from './catalog/define-component';
 import { parseSpec } from './spec';
 import { isRecord } from './utils/is-record';
 
-const PLACEHOLDERS = { components: '{{components}}', utilities: '{{utilities}}' } as const;
+const PLACEHOLDERS = {
+  components: '{{components}}',
+  utilities: '{{utilities}}',
+  version: '{{version}}',
+} as const;
 const EXAMPLE_BLOCK = /^```json-render\n([\s\S]*?)^```$/gm;
 const CLASS_NAME_NOTE = 'Space-separated utility classes, see [Styling](#styling).';
 
@@ -25,14 +29,15 @@ interface JsonSchema {
   description?: string;
 }
 
-export function buildGuide(template: string): GuideResult {
+export function buildGuide(template: string, version: string): GuideResult {
   const missing = Object.values(PLACEHOLDERS).filter((marker) => !template.includes(marker));
   if (missing.length > 0)
     return { ok: false, errors: missing.map((marker) => `Template has no ${marker} placeholder`) };
 
   const guide = template
     .replace(PLACEHOLDERS.components, renderComponents())
-    .replace(PLACEHOLDERS.utilities, renderUtilities());
+    .replace(PLACEHOLDERS.utilities, renderUtilities())
+    .replaceAll(PLACEHOLDERS.version, version);
   const errors = exampleErrors(guide);
   return errors.length > 0 ? { ok: false, errors } : { ok: true, guide };
 }

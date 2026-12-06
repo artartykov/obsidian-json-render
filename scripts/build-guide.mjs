@@ -21,7 +21,8 @@ await esbuild.build({
 });
 
 const { buildGuide } = await import(pathToFileURL(BUNDLE).href);
-const result = buildGuide(await readFile(TEMPLATE, 'utf8'));
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+const result = buildGuide(await readFile(TEMPLATE, 'utf8'), version);
 
 if (!result.ok) {
   console.error(

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/artartykov/obsidian-json-render/compare/0.8.0...0.9.0) (2026-12-06)
+
+
+### Features
+
+* add a guide command to the CLI ([#40](https://github.com/artartykov/obsidian-json-render/issues/40)) ([670656a](https://github.com/artartykov/obsidian-json-render/commit/670656a8d4749940d8ff6c315c6420544e937a92))
+
 ## [0.8.0](https://github.com/artartykov/obsidian-json-render/compare/0.7.0...0.8.0) (2026-12-06)
 
 

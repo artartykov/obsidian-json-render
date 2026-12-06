@@ -96,7 +96,7 @@ async function render(args: string[]): Promise<number> {
 
 async function main(args: string[]): Promise<number> {
   const [command, ...paths] = args;
-  if (command === '--help' || command === '-h') {
+  if (args.includes('--help') || args.includes('-h')) {
     print(USAGE);
     return EXIT.valid;
   }

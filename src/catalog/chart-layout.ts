@@ -119,6 +119,25 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
   return ticks;
 }
 
+function tickFormat(step: number, locale: string | undefined) {
+  const digits = Math.min(20, Math.max(1, -Math.floor(Math.log10(step))));
+  const format = new Intl.NumberFormat(locale, {
+    notation: 'compact',
+    maximumFractionDigits: digits,
+  });
+  return (value: number) => format.format(value);
+}
+
+function extent(values: number[]): [number, number] {
+  let min = 0;
+  let max = 0;
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return [min, max];
+}
+
 const LABEL_CHAR_WIDTH = 8;
 const MARGIN = { top: 8, right: 8, bottom: 24 };
 
@@ -129,7 +148,7 @@ export function cartesianLayout({
   values,
   width,
   height,
-  format,
+  locale,
 }: {
   type: Exclude<ChartType, 'pie'>;
   labels: string[];
@@ -137,13 +156,12 @@ export function cartesianLayout({
   values: number[][];
   width: number;
   height: number;
-  format: (value: number) => string;
+  locale?: string;
 }): CartesianLayout {
-  const all = values.flat();
-  const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
+  const ticks = niceTicks(...extent(values.flat()));
   const low = ticks[0]!;
   const high = ticks[ticks.length - 1]!;
-  const tickLabels = ticks.map(format);
+  const tickLabels = ticks.map(tickFormat(ticks[1]! - low, locale));
   const left = Math.max(...tickLabels.map((label) => label.length)) * LABEL_CHAR_WIDTH + 12;
   const plot = {
     left,
@@ -211,6 +229,7 @@ export function pieLayout(
   const positive = values.map((value) => Math.max(0, value));
   const total = positive.reduce((sum, value) => sum + value, 0);
   let angle = 0;
+  let index = 0;
   const slices = positive.flatMap((value, i) => {
     if (total === 0 || value === 0) return [];
     const sweep = (value / total) * 2 * Math.PI;
@@ -226,7 +245,7 @@ export function pieLayout(
       {
         label: labels[i] ?? '',
         value,
-        color: chartColors[i % chartColors.length]!,
+        color: chartColors[index++ % chartColors.length]!,
         path,
         center: middle,
       },

@@ -90,9 +90,9 @@ export const DataTable = defineComponent({
             {props.caption && <TableCaption>{props.caption}</TableCaption>}
             <TableHeader>
               <TableRow>
-                {columns.map((column) => (
+                {columns.map((column, c) => (
                   <TableHead
-                    key={column.key}
+                    key={c}
                     aria-sort={
                       sort?.key === column.key
                         ? sort.direction === 'asc'
@@ -118,8 +118,8 @@ export const DataTable = defineComponent({
               {visible.length > 0 ? (
                 visible.map((row, i) => (
                   <TableRow key={i}>
-                    {keys.map((key) => (
-                      <TableCell key={key}>{cellText(row[key])}</TableCell>
+                    {keys.map((key, c) => (
+                      <TableCell key={c}>{cellText(row[key])}</TableCell>
                     ))}
                   </TableRow>
                 ))

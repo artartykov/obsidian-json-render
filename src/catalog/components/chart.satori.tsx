@@ -12,9 +12,6 @@ import { type Preview, records } from '../preview';
 import { chartColorValues, colors } from '../preview-theme';
 import type { Chart } from './chart';
 
-const formatNumber = (value: number) =>
-  new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-
 const percent = (value: number, total: number) => `${(value / total) * 100}%`;
 
 const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) => (
@@ -73,7 +70,7 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
     values,
     width,
     height,
-    format: formatNumber,
+    locale: 'en-US',
   });
   const { plot } = layout;
 
@@ -127,6 +124,17 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
               strokeWidth={2}
             />
           ))}
+          {layout.lines.map((line, i) =>
+            line.points.length === 1 ? (
+              <circle
+                key={`p${i}`}
+                cx={line.points[0]!.x}
+                cy={line.points[0]!.y}
+                r={3}
+                fill={chartColorValues[line.color]}
+              />
+            ) : null,
+          )}
         </svg>
         {layout.yTicks.map((tick, i) => (
           <div

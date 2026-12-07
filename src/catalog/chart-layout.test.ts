@@ -32,11 +32,57 @@ describe('chart layout', () => {
       values: [[10, -10]],
       width: 300,
       height: 200,
-      format: String,
     });
     const [up, down] = layout.bars;
     expect(up!.y + up!.height).toBeCloseTo(down!.y);
     expect(up!.height).toBeCloseTo(down!.height);
+  });
+
+  test.each([
+    [0.18, ['0', '0.05', '0.1', '0.15', '0.2']],
+    [0.08, ['0', '0.02', '0.04', '0.06', '0.08']],
+    [1600, ['0', '500', '1K', '1.5K', '2K']],
+  ])('labels y ticks for a max of %d without repeats', (max, labels) => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      labels: ['a'],
+      series: resolveSeries([{ key: 'v' }]),
+      values: [[max]],
+      width: 300,
+      height: 200,
+      locale: 'en-US',
+    });
+    expect(layout.yTicks.map((tick) => tick.label)).toEqual(labels);
+  });
+
+  test('keeps the point of a single-row line chart', () => {
+    const layout = cartesianLayout({
+      type: 'line',
+      labels: ['a'],
+      series: resolveSeries([{ key: 'v' }]),
+      values: [[5]],
+      width: 300,
+      height: 200,
+    });
+    expect(layout.lines[0]!.points).toHaveLength(1);
+  });
+
+  test('handles more values than fit in a function call', () => {
+    const values = Array.from({ length: 300_000 }, (_, i) => i % 100);
+    const layout = cartesianLayout({
+      type: 'line',
+      labels: values.map(String),
+      series: resolveSeries([{ key: 'v' }]),
+      values: [values],
+      width: 300,
+      height: 200,
+    });
+    expect(layout.yTicks.at(-1)!.label).toBe('100');
+  });
+
+  test('colors pie slices in palette order, skipping empty rows', () => {
+    const { slices } = pieLayout(['a', 'b', 'c'], [5, 0, 3], 100, 100);
+    expect(slices.map((slice) => slice.color)).toEqual(['blue', 'green']);
   });
 
   test('draws a single positive value as a full circle', () => {

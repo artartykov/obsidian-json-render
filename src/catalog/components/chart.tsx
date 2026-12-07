@@ -19,9 +19,6 @@ const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 const colorVar = (color: ChartColor) => `var(--color-${color})`;
 
-const formatNumber = (value: number) =>
-  new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -106,7 +103,6 @@ function CartesianChart({
     values,
     width,
     height,
-    format: formatNumber,
   });
   const { plot } = layout;
   const current = active === null ? undefined : layout.categories[active];
@@ -159,6 +155,14 @@ function CartesianChart({
               <path d={line.area} fill={colorVar(line.color)} fillOpacity={0.2} />
             )}
             <path d={line.line} fill="none" stroke={colorVar(line.color)} strokeWidth={2} />
+            {line.points.length === 1 && (
+              <circle
+                cx={line.points[0]!.x}
+                cy={line.points[0]!.y}
+                r={3}
+                fill={colorVar(line.color)}
+              />
+            )}
             {active !== null && line.points[active] && (
               <circle
                 cx={line.points[active].x}

@@ -1,6 +1,7 @@
 # ADR-0004: Own components
 
 - accepted - 2026-12-03
+- withdrawn - 2026-12-07
 
 ## Decision
 

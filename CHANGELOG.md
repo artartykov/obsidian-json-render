@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/artartykov/obsidian-json-render/compare/0.10.1...0.11.0) (2026-12-07)
+
+
+### Features
+
+* add Chart, DataTable, Calendar, DatePicker and Combobox components ([#48](https://github.com/artartykov/obsidian-json-render/issues/48)) ([8b16f67](https://github.com/artartykov/obsidian-json-render/commit/8b16f67ff93e680d7d018f093316fcc0714f587b))
+
 ## [0.10.1](https://github.com/artartykov/obsidian-json-render/compare/0.10.0...0.10.1) (2026-12-06)
 
 

@@ -49,5 +49,7 @@ describe('data table rows', () => {
     expect(pageCount(7, null)).toBe(1);
     expect(pageRows([1, 2, 3, 4, 5, 6, 7], 3, 2)).toEqual([7]);
     expect(pageRows([1, 2], null, 0)).toEqual([1, 2]);
+    expect(pageCount(3, 0.5)).toBe(1);
+    expect(pageRows([1, 2, 3], 0.5, 0)).toEqual([1, 2, 3]);
   });
 });

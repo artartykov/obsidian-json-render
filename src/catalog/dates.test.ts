@@ -9,8 +9,13 @@ describe('dates', () => {
     expect(parseDate(20250304)).toBeUndefined();
   });
 
+  test('keeps years below 1000', () => {
+    expect(formatIsoDate(parseDate('0025-01-01')!)).toBe('0025-01-01');
+    expect(formatIsoDate(parseDate('0999-12-31')!)).toBe('0999-12-31');
+  });
+
   test('starts the week on the locale first day', () => {
-    expect(weekStartsOn('ru')).toBe(1);
+    expect(weekStartsOn('en-GB')).toBe(1);
     expect(weekStartsOn('en-US')).toBe(0);
   });
 

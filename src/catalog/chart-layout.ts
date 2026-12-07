@@ -17,6 +17,14 @@ export const chartColorSchema = z.enum(chartColors);
 
 export type ChartType = 'bar' | 'line' | 'area' | 'pie';
 
+export const chartType = (value: unknown): ChartType =>
+  value === 'line' || value === 'area' || value === 'pie' ? value : 'bar';
+
+const DEFAULT_HEIGHT = 240;
+
+export const chartHeight = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : DEFAULT_HEIGHT;
+
 export interface SeriesInput {
   key?: unknown;
   label?: unknown;

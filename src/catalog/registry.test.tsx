@@ -122,6 +122,34 @@ describe('registry', () => {
     expect(html).toContain('Page 1 of 2');
   });
 
+  test('skips DataTable and Chart entries from state that are not objects', () => {
+    const html = render({
+      root: 's',
+      state: {
+        rows: [{ name: 'Ann', size: 2 }, null, 3],
+        columns: [null, { key: 'name', label: 'Name' }],
+        series: [null, { key: 'size' }],
+      },
+      elements: {
+        s: { type: 'Stack', props: {}, children: ['t', 'c'] },
+        t: {
+          type: 'DataTable',
+          props: { columns: { $state: '/columns' }, data: { $state: '/rows' } },
+        },
+        c: {
+          type: 'Chart',
+          props: {
+            type: 'pie',
+            data: { $state: '/rows' },
+            labelKey: 'name',
+            series: { $state: '/series' },
+          },
+        },
+      },
+    });
+    expect(html.match(/Ann/g)).toHaveLength(2);
+  });
+
   test('shows the bound date in Calendar and DatePicker', () => {
     const html = render({
       root: 's',

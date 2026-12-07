@@ -11,6 +11,7 @@ import {
   type Sort,
 } from '../data-table-rows';
 import { defineComponent } from '../define-component';
+import { records } from '../records';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import {
@@ -40,7 +41,7 @@ export const DataTable = defineComponent({
     data: z.array(z.record(z.string(), cellSchema)),
     filter: z.boolean().nullable(),
     filterPlaceholder: z.string().nullable(),
-    pageSize: z.number().nullable(),
+    pageSize: z.number().int().positive().nullable(),
     emptyText: z.string().nullable(),
     caption: z.string().nullable(),
   }),
@@ -61,8 +62,11 @@ export const DataTable = defineComponent({
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<Sort | null>(null);
     const [page, setPage] = useState(0);
-    const columns = Array.isArray(props.columns) ? props.columns : [];
-    const data = Array.isArray(props.data) ? props.data : [];
+    const columns = records(props.columns).map((column) => ({
+      key: cellText(column.key),
+      label: cellText(column.label),
+    }));
+    const data = records(props.data);
     const keys = columns.map((column) => column.key);
     const rows = sortRows(filterRows(data, keys, query), sort);
     const pages = pageCount(rows.length, props.pageSize);

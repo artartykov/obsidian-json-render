@@ -15,28 +15,40 @@ import { Calendar as CalendarPrimitive } from '../ui/calendar';
 export const localeSchema = z
   .string()
   .nullable()
-  .describe('BCP 47 language tag for month and weekday names, e.g. "ru" (default: system)');
+  .describe('BCP 47 language tag for month and weekday names, e.g. "en-GB" (default: system)');
 
 export const dateValueSchema = z.string().nullable().describe('Date as YYYY-MM-DD');
 
 export function DateCalendar({
   value,
   locale,
+  required = false,
   onChange,
   className,
 }: {
   value: string;
   locale: string;
+  required?: boolean;
   onChange: (value: string) => void;
   className?: string;
 }) {
   const selected = parseDate(value);
+  const [month, setMonth] = useState(() => selected ?? new Date());
+  const [monthValue, setMonthValue] = useState(value);
+  if (value !== monthValue) {
+    setMonthValue(value);
+    if (selected) setMonth(selected);
+  }
+  const selection = required
+    ? ({ mode: 'single', required: true, selected } as const)
+    : ({ mode: 'single', selected } as const);
+
   return (
     <CalendarPrimitive
-      mode="single"
-      selected={selected}
-      defaultMonth={selected}
-      onSelect={(date) => onChange(date ? formatIsoDate(date) : '')}
+      {...selection}
+      month={month}
+      onMonthChange={setMonth}
+      onSelect={(date: Date | undefined) => onChange(date ? formatIsoDate(date) : '')}
       weekStartsOn={weekStartsOn(locale)}
       formatters={{
         formatCaption: (month) => formatCaption(month, locale),
@@ -54,7 +66,7 @@ export const Calendar = defineComponent({
   }),
   events: ['change'],
   description:
-    'Month calendar for picking one day. Use { $bindState } on value for binding; the value is a YYYY-MM-DD string, empty when no day is picked. Shows the month of the value, or the current month.',
+    'Month calendar for picking one day. Use { $bindState } on value for binding; the value is a YYYY-MM-DD string, empty when no day is picked. Clicking the picked day again clears it. Shows the month of the value, or the current month.',
   example: { value: '2026-03-14' },
   render: ({ props, bindings, emit }) => {
     const [boundValue, setBoundValue] = useBoundProp<string>(

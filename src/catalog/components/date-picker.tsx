@@ -43,6 +43,9 @@ export const DatePicker = defineComponent({
       bindings?.value ?? '',
       hasValidation ? { checks: props.checks ?? [], validateOn } : undefined,
     );
+    const validateOnBlur = () => {
+      if (hasValidation && validateOn === 'blur') validate();
+    };
 
     return (
       <div className="space-y-2">
@@ -51,7 +54,7 @@ export const DatePicker = defineComponent({
           open={open}
           onOpenChange={(next) => {
             setOpen(next);
-            if (!next && hasValidation && validateOn === 'blur') validate();
+            if (!next) validateOnBlur();
           }}
         >
           <PopoverTrigger asChild>
@@ -60,6 +63,9 @@ export const DatePicker = defineComponent({
               variant="outline"
               className="w-full justify-start font-normal"
               aria-invalid={errors.length > 0 || undefined}
+              onBlur={() => {
+                if (!open) validateOnBlur();
+              }}
             >
               <CalendarIcon className="text-muted-foreground" />
               {date ? (
@@ -73,10 +79,11 @@ export const DatePicker = defineComponent({
             <DateCalendar
               value={value}
               locale={locale}
+              required
               onChange={(next) => {
                 setValue(next);
                 setOpen(false);
-                if (hasValidation && validateOn === 'change') validate();
+                if (hasValidation && validateOn !== 'submit') validate();
                 emit('change');
               }}
             />

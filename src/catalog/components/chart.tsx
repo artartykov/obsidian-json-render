@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   cartesianLayout,
   chartColorSchema,
+  chartHeight,
+  chartType,
   labelValue,
   numberValue,
   pieLayout,
@@ -11,8 +13,7 @@ import {
   type Series,
 } from '../chart-layout';
 import { defineComponent } from '../define-component';
-
-const DEFAULT_HEIGHT = 240;
+import { records } from '../records';
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -278,10 +279,10 @@ export const Chart = defineComponent({
         color: chartColorSchema.optional(),
       }),
     ),
-    height: z.number().nullable(),
+    height: z.number().positive().nullable(),
   }),
   description:
-    'Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Colors default to the Obsidian palette in order. height in pixels (default: 240). Hover shows values.',
+    'Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. height in pixels (default: 240). Hover shows values.',
   example: {
     type: 'bar',
     data: [
@@ -297,12 +298,12 @@ export const Chart = defineComponent({
   },
   render: ({ props }) => {
     const [ref, width] = useWidth();
-    const rows = Array.isArray(props.data) ? props.data : [];
-    const series = resolveSeries(Array.isArray(props.series) ? props.series : []);
-    const labels = rows.map((row) => labelValue(row?.[props.labelKey]));
-    const values = series.map((item) => rows.map((row) => numberValue(row?.[item.key])));
-    const height = props.height ?? DEFAULT_HEIGHT;
-    const type = props.type ?? 'bar';
+    const rows = records(props.data);
+    const series = resolveSeries(records(props.series));
+    const labels = rows.map((row) => labelValue(row[props.labelKey]));
+    const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
+    const height = chartHeight(props.height);
+    const type = chartType(props.type);
     const first = series[0];
 
     return (

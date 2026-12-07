@@ -1,16 +1,16 @@
 import {
   cartesianLayout,
+  chartHeight,
+  chartType,
   labelValue,
   numberValue,
   pieLayout,
   resolveSeries,
   type ChartColor,
 } from '../chart-layout';
-import { type Preview, num, records } from '../preview';
+import { type Preview, records } from '../preview';
 import { chartColorValues, colors } from '../preview-theme';
 import type { Chart } from './chart';
-
-const DEFAULT_HEIGHT = 240;
 
 const formatNumber = (value: number) =>
   new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
@@ -41,9 +41,8 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
   const labelKey = typeof props.labelKey === 'string' ? props.labelKey : '';
   const labels = rows.map((row) => labelValue(row[labelKey]));
   const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
-  const height = num(props.height) ?? DEFAULT_HEIGHT;
-  const type =
-    props.type === 'line' || props.type === 'area' || props.type === 'pie' ? props.type : 'bar';
+  const height = chartHeight(props.height);
+  const type = chartType(props.type);
 
   if (type === 'pie') {
     const layout = pieLayout(labels, values[0] ?? [], height, height);

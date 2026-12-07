@@ -58,6 +58,9 @@ export const Combobox = defineComponent({
       bindings?.value ?? '',
       hasValidation ? { checks: props.checks ?? [], validateOn } : undefined,
     );
+    const validateOnBlur = () => {
+      if (hasValidation && validateOn === 'blur') validate();
+    };
 
     return (
       <div className="space-y-2">
@@ -66,7 +69,7 @@ export const Combobox = defineComponent({
           open={open}
           onOpenChange={(next) => {
             setOpen(next);
-            if (!next && hasValidation && validateOn === 'blur') validate();
+            if (!next) validateOnBlur();
           }}
         >
           <PopoverTrigger asChild>
@@ -76,6 +79,9 @@ export const Combobox = defineComponent({
               role="combobox"
               aria-expanded={open}
               aria-invalid={errors.length > 0 || undefined}
+              onBlur={() => {
+                if (!open) validateOnBlur();
+              }}
               className="w-full justify-between font-normal"
             >
               {value ? (
@@ -101,7 +107,7 @@ export const Combobox = defineComponent({
                       onSelect={() => {
                         setValue(option === value ? '' : option);
                         setOpen(false);
-                        if (hasValidation && validateOn === 'change') validate();
+                        if (hasValidation && validateOn !== 'submit') validate();
                         emit('change');
                       }}
                     >

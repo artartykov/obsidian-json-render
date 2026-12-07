@@ -47,8 +47,11 @@ export function nextSort(current: Sort | null, key: string): Sort | null {
   return current.direction === 'asc' ? { key, direction: 'desc' } : null;
 }
 
+const isPageSize = (pageSize: number | null | undefined): pageSize is number =>
+  typeof pageSize === 'number' && Number.isInteger(pageSize) && pageSize > 0;
+
 export function pageCount(total: number, pageSize: number | null | undefined): number {
-  return pageSize && pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
+  return isPageSize(pageSize) ? Math.max(1, Math.ceil(total / pageSize)) : 1;
 }
 
 export function pageRows<Row>(
@@ -56,6 +59,6 @@ export function pageRows<Row>(
   pageSize: number | null | undefined,
   page: number,
 ): Row[] {
-  if (!pageSize || pageSize <= 0) return rows;
+  if (!isPageSize(pageSize)) return rows;
   return rows.slice(page * pageSize, (page + 1) * pageSize);
 }

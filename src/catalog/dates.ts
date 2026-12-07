@@ -5,12 +5,13 @@ export function parseDate(value: unknown): Date | undefined {
   if (!match) return undefined;
   const [year, month, day] = match.slice(1).map(Number) as [number, number, number];
   const date = new Date(year, month - 1, day);
+  date.setFullYear(year, month - 1, day);
   return date.getMonth() === month - 1 && date.getDate() === day ? date : undefined;
 }
 
 export function formatIsoDate(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 export function resolveLocale(locale: unknown): string {

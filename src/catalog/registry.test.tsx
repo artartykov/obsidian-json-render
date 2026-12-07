@@ -100,4 +100,91 @@ describe('registry', () => {
     expect(html()).toContain(toggleSizeClass('md'));
     expect(html('lg')).toContain(toggleSizeClass('lg'));
   });
+
+  test('renders DataTable rows from state with paging', () => {
+    const html = render({
+      root: 't',
+      state: { rows: [{ name: 'Ann' }, { name: 'Bob' }, { name: 'Cid' }] },
+      elements: {
+        t: {
+          type: 'DataTable',
+          props: {
+            columns: [{ key: 'name', label: 'Name' }],
+            data: { $state: '/rows' },
+            pageSize: 2,
+          },
+        },
+      },
+    });
+    expect(html).toContain('Ann');
+    expect(html).toContain('Bob');
+    expect(html).not.toContain('Cid');
+    expect(html).toContain('Page 1 of 2');
+  });
+
+  test('skips DataTable and Chart entries from state that are not objects', () => {
+    const html = render({
+      root: 's',
+      state: {
+        rows: [{ name: 'Ann', size: 2 }, null, 3],
+        columns: [null, { key: 'name', label: 'Name' }],
+        series: [null, { key: 'size' }],
+      },
+      elements: {
+        s: { type: 'Stack', props: {}, children: ['t', 'c'] },
+        t: {
+          type: 'DataTable',
+          props: { columns: { $state: '/columns' }, data: { $state: '/rows' } },
+        },
+        c: {
+          type: 'Chart',
+          props: {
+            type: 'pie',
+            data: { $state: '/rows' },
+            labelKey: 'name',
+            series: { $state: '/series' },
+          },
+        },
+      },
+    });
+    expect(html.match(/Ann/g)).toHaveLength(2);
+  });
+
+  test('shows the bound date in Calendar and DatePicker', () => {
+    const html = render({
+      root: 's',
+      state: { due: '2025-03-14' },
+      elements: {
+        s: { type: 'Stack', props: {}, children: ['c', 'p'] },
+        c: { type: 'Calendar', props: { locale: 'en-US', value: { $bindState: '/due' } } },
+        p: {
+          type: 'DatePicker',
+          props: { label: 'Due', name: 'due', locale: 'en-US', value: { $bindState: '/due' } },
+        },
+      },
+    });
+    expect(html).toContain('March 2025');
+    expect(html).toMatch(/data-selected-single="true"[^>]*>14</);
+    expect(html).toContain('March 14, 2025');
+  });
+
+  test('shows the bound Combobox value', () => {
+    const html = render({
+      root: 'c',
+      state: { pick: 'Beta' },
+      elements: {
+        c: {
+          type: 'Combobox',
+          props: {
+            label: 'Pick',
+            name: 'pick',
+            options: ['Alpha', 'Beta'],
+            value: { $bindState: '/pick' },
+          },
+        },
+      },
+    });
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('>Beta</span>');
+  });
 });

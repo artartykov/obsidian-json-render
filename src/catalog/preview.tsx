@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { output, ZodObject } from 'zod';
 import { colors } from './preview-theme';
+import { records } from './records';
 import { cn } from './ui/cn';
 
 export interface PreviewContext {
@@ -18,7 +19,7 @@ export type Preview<Definition extends { props: ZodObject }> = (
   context: PreviewContext,
 ) => ReactNode;
 
-type Props = Record<string, unknown>;
+export { records };
 
 export const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
@@ -26,11 +27,6 @@ export const num = (value: unknown) => (typeof value === 'number' ? value : null
 
 export const strings = (value: unknown) =>
   Array.isArray(value) ? value.map((item) => String(item ?? '')) : [];
-
-export const records = (value: unknown) =>
-  Array.isArray(value)
-    ? value.filter((item): item is Props => typeof item === 'object' && item !== null)
-    : [];
 
 export const options = (value: unknown) =>
   records(value).map((item) => ({ label: text(item.label), value: text(item.value) }));

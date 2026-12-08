@@ -137,7 +137,8 @@ export interface PieLayout {
   slices: Slice[];
 }
 
-const isColor = (value: unknown): value is ChartColor => chartColors.includes(value as ChartColor);
+export const isColor = (value: unknown): value is ChartColor =>
+  chartColors.includes(value as ChartColor);
 
 export function resolveSeries(series: SeriesInput[]): Series[] {
   return series
@@ -224,6 +225,11 @@ function longest(labels: string[]): number {
   return length;
 }
 
+const labelWidth = (chars: number) => chars * LABEL_CHAR_WIDTH + 12;
+
+export const labelColumnWidth = (labels: string[], width: number) =>
+  Math.min(labelWidth(longest(labels)), width * LABEL_SHARE);
+
 function stackRanges(
   values: number[][],
   count: number,
@@ -282,11 +288,9 @@ export function cartesianLayout({
   const low = ticks[0]!;
   const high = ticks[ticks.length - 1]!;
   const tickLabels = ticks.map(tickFormat(ticks[1]! - low, locale));
-  const labelWidth = (chars: number) => chars * LABEL_CHAR_WIDTH + 12;
-
   const halfTick = (label: string) => (longest([label]) * LABEL_CHAR_WIDTH) / 2;
   const left = horizontal
-    ? Math.max(Math.min(labelWidth(longest(labels)), width * LABEL_SHARE), halfTick(tickLabels[0]!))
+    ? Math.max(labelColumnWidth(labels, width), halfTick(tickLabels[0]!))
     : labelWidth(longest(tickLabels));
   const right = horizontal
     ? Math.max(MARGIN.right, halfTick(tickLabels[tickLabels.length - 1]!))

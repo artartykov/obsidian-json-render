@@ -1,6 +1,8 @@
 import { type Preview, text } from '../preview';
 import type { Card } from './card';
 
+export const CARD_INSET = 2 * 24 + 2 * 1;
+
 export const CardSatori: Preview<typeof Card.definition> = (props, children) => (
   <div tw="flex flex-col w-full bg-card text-card-foreground rounded-xl border border-border py-6">
     {(text(props.title) || text(props.description)) && (

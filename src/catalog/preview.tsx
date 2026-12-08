@@ -7,6 +7,7 @@ import { cn } from './ui/cn';
 export interface PreviewContext {
   bindings: Record<string, string>;
   width: number;
+  rootWidth: number;
 }
 
 export type PreviewProps<Definition extends { props: ZodObject }> = {

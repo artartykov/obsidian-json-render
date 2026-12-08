@@ -60,6 +60,21 @@ describe('parseSpec', () => {
     });
   });
 
+  test('rejects malformed dates in Heatmap data and reversed Gantt tasks', () => {
+    const heatmap = parseSpec(single('Heatmap', { data: [{ date: '2026-02-30', value: 1 }] }));
+    expect(heatmap).toEqual({
+      ok: false,
+      errors: [expect.stringContaining('data.0.date: Expected a date as YYYY-MM-DD')],
+    });
+    const gantt = parseSpec(
+      single('Gantt', { tasks: [{ label: 'A', start: '2026-03-10', end: '2026-03-01' }] }),
+    );
+    expect(gantt).toEqual({
+      ok: false,
+      errors: [expect.stringContaining('tasks.0.end: end must not be before start')],
+    });
+  });
+
   test('reports type and prop errors together, with readable option lists', () => {
     const source = JSON.stringify({
       root: 'a',

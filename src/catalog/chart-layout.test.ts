@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest';
 import {
   cartesianLayout,
   chartSettings,
+  donutCaption,
+  donutCenter,
+  formatValue,
   niceTicks,
   numberValue,
   pieLayout,
@@ -192,7 +195,7 @@ describe('chart layout', () => {
       type: 'bar',
       horizontal: true,
       labels: ['Rent', 'Restaurants, cafes and takeaway coffee'],
-      series: resolveSeries([{ key: 'v', type: 'line' }]),
+      series: resolveSeries([{ key: 'v' }]),
       values: [[900, 150]],
       width: 400,
       height: 200,
@@ -216,5 +219,77 @@ describe('chart layout', () => {
     const full = pieLayout(['a'], [5], 100, 100, true);
     expect(full.total).toBe(5);
     expect(full.slices[0]!.path.match(/M/g)).toHaveLength(2);
+  });
+
+  test('keeps line series of a horizontal chart as lines outside the stack', () => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      stacked: true,
+      horizontal: true,
+      labels: ['x', 'y'],
+      series: resolveSeries([{ key: 'a' }, { key: 'b' }, { key: 'plan', type: 'line' }]),
+      values: [
+        [1, 2],
+        [2, 2],
+        [10, 10],
+      ],
+      width: 400,
+      height: 200,
+    });
+    expect(layout.bars).toHaveLength(4);
+    expect(layout.lines).toHaveLength(1);
+    expect(layout.lines[0]!.area).toBe('');
+    expect(layout.totals).toEqual([3, 4]);
+    const [x, y] = layout.lines[0]!.points;
+    expect(x!.x).toBeCloseTo(y!.x);
+    expect(x!.y).toBeLessThan(y!.y);
+  });
+
+  test('has no totals when no series is stacked', () => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      stacked: true,
+      labels: ['x'],
+      series: resolveSeries([{ key: 'a', type: 'line' }]),
+      values: [[5]],
+      width: 300,
+      height: 200,
+    });
+    expect(layout.totals).toBeNull();
+  });
+
+  test('leaves room for the first tick label of a horizontal chart', () => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      horizontal: true,
+      labels: [''],
+      series: resolveSeries([{ key: 'v' }]),
+      values: [[-1.2e-7]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const first = layout.ticks[0]!;
+    expect(first.position - (first.label.length * 8) / 2).toBeGreaterThanOrEqual(0);
+  });
+
+  test('keeps small nonzero values from rounding to zero', () => {
+    expect(formatValue(0.0003, 'en-US')).toBe('0.0003');
+    expect(formatValue(1314, 'en-US')).toBe('1,314');
+    expect(formatValue(2.34567, 'en-US')).toBe('2.346');
+    expect(formatValue(0, 'en-US')).toBe('0');
+  });
+
+  test('fits the donut center into the hole', () => {
+    expect(donutCenter(60, '1,314', 'Pages')).toMatchObject({ fontSize: 20, caption: true });
+    const small = donutCenter(27.6, '1,314', 'Planned expenses this month');
+    expect(small!.fontSize).toBeLessThan(20);
+    expect(small!.caption).toBe(false);
+    expect(donutCenter(10, '1,234,567', '')).toBeNull();
+  });
+
+  test('takes the donut caption from the first plotted series', () => {
+    expect(donutCaption([{ label: 'Budget' }, { key: 'actual', label: 'Actual' }])).toBe('Actual');
+    expect(donutCaption([{ key: 'actual' }])).toBe('');
   });
 });

@@ -1,6 +1,9 @@
 import {
   cartesianLayout,
   chartSettings,
+  donutCaption,
+  donutCenter,
+  formatValue,
   labelValue,
   numberValue,
   pieLayout,
@@ -42,7 +45,9 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
 
   if (type === 'pie') {
     const layout = pieLayout(labels, values[0] ?? [], height, height, donut);
-    const centerLabel = typeof inputs[0]?.label === 'string' ? inputs[0].label : '';
+    const centerLabel = donutCaption(inputs);
+    const total = formatValue(layout.total, 'en-US');
+    const center = donut && layout.total > 0 ? donutCenter(layout.hole, total, centerLabel) : null;
     return (
       <div tw="flex flex-col w-full">
         <div style={{ height }} tw="flex w-full justify-center">
@@ -58,13 +63,27 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
                 />
               ))}
             </svg>
-            {donut && layout.total > 0 && (
+            {center && (
               <div
                 style={{ position: 'absolute', left: 0, top: 0, width: height, height }}
                 tw="flex flex-col items-center justify-center"
               >
-                <span tw="text-xl font-semibold">{layout.total.toLocaleString('en-US')}</span>
-                {centerLabel && <span tw="text-xs text-muted-foreground">{centerLabel}</span>}
+                <span style={{ fontSize: center.fontSize, lineHeight: 1.4 }} tw="font-semibold">
+                  {total}
+                </span>
+                {center.caption && (
+                  <span
+                    style={{
+                      maxWidth: center.width,
+                      overflow: 'hidden',
+                      whiteSpace: 'nowrap',
+                      textOverflow: 'ellipsis',
+                    }}
+                    tw="text-xs text-muted-foreground"
+                  >
+                    {centerLabel}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -201,12 +220,12 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
                 width: percent(plot.left - 8, width),
                 top: category.center - 8,
                 height: 16,
-                overflow: 'hidden',
-                whiteSpace: 'nowrap',
               }}
               tw="flex justify-end text-xs text-muted-foreground"
             >
-              {category.label}
+              <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                {category.label}
+              </span>
             </div>
           ) : (
             <div

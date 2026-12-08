@@ -132,6 +132,7 @@ export interface PieLayout {
   cx: number;
   cy: number;
   r: number;
+  hole: number;
   total: number;
   slices: Slice[];
 }
@@ -147,6 +148,19 @@ export function resolveSeries(series: SeriesInput[]): Series[] {
       color: isColor(item.color) ? item.color : chartColors[i % chartColors.length]!,
       ...(item.type === 'bar' || item.type === 'line' ? { type: item.type } : {}),
     }));
+}
+
+export function donutCaption(series: SeriesInput[]): string {
+  const first = series.find((item) => typeof item.key === 'string');
+  return typeof first?.label === 'string' ? first.label : '';
+}
+
+export function formatValue(value: number, locale?: string): string {
+  const small = value !== 0 && Math.abs(value) < 1;
+  return value.toLocaleString(
+    locale,
+    small ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 3 },
+  );
 }
 
 export function numberValue(value: unknown): number {
@@ -249,9 +263,7 @@ export function cartesianLayout({
   height: number;
   locale?: string;
 }): CartesianLayout {
-  const marks = series.map((item): Mark =>
-    type === 'area' ? 'line' : horizontal ? 'bar' : (item.type ?? type),
-  );
+  const marks = series.map((item): Mark => (type === 'area' ? 'line' : (item.type ?? type)));
   const stacks = marks.map((mark) => stacked && (type === 'area' || mark === 'bar'));
   const ranges = stackRanges(values, labels.length, stacks, type !== 'area');
   const ticks = niceTicks(...extent(ranges.flatMap((range) => range.map(([, to]) => to))));
@@ -260,11 +272,12 @@ export function cartesianLayout({
   const tickLabels = ticks.map(tickFormat(ticks[1]! - low, locale));
   const labelWidth = (chars: number) => chars * LABEL_CHAR_WIDTH + 12;
 
+  const halfTick = (label: string) => (longest([label]) * LABEL_CHAR_WIDTH) / 2;
   const left = horizontal
-    ? Math.min(labelWidth(longest(labels)), width * LABEL_SHARE)
+    ? Math.max(Math.min(labelWidth(longest(labels)), width * LABEL_SHARE), halfTick(tickLabels[0]!))
     : labelWidth(longest(tickLabels));
   const right = horizontal
-    ? Math.max(MARGIN.right, (longest(tickLabels.slice(-1)) * LABEL_CHAR_WIDTH) / 2)
+    ? Math.max(MARGIN.right, halfTick(tickLabels[tickLabels.length - 1]!))
     : MARGIN.right;
   const labelChars = Math.floor((left - 12) / LABEL_CHAR_WIDTH);
   const plot = {
@@ -302,7 +315,11 @@ export function cartesianLayout({
   const lines = series.flatMap((item, s) => {
     if (marks[s] !== 'line') return [];
     const range = ranges[s]!;
-    const points = labels.map((_, i) => ({ x: centerOf(i), y: valueOf(range[i]![1]) }));
+    const points = labels.map((_, i) =>
+      horizontal
+        ? { x: valueOf(range[i]![1]), y: centerOf(i) }
+        : { x: centerOf(i), y: valueOf(range[i]![1]) },
+    );
     const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
     const first = points[0];
     const last = points[points.length - 1];
@@ -314,7 +331,10 @@ export function cartesianLayout({
             { x: first.x, y: valueOf(0) },
           ]
         : [];
-    const area = first && last ? `${line} ${floor.map((p) => `L${p.x},${p.y}`).join(' ')} Z` : '';
+    const area =
+      first && last && !horizontal
+        ? `${line} ${floor.map((p) => `L${p.x},${p.y}`).join(' ')} Z`
+        : '';
     return [{ color: item.color, line, area, points }];
   });
 
@@ -327,7 +347,7 @@ export function cartesianLayout({
         rect: { x: center - band / 2, y: plot.top, width: band, height: plot.height },
         anchor: { x: center, y: plot.top },
       };
-    const end = Math.max(0, ...barSeries.map((s) => ranges[s]![i]![1]));
+    const end = Math.max(0, ...ranges.map((range) => range[i]![1]));
     return {
       label: truncate(label, labelChars),
       center,
@@ -343,12 +363,25 @@ export function cartesianLayout({
     categories,
     bars,
     lines,
-    totals: stacked
+    totals: stacks.some(Boolean)
       ? labels.map((_, i) =>
           stacks.reduce((sum, isStacked, s) => (isStacked ? sum + (values[s]?.[i] ?? 0) : sum), 0),
         )
       : null,
   };
+}
+
+export interface DonutCenter {
+  width: number;
+  fontSize: number;
+  caption: boolean;
+}
+
+export function donutCenter(hole: number, total: string, caption: string): DonutCenter | null {
+  const width = hole * 1.6;
+  const fontSize = Math.min(20, width / (Math.max(1, Array.from(total).length) * 0.6));
+  if (fontSize < 8) return null;
+  return { width, fontSize, caption: caption !== '' && fontSize * 1.4 + 16 <= hole * 1.2 };
 }
 
 const polar = (cx: number, cy: number, r: number, angle: number): Point => ({
@@ -406,5 +439,5 @@ export function pieLayout(
       },
     ];
   });
-  return { cx, cy, r, total, slices };
+  return { cx, cy, r, hole, total, slices };
 }

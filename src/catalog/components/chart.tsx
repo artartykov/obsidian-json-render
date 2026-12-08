@@ -4,6 +4,9 @@ import {
   cartesianLayout,
   chartColorSchema,
   chartSettings,
+  donutCaption,
+  donutCenter,
+  formatValue,
   labelValue,
   numberValue,
   pieLayout,
@@ -78,7 +81,7 @@ const Tooltip = ({
         <Swatch color={row.color} />
         <span className="text-muted-foreground">{row.label}</span>
         <span className="ml-auto pl-2 font-mono font-medium tabular-nums">
-          {row.value.toLocaleString()}
+          {formatValue(row.value)}
         </span>
       </div>
     ))}
@@ -86,7 +89,7 @@ const Tooltip = ({
       <div className="flex items-center gap-2 border-t pt-1.5">
         <span className="font-medium">Total</span>
         <span className="ml-auto pl-2 font-mono font-medium tabular-nums">
-          {total.toLocaleString()}
+          {formatValue(total)}
         </span>
       </div>
     )}
@@ -225,7 +228,7 @@ function CartesianChart({
         horizontal ? (
           <div
             key={i}
-            className="absolute overflow-hidden whitespace-nowrap text-right text-xs leading-4 text-muted-foreground"
+            className="absolute truncate text-right text-xs leading-4 text-muted-foreground"
             style={{ left: 0, width: plot.left - 8, top: category.center - 8 }}
           >
             {category.label}
@@ -289,6 +292,8 @@ function PieChart({
   const [active, setActive] = useState<number | null>(null);
   const layout = pieLayout(labels, values, width, height, donut);
   const current = active === null ? undefined : layout.slices[active];
+  const total = formatValue(layout.total);
+  const center = donut && layout.total > 0 ? donutCenter(layout.hole, total, centerLabel) : null;
 
   return (
     <div className="relative" style={{ height }} onMouseLeave={() => setActive(null)}>
@@ -302,16 +307,25 @@ function PieChart({
             className="stroke-background"
             strokeWidth={2}
             onMouseEnter={() => setActive(i)}
+            onMouseLeave={() => setActive(null)}
           />
         ))}
       </svg>
-      {donut && layout.total > 0 && (
+      {center && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-xl font-semibold leading-7 tabular-nums">
-            {layout.total.toLocaleString()}
+          <span
+            className="font-semibold tabular-nums"
+            style={{ fontSize: center.fontSize, lineHeight: 1.4 }}
+          >
+            {total}
           </span>
-          {centerLabel && (
-            <span className="text-xs leading-4 text-muted-foreground">{centerLabel}</span>
+          {center.caption && (
+            <span
+              className="truncate text-center text-xs leading-4 text-muted-foreground"
+              style={{ maxWidth: center.width }}
+            >
+              {centerLabel}
+            </span>
           )}
         </div>
       )}
@@ -348,7 +362,7 @@ export const Chart = defineComponent({
     height: z.number().positive().nullable(),
   }),
   description:
-    "Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it. series[].type ('bar' or 'line', in bar and line charts): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. Props that do not apply to the chart type are ignored. height in pixels (default: 240). Hover shows values.",
+    "Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it; a label that does not fit in the hole is hidden. series[].type ('bar' or 'line', in bar and line charts, including horizontal bars): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. Props that do not apply to the chart type are ignored. height in pixels (default: 240). Hover shows values.",
   example: {
     type: 'bar',
     data: [
@@ -371,7 +385,7 @@ export const Chart = defineComponent({
     const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
     const { type, stacked, horizontal, donut, height } = chartSettings(props, rows.length);
     const first = series[0];
-    const centerLabel = typeof inputs[0]?.label === 'string' ? inputs[0].label : '';
+    const centerLabel = donutCaption(inputs);
 
     return (
       <div className="w-full">

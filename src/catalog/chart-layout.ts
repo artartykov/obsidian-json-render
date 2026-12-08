@@ -659,7 +659,11 @@ const closedPath = (points: Point[]) =>
   `${points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ')} Z`;
 
 function radarScale(values: number[][], max: number | null): number[] {
-  if (max !== null) return [...niceTicks(0, max).filter((tick) => tick < max), max];
+  if (max !== null) {
+    const ticks = niceTicks(0, max);
+    const step = ticks[1]! - ticks[0]!;
+    return [...ticks.filter((tick) => tick < max - step / 4), max];
+  }
   let peak = 0;
   for (const row of values) for (const value of row) peak = Math.max(peak, value);
   return niceTicks(0, peak);
@@ -705,7 +709,13 @@ export function radarLayout({
   if (count < 3) return null;
   const ticks = radarScale(values, max);
   const high = ticks[ticks.length - 1]!;
-  const format = tickFormat(ticks[1]! - ticks[0]!, locale);
+  const stepFormat = tickFormat(ticks[1]! - ticks[0]!, locale);
+  const exactFormat = new Intl.NumberFormat(locale, {
+    notation: 'compact',
+    maximumSignificantDigits: 15,
+  });
+  const format = (tick: number) =>
+    max !== null && tick === high ? exactFormat.format(tick) : stepFormat(tick);
   const cx = width / 2;
   const cy = height / 2;
   const angles = labels.map((_, i) => (2 * Math.PI * i) / count);

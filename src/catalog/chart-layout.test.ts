@@ -380,6 +380,16 @@ describe('chart layout', () => {
     expect(distance(edge!)).toBeCloseTo(layout.r);
   });
 
+  test('labels an unaligned radar max exactly and drops the tick next to it', () => {
+    expect(radar([[1, 1, 1, 1]], 1.01).ticks.map((tick) => tick.label)).toEqual(['0.5', '1.01']);
+    expect(radar([[1, 1, 1, 1]], 4.25).ticks.map((tick) => tick.label)).toEqual(['2', '4.25']);
+    expect(radar([[1, 1, 1, 1]], 1250).ticks.map((tick) => tick.label)).toEqual([
+      '500',
+      '1K',
+      '1.25K',
+    ]);
+  });
+
   test('picks round radar ticks without max and pins negative values to the center', () => {
     const layout = radar([[3, -5, 7, 1]], null);
     expect(layout.ticks.map((tick) => tick.label)).toEqual(['2', '4', '6', '8']);

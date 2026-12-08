@@ -4,6 +4,7 @@ import {
   chartSettings,
   donutCaption,
   donutCenter,
+  formatCoordinate,
   formatShare,
   formatValue,
   funnelLayout,
@@ -555,6 +556,26 @@ describe('chart layout', () => {
     expect(layout.cells[1]!.y).toBe(first!.y);
     expect(last.x + last.size).toBeCloseTo(300);
     expect(last.y + last.size).toBeCloseTo(200);
+  });
+
+  test('keeps waffle shares in line with the cells for huge values', () => {
+    const layout = waffleLayout({
+      labels: ['a', 'b'],
+      values: [Number.MAX_VALUE, Number.MAX_VALUE],
+      max: null,
+      width: 200,
+      height: 200,
+    });
+    expect(layout.items.map((item) => [item.cells, item.share])).toEqual([
+      [50, 0.5],
+      [50, 0.5],
+    ]);
+  });
+
+  test('formats scatter coordinates without dropping small differences', () => {
+    expect(
+      [1.00001, 0.000012345, 12_345.5].map((value) => formatCoordinate(value, 'en-US')),
+    ).toEqual(['1.00001', '0.000012345', '12,345.5']);
   });
 
   test('fits scatter axes to the data and skips rows without numbers', () => {

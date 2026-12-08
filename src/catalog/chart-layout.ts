@@ -202,7 +202,7 @@ export function formatValue(value: number, locale?: string, signed = false): str
 const grouped = (value: number) => Math.abs(value) >= 10_000;
 
 export const formatCoordinate = (value: number, locale?: string): string =>
-  value.toLocaleString(locale, { ...digitsOf(value), useGrouping: grouped(value) });
+  value.toLocaleString(locale, { maximumSignificantDigits: 15, useGrouping: grouped(value) });
 
 export const formatShare = (share: number | null, locale?: string): string =>
   share === null
@@ -1009,11 +1009,11 @@ export function waffleLayout({
 }): WaffleLayout {
   const counts = waffleCounts(values, max);
   const positives = values.map((value) => (Number.isFinite(value) && value > 0 ? value : 0));
-  const sum = Math.min(
-    Number.MAX_VALUE,
-    positives.reduce((total, value) => total + value, 0),
-  );
-  const base = max === null ? sum : Math.max(max, sum);
+  const total = positives.reduce((sum, value) => sum + value, 0);
+  let unit = 1;
+  if (!Number.isFinite(total)) for (const value of positives) unit = Math.max(unit, value);
+  const sum = positives.reduce((part, value) => part + value / unit, 0);
+  const base = max === null ? sum : Math.max(max / unit, sum);
   let index = 0;
   const items = positives.flatMap((value, row): WaffleItem[] =>
     value > 0
@@ -1022,7 +1022,7 @@ export function waffleLayout({
             row,
             label: labels[row] ?? '',
             value,
-            share: value / base,
+            share: value / unit / base,
             color: chartColors[index++ % chartColors.length]!,
             cells: counts[row] ?? 0,
           },

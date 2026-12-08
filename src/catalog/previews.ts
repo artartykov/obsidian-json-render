@@ -16,8 +16,11 @@ import { DatePickerSatori } from './components/date-picker.satori';
 import { DialogSatori } from './components/dialog.satori';
 import { DrawerSatori } from './components/drawer.satori';
 import { DropdownMenuSatori } from './components/dropdown-menu.satori';
+import { GanttSatori } from './components/gantt.satori';
+import { GaugeSatori } from './components/gauge.satori';
 import { GridSatori } from './components/grid.satori';
 import { HeadingSatori } from './components/heading.satori';
+import { HeatmapSatori } from './components/heatmap.satori';
 import { ImageSatori } from './components/image.satori';
 import { InputSatori } from './components/input.satori';
 import { LinkSatori } from './components/link.satori';
@@ -29,6 +32,7 @@ import { SelectSatori } from './components/select.satori';
 import { SeparatorSatori } from './components/separator.satori';
 import { SkeletonSatori } from './components/skeleton.satori';
 import { SliderSatori } from './components/slider.satori';
+import { SparklineSatori } from './components/sparkline.satori';
 import { SpinnerSatori } from './components/spinner.satori';
 import { StackSatori } from './components/stack.satori';
 import { SwitchSatori } from './components/switch.satori';
@@ -58,6 +62,10 @@ export const previews: { [Name in keyof Definitions]: Preview<Definitions[Name]>
   Table: TableSatori,
   DataTable: DataTableSatori,
   Chart: ChartSatori,
+  Gauge: GaugeSatori,
+  Sparkline: SparklineSatori,
+  Heatmap: HeatmapSatori,
+  Gantt: GanttSatori,
   Heading: HeadingSatori,
   Text: TextSatori,
   Image: ImageSatori,

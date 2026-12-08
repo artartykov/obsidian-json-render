@@ -1,9 +1,10 @@
-import { type Preview, text, num } from '../preview';
+import { progressFraction } from '../gauge-layout';
+import { type Preview, text } from '../preview';
 import { colors } from '../preview-theme';
 import type { Progress } from './progress';
 
 export const ProgressSatori: Preview<typeof Progress.definition> = (props) => {
-  const value = Math.min(100, Math.max(0, num(props.value) ?? 0));
+  const value = (progressFraction(props.value, props.max) ?? 0) * 100;
   return (
     <div style={{ gap: 8 }} tw="flex flex-col w-full">
       {text(props.label) && <div tw="flex text-sm text-muted-foreground">{text(props.label)}</div>}

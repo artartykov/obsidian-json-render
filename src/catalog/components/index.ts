@@ -16,8 +16,11 @@ import { DatePicker } from './date-picker';
 import { Dialog } from './dialog';
 import { Drawer } from './drawer';
 import { DropdownMenu } from './dropdown-menu';
+import { Gantt } from './gantt';
+import { Gauge } from './gauge';
 import { Grid } from './grid';
 import { Heading } from './heading';
+import { Heatmap } from './heatmap';
 import { Image } from './image';
 import { Input } from './input';
 import { Link } from './link';
@@ -29,6 +32,7 @@ import { Select } from './select';
 import { Separator } from './separator';
 import { Skeleton } from './skeleton';
 import { Slider } from './slider';
+import { Sparkline } from './sparkline';
 import { Spinner } from './spinner';
 import { Stack } from './stack';
 import { Switch } from './switch';
@@ -54,6 +58,10 @@ const all = {
   Table,
   DataTable,
   Chart,
+  Gauge,
+  Sparkline,
+  Heatmap,
+  Gantt,
   Heading,
   Text,
   Image,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { z } from 'zod';
 import {
   cartesianLayout,
@@ -16,26 +16,11 @@ import {
 } from '../chart-layout';
 import { defineComponent } from '../define-component';
 import { records } from '../records';
+import { useWidth } from '../use-width';
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 const colorVar = (color: ChartColor) => `var(--color-${color})`;
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const view = element.ownerDocument.defaultView ?? window;
-    const observer = new view.ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
 
 const Swatch = ({ color }: { color: ChartColor }) => (
   <span className="size-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: colorVar(color) }} />

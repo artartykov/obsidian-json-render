@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function parseDate(value: unknown): Date | undefined {
@@ -67,3 +69,24 @@ export const sameDay = (a: Date | undefined, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
   a.getMonth() === b.getMonth() &&
   a.getDate() === b.getDate();
+
+const DAY_MS = 86_400_000;
+
+export function dayNumber(date: Date): number {
+  const utc = new Date(0);
+  utc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round(utc.getTime() / DAY_MS);
+}
+
+export function dayDate(day: number): Date {
+  const utc = new Date(day * DAY_MS);
+  const date = new Date(0, 0, 1);
+  date.setFullYear(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+  return date;
+}
+
+export const weekday = (day: number) => (((day + 4) % 7) + 7) % 7;
+
+export const isoDateSchema = z
+  .string()
+  .refine((value) => parseDate(value) !== undefined, 'Expected a date as YYYY-MM-DD');

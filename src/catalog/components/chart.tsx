@@ -157,10 +157,10 @@ function CartesianChart({
         {current && banded && <rect {...current.rect} className="fill-muted" />}
         {current && !banded && (
           <line
-            x1={current.center}
-            x2={current.center}
-            y1={plot.top}
-            y2={plot.top + plot.height}
+            x1={horizontal ? plot.left : current.center}
+            x2={horizontal ? plot.left + plot.width : current.center}
+            y1={horizontal ? current.center : plot.top}
+            y2={horizontal ? current.center : plot.top + plot.height}
             className="stroke-border"
           />
         )}

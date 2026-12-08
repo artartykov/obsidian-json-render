@@ -183,12 +183,14 @@ function niceStep(raw: number): number {
 
 export function niceTicks(min: number, max: number, count = 4): number[] {
   const high = max === min ? min + 1 : max;
-  const step = niceStep((high - min) / count);
-  const start = Math.floor(min / step) * step;
-  const end = Math.ceil(high / step) * step;
+  const step = niceStep(high / count - min / count);
+  const first = Math.floor(min / step);
+  const last = Math.ceil(high / step);
   const ticks: number[] = [];
-  for (let i = 0; start + i * step <= end + step / 2; i++)
-    ticks.push(Number((start + i * step).toPrecision(12)));
+  for (let i = first; i <= last; i++) {
+    const tick = Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, i * step));
+    ticks.push(Number(tick.toPrecision(12)));
+  }
   return ticks;
 }
 
@@ -236,10 +238,20 @@ function stackRanges(
       if (!isStacked) return [0, value];
       const totals = signed && value < 0 ? down : up;
       const base = totals[i]!;
-      totals[i] = base + value;
-      return [base, base + value];
+      totals[i] = Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, base + value));
+      return [base, totals[i]];
     }),
   );
+}
+
+function stackTotal(parts: number[]): number {
+  let sum = 0;
+  let scale = 0;
+  for (const part of parts) {
+    sum += part;
+    scale = Math.max(scale, Math.abs(part));
+  }
+  return Math.abs(sum) < scale * 1e-12 ? 0 : sum;
 }
 
 export function cartesianLayout({
@@ -288,8 +300,8 @@ export function cartesianLayout({
   };
   const valueOf = (value: number) =>
     horizontal
-      ? plot.left + ((value - low) / (high - low)) * plot.width
-      : plot.top + ((high - value) / (high - low)) * plot.height;
+      ? plot.left + ((value / 2 - low / 2) / (high / 2 - low / 2)) * plot.width
+      : plot.top + ((high / 2 - value / 2) / (high / 2 - low / 2)) * plot.height;
   const band = (horizontal ? plot.height : plot.width) / Math.max(labels.length, 1);
   const centerOf = (index: number) => (horizontal ? plot.top : plot.left) + band * (index + 0.5);
 
@@ -365,7 +377,7 @@ export function cartesianLayout({
     lines,
     totals: stacks.some(Boolean)
       ? labels.map((_, i) =>
-          stacks.reduce((sum, isStacked, s) => (isStacked ? sum + (values[s]?.[i] ?? 0) : sum), 0),
+          stackTotal(values.flatMap((row, s) => (stacks[s] ? [row[i] ?? 0] : []))),
         )
       : null,
   };

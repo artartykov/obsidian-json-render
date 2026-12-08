@@ -258,6 +258,45 @@ describe('chart layout', () => {
     expect(layout.totals).toBeNull();
   });
 
+  test('stacks values near the largest number without hanging', () => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      stacked: true,
+      labels: ['a', 'b'],
+      series: resolveSeries([{ key: 'x' }, { key: 'y' }]),
+      values: [
+        [8e307, 1e308],
+        [8e307, 1e308],
+      ],
+      width: 300,
+      height: 200,
+    });
+    const positions = [
+      ...layout.ticks.map((tick) => tick.position),
+      ...layout.bars.flatMap((bar) => [bar.y, bar.height]),
+    ];
+    expect(positions.every(Number.isFinite)).toBe(true);
+    expect(niceTicks(-1.6e308, 1.6e308).every(Number.isFinite)).toBe(true);
+  });
+
+  test('drops floating-point residue from stack totals', () => {
+    const layout = cartesianLayout({
+      type: 'bar',
+      stacked: true,
+      labels: ['zero', 'small'],
+      series: resolveSeries([{ key: 'a' }, { key: 'b' }, { key: 'c' }]),
+      values: [
+        [19.99, 0.0002],
+        [9.99, 0.0001],
+        [-29.98, 0],
+      ],
+      width: 300,
+      height: 200,
+    });
+    expect(layout.totals![0]).toBe(0);
+    expect(layout.totals![1]).toBeCloseTo(0.0003, 10);
+  });
+
   test('leaves room for the first tick label of a horizontal chart', () => {
     const layout = cartesianLayout({
       type: 'bar',

@@ -3,8 +3,7 @@ import { z } from 'zod';
 import {
   cartesianLayout,
   chartColorSchema,
-  chartHeight,
-  chartType,
+  chartSettings,
   labelValue,
   numberValue,
   pieLayout,
@@ -50,22 +49,28 @@ const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) =>
   </div>
 );
 
+const TOOLTIP_WIDTH = 136;
+
 const Tooltip = ({
   title,
   rows,
+  total,
   x,
   y,
+  toLeft,
   width,
 }: {
   title: string;
   rows: { label: string; value: number; color: ChartColor }[];
+  total?: number;
   x: number;
   y: number;
+  toLeft: boolean;
   width: number;
 }) => (
   <div
     className="pointer-events-none absolute z-10 grid min-w-32 gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl"
-    style={x > width / 2 ? { right: width - x + 8, top: y } : { left: x + 8, top: y }}
+    style={toLeft ? { right: width - x + 8, top: y } : { left: x + 8, top: y }}
   >
     {title && <div className="font-medium">{title}</div>}
     {rows.map((row, i) => (
@@ -77,11 +82,21 @@ const Tooltip = ({
         </span>
       </div>
     ))}
+    {total !== undefined && (
+      <div className="flex items-center gap-2 border-t pt-1.5">
+        <span className="font-medium">Total</span>
+        <span className="ml-auto pl-2 font-mono font-medium tabular-nums">
+          {total.toLocaleString()}
+        </span>
+      </div>
+    )}
   </div>
 );
 
 function CartesianChart({
   type,
+  stacked,
+  horizontal,
   labels,
   series,
   values,
@@ -89,6 +104,8 @@ function CartesianChart({
   height,
 }: {
   type: 'bar' | 'line' | 'area';
+  stacked: boolean;
+  horizontal: boolean;
   labels: string[];
   series: Series[];
   values: number[][];
@@ -98,6 +115,8 @@ function CartesianChart({
   const [active, setActive] = useState<number | null>(null);
   const layout = cartesianLayout({
     type,
+    stacked,
+    horizontal,
     labels,
     series,
     values,
@@ -106,33 +125,37 @@ function CartesianChart({
   });
   const { plot } = layout;
   const current = active === null ? undefined : layout.categories[active];
+  const banded = layout.bars.length > 0;
 
   return (
     <div className="relative" style={{ height }} onMouseLeave={() => setActive(null)}>
       <svg width={width} height={height} className="absolute inset-0 overflow-visible">
-        {layout.yTicks.map((tick, i) => (
-          <line
-            key={i}
-            x1={plot.left}
-            x2={plot.left + plot.width}
-            y1={tick.y}
-            y2={tick.y}
-            className="stroke-border"
-          />
-        ))}
-        {current && type === 'bar' && (
-          <rect
-            x={current.x - current.band / 2}
-            y={plot.top}
-            width={current.band}
-            height={plot.height}
-            className="fill-muted"
-          />
+        {layout.ticks.map((tick, i) =>
+          horizontal ? (
+            <line
+              key={i}
+              x1={tick.position}
+              x2={tick.position}
+              y1={plot.top}
+              y2={plot.top + plot.height}
+              className="stroke-border"
+            />
+          ) : (
+            <line
+              key={i}
+              x1={plot.left}
+              x2={plot.left + plot.width}
+              y1={tick.position}
+              y2={tick.position}
+              className="stroke-border"
+            />
+          ),
         )}
-        {current && type !== 'bar' && (
+        {current && banded && <rect {...current.rect} className="fill-muted" />}
+        {current && !banded && (
           <line
-            x1={current.x}
-            x2={current.x}
+            x1={current.center}
+            x2={current.center}
             y1={plot.top}
             y2={plot.top + plot.height}
             className="stroke-border"
@@ -145,7 +168,7 @@ function CartesianChart({
             y={bar.y}
             width={bar.width}
             height={bar.height}
-            rx={Math.min(4, bar.width / 4)}
+            rx={bar.radius}
             fill={colorVar(bar.color)}
           />
         ))}
@@ -176,49 +199,63 @@ function CartesianChart({
           </g>
         ))}
         {layout.categories.map((category, i) => (
-          <rect
-            key={i}
-            x={category.x - category.band / 2}
-            y={plot.top}
-            width={category.band}
-            height={plot.height}
-            fill="transparent"
-            onMouseEnter={() => setActive(i)}
-          />
+          <rect key={i} {...category.rect} fill="transparent" onMouseEnter={() => setActive(i)} />
         ))}
       </svg>
-      {layout.yTicks.map((tick, i) => (
-        <div
-          key={i}
-          className="absolute whitespace-nowrap text-right text-xs leading-4 text-muted-foreground"
-          style={{ left: 0, width: plot.left - 8, top: tick.y - 8 }}
-        >
-          {tick.label}
-        </div>
-      ))}
-      {layout.categories.map((category, i) => (
-        <div
-          key={i}
-          className="absolute truncate px-0.5 text-center text-xs leading-4 text-muted-foreground"
-          style={{
-            left: category.x - category.band / 2,
-            width: category.band,
-            top: plot.top + plot.height + 6,
-          }}
-        >
-          {category.label}
-        </div>
-      ))}
+      {layout.ticks.map((tick, i) =>
+        horizontal ? (
+          <div
+            key={i}
+            className="absolute whitespace-nowrap text-center text-xs leading-4 text-muted-foreground"
+            style={{ left: tick.position - 40, width: 80, top: plot.top + plot.height + 6 }}
+          >
+            {tick.label}
+          </div>
+        ) : (
+          <div
+            key={i}
+            className="absolute whitespace-nowrap text-right text-xs leading-4 text-muted-foreground"
+            style={{ left: 0, width: plot.left - 8, top: tick.position - 8 }}
+          >
+            {tick.label}
+          </div>
+        ),
+      )}
+      {layout.categories.map((category, i) =>
+        horizontal ? (
+          <div
+            key={i}
+            className="absolute overflow-hidden whitespace-nowrap text-right text-xs leading-4 text-muted-foreground"
+            style={{ left: 0, width: plot.left - 8, top: category.center - 8 }}
+          >
+            {category.label}
+          </div>
+        ) : (
+          <div
+            key={i}
+            className="absolute truncate px-0.5 text-center text-xs leading-4 text-muted-foreground"
+            style={{
+              left: category.rect.x,
+              width: category.rect.width,
+              top: plot.top + plot.height + 6,
+            }}
+          >
+            {category.label}
+          </div>
+        ),
+      )}
       {current && active !== null && (
         <Tooltip
-          title={current.label}
+          title={labels[active] ?? ''}
           rows={series.map((item, s) => ({
             label: item.label,
             value: values[s]?.[active] ?? 0,
             color: item.color,
           }))}
-          x={current.x}
-          y={plot.top}
+          total={layout.totals?.[active]}
+          x={current.anchor.x}
+          y={current.anchor.y}
+          toLeft={current.anchor.x > width / 2}
           width={width}
         />
       )}
@@ -226,21 +263,31 @@ function CartesianChart({
   );
 }
 
+function pieTooltipToLeft(x: number, cx: number, width: number, donut: boolean): boolean {
+  if (!donut) return x > width / 2;
+  if (x < cx) return x - 8 - TOOLTIP_WIDTH >= 0;
+  return x + 8 + TOOLTIP_WIDTH > width;
+}
+
 function PieChart({
   labels,
   values,
   label,
+  donut,
+  centerLabel,
   width,
   height,
 }: {
   labels: string[];
   values: number[];
   label: string;
+  donut: boolean;
+  centerLabel: string;
   width: number;
   height: number;
 }) {
   const [active, setActive] = useState<number | null>(null);
-  const layout = pieLayout(labels, values, width, height);
+  const layout = pieLayout(labels, values, width, height, donut);
   const current = active === null ? undefined : layout.slices[active];
 
   return (
@@ -258,12 +305,23 @@ function PieChart({
           />
         ))}
       </svg>
+      {donut && layout.total > 0 && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-xl font-semibold leading-7 tabular-nums">
+            {layout.total.toLocaleString()}
+          </span>
+          {centerLabel && (
+            <span className="text-xs leading-4 text-muted-foreground">{centerLabel}</span>
+          )}
+        </div>
+      )}
       {current && (
         <Tooltip
           title={current.label}
           rows={[{ label, value: current.value, color: current.color }]}
           x={current.center.x}
           y={current.center.y}
+          toLeft={pieTooltipToLeft(current.center.x, layout.cx, width, donut)}
           width={width}
         />
       )}
@@ -281,12 +339,16 @@ export const Chart = defineComponent({
         key: z.string(),
         label: z.string().optional(),
         color: chartColorSchema.optional(),
+        type: z.enum(['bar', 'line']).optional(),
       }),
     ),
+    stacked: z.boolean().nullable(),
+    orientation: z.enum(['vertical', 'horizontal']).nullable(),
+    donut: z.boolean().nullable(),
     height: z.number().positive().nullable(),
   }),
   description:
-    'Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. height in pixels (default: 240). Hover shows values.',
+    "Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it. series[].type ('bar' or 'line', in bar and line charts): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. Props that do not apply to the chart type are ignored. height in pixels (default: 240). Hover shows values.",
   example: {
     type: 'bar',
     data: [
@@ -303,12 +365,13 @@ export const Chart = defineComponent({
   render: ({ props }) => {
     const [ref, width] = useWidth();
     const rows = records(props.data);
-    const series = resolveSeries(records(props.series));
+    const inputs = records(props.series);
+    const series = resolveSeries(inputs);
     const labels = rows.map((row) => labelValue(row[props.labelKey]));
     const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
-    const height = chartHeight(props.height);
-    const type = chartType(props.type);
+    const { type, stacked, horizontal, donut, height } = chartSettings(props, rows.length);
     const first = series[0];
+    const centerLabel = typeof inputs[0]?.label === 'string' ? inputs[0].label : '';
 
     return (
       <div className="w-full">
@@ -319,12 +382,16 @@ export const Chart = defineComponent({
                 labels={labels}
                 values={values[0] ?? []}
                 label={first?.label ?? ''}
+                donut={donut}
+                centerLabel={centerLabel}
                 width={width}
                 height={height}
               />
             ) : (
               <CartesianChart
                 type={type}
+                stacked={stacked}
+                horizontal={horizontal}
                 labels={labels}
                 series={series}
                 values={values}

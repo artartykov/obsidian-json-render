@@ -17,24 +17,64 @@ export const chartColorSchema = z.enum(chartColors);
 
 export type ChartType = 'bar' | 'line' | 'area' | 'pie';
 
-export const chartType = (value: unknown): ChartType =>
+export type Mark = 'bar' | 'line';
+
+const chartType = (value: unknown): ChartType =>
   value === 'line' || value === 'area' || value === 'pie' ? value : 'bar';
 
 const DEFAULT_HEIGHT = 240;
+const ROW_HEIGHT = 32;
+const LABEL_CHAR_WIDTH = 8;
+const LABEL_SHARE = 0.4;
+const MARGIN = { top: 8, right: 8, bottom: 24 };
+const DONUT_HOLE = 0.6;
 
-export const chartHeight = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : DEFAULT_HEIGHT;
+const chartHeight = (value: unknown, rows: number): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : Math.max(DEFAULT_HEIGHT, rows * ROW_HEIGHT + MARGIN.top + MARGIN.bottom);
+
+export interface ChartSettings {
+  type: ChartType;
+  stacked: boolean;
+  horizontal: boolean;
+  donut: boolean;
+  height: number;
+}
+
+export function chartSettings(
+  props: {
+    type?: unknown;
+    stacked?: unknown;
+    orientation?: unknown;
+    donut?: unknown;
+    height?: unknown;
+  },
+  rows: number,
+): ChartSettings {
+  const type = chartType(props.type);
+  const horizontal = type === 'bar' && props.orientation === 'horizontal';
+  return {
+    type,
+    stacked: (type === 'bar' || type === 'area') && props.stacked === true,
+    horizontal,
+    donut: type === 'pie' && props.donut === true,
+    height: chartHeight(props.height, horizontal ? rows : 0),
+  };
+}
 
 export interface SeriesInput {
   key?: unknown;
   label?: unknown;
   color?: unknown;
+  type?: unknown;
 }
 
 export interface Series {
   key: string;
   label: string;
   color: ChartColor;
+  type?: Mark;
 }
 
 export interface Point {
@@ -45,6 +85,7 @@ export interface Point {
 export interface Bar extends Point {
   width: number;
   height: number;
+  radius: number;
   color: ChartColor;
 }
 
@@ -55,12 +96,28 @@ export interface Line {
   points: Point[];
 }
 
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Category {
+  label: string;
+  center: number;
+  rect: Rect;
+  anchor: Point;
+}
+
 export interface CartesianLayout {
+  horizontal: boolean;
   plot: { left: number; top: number; width: number; height: number };
-  yTicks: { label: string; y: number }[];
-  categories: { label: string; x: number; band: number }[];
+  ticks: { label: string; position: number }[];
+  categories: Category[];
   bars: Bar[];
   lines: Line[];
+  totals: number[] | null;
 }
 
 export interface Slice {
@@ -75,6 +132,7 @@ export interface PieLayout {
   cx: number;
   cy: number;
   r: number;
+  total: number;
   slices: Slice[];
 }
 
@@ -87,6 +145,7 @@ export function resolveSeries(series: SeriesInput[]): Series[] {
       key: item.key as string,
       label: typeof item.label === 'string' ? item.label : (item.key as string),
       color: isColor(item.color) ? item.color : chartColors[i % chartColors.length]!,
+      ...(item.type === 'bar' || item.type === 'line' ? { type: item.type } : {}),
     }));
 }
 
@@ -138,11 +197,41 @@ function extent(values: number[]): [number, number] {
   return [min, max];
 }
 
-const LABEL_CHAR_WIDTH = 8;
-const MARGIN = { top: 8, right: 8, bottom: 24 };
+function truncate(label: string, chars: number): string {
+  const symbols = Array.from(label);
+  return symbols.length > chars ? `${symbols.slice(0, Math.max(0, chars - 1)).join('')}…` : label;
+}
+
+function longest(labels: string[]): number {
+  let length = 0;
+  for (const label of labels) length = Math.max(length, Array.from(label).length);
+  return length;
+}
+
+function stackRanges(
+  values: number[][],
+  count: number,
+  stacks: boolean[],
+  signed: boolean,
+): [number, number][][] {
+  const up = new Array<number>(count).fill(0);
+  const down = new Array<number>(count).fill(0);
+  return stacks.map((isStacked, s) =>
+    Array.from({ length: count }, (_, i): [number, number] => {
+      const value = values[s]?.[i] ?? 0;
+      if (!isStacked) return [0, value];
+      const totals = signed && value < 0 ? down : up;
+      const base = totals[i]!;
+      totals[i] = base + value;
+      return [base, base + value];
+    }),
+  );
+}
 
 export function cartesianLayout({
   type,
+  stacked = false,
+  horizontal = false,
   labels,
   series,
   values,
@@ -151,6 +240,8 @@ export function cartesianLayout({
   locale,
 }: {
   type: Exclude<ChartType, 'pie'>;
+  stacked?: boolean;
+  horizontal?: boolean;
   labels: string[];
   series: Series[];
   values: number[][];
@@ -158,57 +249,105 @@ export function cartesianLayout({
   height: number;
   locale?: string;
 }): CartesianLayout {
-  const ticks = niceTicks(...extent(values.flat()));
+  const marks = series.map((item): Mark =>
+    type === 'area' ? 'line' : horizontal ? 'bar' : (item.type ?? type),
+  );
+  const stacks = marks.map((mark) => stacked && (type === 'area' || mark === 'bar'));
+  const ranges = stackRanges(values, labels.length, stacks, type !== 'area');
+  const ticks = niceTicks(...extent(ranges.flatMap((range) => range.map(([, to]) => to))));
   const low = ticks[0]!;
   const high = ticks[ticks.length - 1]!;
   const tickLabels = ticks.map(tickFormat(ticks[1]! - low, locale));
-  const left = Math.max(...tickLabels.map((label) => label.length)) * LABEL_CHAR_WIDTH + 12;
+  const labelWidth = (chars: number) => chars * LABEL_CHAR_WIDTH + 12;
+
+  const left = horizontal
+    ? Math.min(labelWidth(longest(labels)), width * LABEL_SHARE)
+    : labelWidth(longest(tickLabels));
+  const right = horizontal
+    ? Math.max(MARGIN.right, (longest(tickLabels.slice(-1)) * LABEL_CHAR_WIDTH) / 2)
+    : MARGIN.right;
+  const labelChars = Math.floor((left - 12) / LABEL_CHAR_WIDTH);
   const plot = {
     left,
     top: MARGIN.top,
-    width: Math.max(0, width - left - MARGIN.right),
+    width: Math.max(0, width - left - right),
     height: Math.max(0, height - MARGIN.top - MARGIN.bottom),
   };
-  const yOf = (value: number) => plot.top + ((high - value) / (high - low)) * plot.height;
-  const band = plot.width / Math.max(labels.length, 1);
-  const xOf = (index: number) => plot.left + band * (index + 0.5);
+  const valueOf = (value: number) =>
+    horizontal
+      ? plot.left + ((value - low) / (high - low)) * plot.width
+      : plot.top + ((high - value) / (high - low)) * plot.height;
+  const band = (horizontal ? plot.height : plot.width) / Math.max(labels.length, 1);
+  const centerOf = (index: number) => (horizontal ? plot.top : plot.left) + band * (index + 0.5);
 
+  const barSeries = marks.flatMap((mark, s) => (mark === 'bar' ? [s] : []));
   const groupWidth = band * 0.8;
-  const barWidth = groupWidth / Math.max(series.length, 1);
-  const bars =
-    type === 'bar'
-      ? series.flatMap((item, s) =>
-          labels.map((_, i) => {
-            const value = values[s]?.[i] ?? 0;
-            return {
-              x: xOf(i) - groupWidth / 2 + s * barWidth + barWidth * 0.05,
-              y: Math.min(yOf(value), yOf(0)),
-              width: barWidth * 0.9,
-              height: Math.abs(yOf(value) - yOf(0)),
-              color: item.color,
-            };
-          }),
-        )
-      : [];
+  const barWidth = groupWidth / Math.max(stacked ? 1 : barSeries.length, 1);
+  const thickness = barWidth * 0.9;
+  const radius = stacked ? 0 : Math.min(4, thickness / 4);
+  const bars = barSeries.flatMap((s, slot) =>
+    labels.map((_, i): Bar => {
+      const [from, to] = ranges[s]![i]!;
+      const offset =
+        centerOf(i) - groupWidth / 2 + (stacked ? 0 : slot) * barWidth + barWidth * 0.05;
+      const start = Math.min(valueOf(from), valueOf(to));
+      const length = Math.abs(valueOf(to) - valueOf(from));
+      const color = series[s]!.color;
+      return horizontal
+        ? { x: start, y: offset, width: length, height: thickness, radius, color }
+        : { x: offset, y: start, width: thickness, height: length, radius, color };
+    }),
+  );
 
-  const lines =
-    type === 'bar'
-      ? []
-      : series.map((item, s) => {
-          const points = labels.map((_, i) => ({ x: xOf(i), y: yOf(values[s]?.[i] ?? 0) }));
-          const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
-          const first = points[0];
-          const last = points[points.length - 1];
-          const area = first && last ? `${line} L${last.x},${yOf(0)} L${first.x},${yOf(0)} Z` : '';
-          return { color: item.color, line, area, points };
-        });
+  const lines = series.flatMap((item, s) => {
+    if (marks[s] !== 'line') return [];
+    const range = ranges[s]!;
+    const points = labels.map((_, i) => ({ x: centerOf(i), y: valueOf(range[i]![1]) }));
+    const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+    const first = points[0];
+    const last = points[points.length - 1];
+    const floor = stacks[s]
+      ? points.map((p, i) => ({ x: p.x, y: valueOf(range[i]![0]) })).reverse()
+      : first && last
+        ? [
+            { x: last.x, y: valueOf(0) },
+            { x: first.x, y: valueOf(0) },
+          ]
+        : [];
+    const area = first && last ? `${line} ${floor.map((p) => `L${p.x},${p.y}`).join(' ')} Z` : '';
+    return [{ color: item.color, line, area, points }];
+  });
+
+  const categories = labels.map((label, i): Category => {
+    const center = centerOf(i);
+    if (!horizontal)
+      return {
+        label,
+        center,
+        rect: { x: center - band / 2, y: plot.top, width: band, height: plot.height },
+        anchor: { x: center, y: plot.top },
+      };
+    const end = Math.max(0, ...barSeries.map((s) => ranges[s]![i]![1]));
+    return {
+      label: truncate(label, labelChars),
+      center,
+      rect: { x: plot.left, y: center - band / 2, width: plot.width, height: band },
+      anchor: { x: valueOf(end), y: center - band / 2 },
+    };
+  });
 
   return {
+    horizontal,
     plot,
-    yTicks: ticks.map((tick, i) => ({ label: tickLabels[i]!, y: yOf(tick) })),
-    categories: labels.map((label, i) => ({ label, x: xOf(i), band })),
+    ticks: ticks.map((tick, i) => ({ label: tickLabels[i]!, position: valueOf(tick) })),
+    categories,
     bars,
     lines,
+    totals: stacked
+      ? labels.map((_, i) =>
+          stacks.reduce((sum, isStacked, s) => (isStacked ? sum + (values[s]?.[i] ?? 0) : sum), 0),
+        )
+      : null,
   };
 }
 
@@ -217,15 +356,33 @@ const polar = (cx: number, cy: number, r: number, angle: number): Point => ({
   y: cy - r * Math.cos(angle),
 });
 
+function ring(cx: number, cy: number, r: number, clockwise: boolean): string {
+  const sweep = clockwise ? 1 : 0;
+  return `M${cx},${cy - r} A${r},${r} 0 1 ${sweep} ${cx},${cy + r} A${r},${r} 0 1 ${sweep} ${cx},${cy - r} Z`;
+}
+
+function slicePath(cx: number, cy: number, r: number, hole: number, from: number, to: number) {
+  const large = to - from > Math.PI ? 1 : 0;
+  const start = polar(cx, cy, r, from);
+  const end = polar(cx, cy, r, to);
+  if (hole === 0)
+    return `M${cx},${cy} L${start.x},${start.y} A${r},${r} 0 ${large} 1 ${end.x},${end.y} Z`;
+  const innerStart = polar(cx, cy, hole, from);
+  const innerEnd = polar(cx, cy, hole, to);
+  return `M${start.x},${start.y} A${r},${r} 0 ${large} 1 ${end.x},${end.y} L${innerEnd.x},${innerEnd.y} A${hole},${hole} 0 ${large} 0 ${innerStart.x},${innerStart.y} Z`;
+}
+
 export function pieLayout(
   labels: string[],
   values: number[],
   width: number,
   height: number,
+  donut = false,
 ): PieLayout {
   const cx = width / 2;
   const cy = height / 2;
   const r = Math.max(0, Math.min(width, height) / 2 - 4);
+  const hole = donut ? r * DONUT_HOLE : 0;
   const positive = values.map((value) => Math.max(0, value));
   const total = positive.reduce((sum, value) => sum + value, 0);
   let angle = 0;
@@ -233,13 +390,11 @@ export function pieLayout(
   const slices = positive.flatMap((value, i) => {
     if (total === 0 || value === 0) return [];
     const sweep = (value / total) * 2 * Math.PI;
-    const start = polar(cx, cy, r, angle);
-    const end = polar(cx, cy, r, angle + sweep);
-    const middle = polar(cx, cy, r * 0.6, angle + sweep / 2);
     const path =
       value === total
-        ? `M${cx},${cy - r} A${r},${r} 0 1 1 ${cx},${cy + r} A${r},${r} 0 1 1 ${cx},${cy - r} Z`
-        : `M${cx},${cy} L${start.x},${start.y} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${end.x},${end.y} Z`;
+        ? `${ring(cx, cy, r, true)}${hole > 0 ? ` ${ring(cx, cy, hole, false)}` : ''}`
+        : slicePath(cx, cy, r, hole, angle, angle + sweep);
+    const center = polar(cx, cy, r * (donut ? (1 + DONUT_HOLE) / 2 : 0.6), angle + sweep / 2);
     angle += sweep;
     return [
       {
@@ -247,9 +402,9 @@ export function pieLayout(
         value,
         color: chartColors[index++ % chartColors.length]!,
         path,
-        center: middle,
+        center,
       },
     ];
   });
-  return { cx, cy, r, slices };
+  return { cx, cy, r, total, slices };
 }

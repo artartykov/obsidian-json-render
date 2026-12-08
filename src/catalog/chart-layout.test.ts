@@ -4,12 +4,19 @@ import {
   chartSettings,
   donutCaption,
   donutCenter,
+  formatCoordinate,
+  formatShare,
   formatValue,
+  funnelLayout,
+  nearestPoint,
   niceTicks,
   numberValue,
   pieLayout,
   radarLayout,
   resolveSeries,
+  scatterLayout,
+  waffleCounts,
+  waffleLayout,
   waterfallLayout,
   waterfallSteps,
 } from './chart-layout';
@@ -20,6 +27,8 @@ describe('chart layout', () => {
     [0, 0.7, [0, 0.2, 0.4, 0.6, 0.8]],
     [-30, 50, [-40, -20, 0, 20, 40, 60]],
     [5, 5, [5, 5.5, 6]],
+    [1e12, 1e12 + 2, [1e12, 1e12 + 0.5, 1e12 + 1, 1e12 + 1.5, 1e12 + 2]],
+    [1e17, 1e17, [1e17, 1e17 + 5e4, 1e17 + 1e5]],
   ])('picks round ticks from %d to %d', (min, max, ticks) => {
     expect(niceTicks(min, max)).toEqual(ticks);
   });
@@ -467,6 +476,198 @@ describe('chart layout', () => {
       '+1,200',
       '-12.5',
       '0',
+    ]);
+  });
+  test('applies funnel and waffle settings only to their types', () => {
+    expect(chartSettings({ type: 'funnel' }, 5).height).toBe(220);
+    expect(chartSettings({ type: 'funnel', height: 100 }, 5).height).toBe(100);
+    expect(chartSettings({ type: 'waffle', max: 50 }, 3).max).toBe(50);
+    expect(chartSettings({ type: 'scatter', max: 50 }, 3).max).toBeNull();
+  });
+
+  const funnel = (values: (number | null)[]) =>
+    funnelLayout({
+      labels: values.map((_, i) => `stage ${i}`),
+      values,
+      color: 'blue',
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+
+  test('sizes funnel stages by the largest value and shares by the first stage', () => {
+    const stages = funnel([100, 50, 25]);
+    expect(stages.map((stage) => stage.bar!.width)).toEqual([400, 200, 100]);
+    expect(stages.map((stage) => stage.bar!.x + stage.bar!.width / 2)).toEqual([200, 200, 200]);
+    expect(stages.map((stage) => stage.ofFirst)).toEqual([1, 0.5, 0.25]);
+    expect(stages.map((stage) => stage.ofPrevious)).toEqual([null, 0.5, 0.5]);
+    expect(stages[0]!.text).toMatchObject({ content: 'stage 0 · 100 · 100%', inside: true });
+    expect(stages[2]!.text.inside).toBe(false);
+    expect(stages[2]!.text.x).toBeGreaterThan(stages[2]!.bar!.x + stages[2]!.bar!.width);
+  });
+
+  test('handles growing, zero, negative and missing funnel stages', () => {
+    const growing = funnel([50, 100]);
+    expect(growing.map((stage) => stage.bar!.width)).toEqual([200, 400]);
+    expect(growing[1]!.ofFirst).toBe(2);
+    const stages = funnel([0, 10, -5, null]);
+    expect(stages[0]!.bar!.width).toBe(2);
+    expect(stages[1]!.ofFirst).toBeNull();
+    expect(stages[1]!.text.content).toBe('stage 1 · 10 · –');
+    expect(stages.slice(2).map((stage) => stage.bar)).toEqual([null, null]);
+    expect(stages[2]!.text.content).toBe('stage 2');
+  });
+
+  test('rounds waffle cells by the largest remainder to fill the grid', () => {
+    expect(waffleCounts([45, 56, 30, 6, 5], null)).toEqual([32, 39, 21, 4, 4]);
+    expect(waffleCounts([1, 1, 1], null)).toEqual([34, 33, 33]);
+    expect(waffleCounts([5, -3, Number.NaN, 0], null)).toEqual([100, 0, 0, 0]);
+    expect(waffleCounts([0, 0], null)).toEqual([0, 0]);
+    expect(waffleCounts([Number.MAX_VALUE, Number.MAX_VALUE], null)).toEqual([50, 50]);
+  });
+
+  test('leaves the rest of the waffle grid empty below max and fills it above', () => {
+    expect(waffleCounts([3700, 1200], 10000)).toEqual([37, 12]);
+    expect(waffleCounts([80, 40], 100)).toEqual([67, 33]);
+    expect(waffleCounts([0.4], 100)).toEqual([0]);
+  });
+
+  test('lays out waffle cells row by row in a centered square', () => {
+    const layout = waffleLayout({
+      labels: ['a', 'b', 'c'],
+      values: [30, -1, 10],
+      max: 100,
+      width: 400,
+      height: 200,
+    });
+    expect(layout.items.map((item) => [item.label, item.cells, item.share, item.color])).toEqual([
+      ['a', 30, 0.3, 'blue'],
+      ['c', 10, 0.1, 'green'],
+    ]);
+    expect(layout.cells).toHaveLength(100);
+    expect(layout.cells.map((cell) => cell.item).filter((item) => item !== null)).toEqual([
+      ...new Array<number>(30).fill(0),
+      ...new Array<number>(10).fill(1),
+    ]);
+    const [first] = layout.cells;
+    const last = layout.cells[99]!;
+    expect(first!.x).toBeCloseTo(100);
+    expect(first!.y).toBeCloseTo(0);
+    expect(layout.cells[1]!.y).toBe(first!.y);
+    expect(last.x + last.size).toBeCloseTo(300);
+    expect(last.y + last.size).toBeCloseTo(200);
+  });
+
+  test('keeps waffle shares in line with the cells for huge values', () => {
+    const layout = waffleLayout({
+      labels: ['a', 'b'],
+      values: [Number.MAX_VALUE, Number.MAX_VALUE],
+      max: null,
+      width: 200,
+      height: 200,
+    });
+    expect(layout.items.map((item) => [item.cells, item.share])).toEqual([
+      [50, 0.5],
+      [50, 0.5],
+    ]);
+  });
+
+  test('formats scatter coordinates without dropping small differences', () => {
+    expect(
+      [1.00001, 0.000012345, 12_345.5].map((value) => formatCoordinate(value, 'en-US')),
+    ).toEqual(['1.00001', '0.000012345', '12,345.5']);
+  });
+
+  test('fits scatter axes to the data and skips rows without numbers', () => {
+    const layout = scatterLayout({
+      xs: [5.5, 7, null, 9],
+      series: resolveSeries([{ key: 'a' }, { key: 'b' }]),
+      values: [
+        [4, 6, 1, null],
+        [3, 7, 2, 8],
+      ],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    expect(layout.xTicks.map((tick) => tick.label)).toEqual(['5', '6', '7', '8', '9']);
+    expect(layout.yTicks.map((tick) => tick.label)).toEqual(['2', '4', '6', '8']);
+    expect(layout.points.map((point) => [point.series, point.row])).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+      [1, 3],
+    ]);
+    const { plot } = layout;
+    const right = layout.points.at(-1)!;
+    expect(right.x).toBeCloseTo(plot.left + plot.width);
+    expect(right.y).toBeCloseTo(plot.top);
+    for (const point of layout.points) {
+      expect(point.x).toBeGreaterThanOrEqual(plot.left);
+      expect(point.y).toBeLessThanOrEqual(plot.top + plot.height);
+    }
+  });
+
+  test('keeps distinct scatter tick labels for close values', () => {
+    const layout = scatterLayout({
+      xs: [10_000, 10_002],
+      series: resolveSeries([{ key: 'a' }]),
+      values: [[1, 2]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const labels = layout.xTicks.map((tick) => tick.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toBe('10,000');
+  });
+
+  test('keeps scatter points finite for a small range far from zero', () => {
+    const layout = scatterLayout({
+      xs: [1e12, 1e12 + 2],
+      series: resolveSeries([{ key: 'a' }]),
+      values: [[1, 2]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const { plot } = layout;
+    const [first, last] = layout.points;
+    expect(first!.x).toBeCloseTo(plot.left);
+    expect(last!.x).toBeCloseTo(plot.left + plot.width);
+    expect(layout.xTicks.every((tick) => Number.isFinite(tick.position))).toBe(true);
+    expect(niceTicks(Number.MAX_VALUE, Number.MAX_VALUE).every(Number.isFinite)).toBe(true);
+  });
+
+  test('falls back to scientific scatter tick labels for tiny values', () => {
+    const layout = scatterLayout({
+      xs: [1e-22, 2e-22],
+      series: resolveSeries([{ key: 'a' }]),
+      values: [[1, 2]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const labels = layout.xTicks.map((tick) => tick.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toBe('1E-22');
+  });
+
+  test('picks the nearest scatter point within reach', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+    ];
+    expect(nearestPoint(points, { x: 7, y: 0 }, 12)).toBe(1);
+    expect(nearestPoint(points, { x: 40, y: 0 }, 12)).toBeNull();
+  });
+
+  test('formats shares as percents with a dash for no share', () => {
+    expect([0.396, 1, null].map((share) => formatShare(share, 'en-US'))).toEqual([
+      '39.6%',
+      '100%',
+      '–',
     ]);
   });
 });

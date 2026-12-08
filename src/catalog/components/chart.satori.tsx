@@ -4,12 +4,15 @@ import {
   donutCaption,
   donutCenter,
   formatValue,
+  funnelLayout,
   labelValue,
   numberValue,
   optionalNumber,
   pieLayout,
   radarLayout,
   resolveSeries,
+  scatterLayout,
+  waffleLayout,
   waterfallLayout,
   waterfallSteps,
   type ChartColor,
@@ -142,6 +145,194 @@ function RadarPreview({
   );
 }
 
+function FunnelPreview({
+  labels,
+  values,
+  color,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: (number | null)[];
+  color: ChartColor;
+  width: number;
+  height: number;
+}) {
+  const stages = funnelLayout({ labels, values, color, width, height, locale: 'en-US' });
+  return (
+    <div style={{ width, height, position: 'relative' }} tw="flex">
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: 'absolute', left: 0, top: 0 }}
+      >
+        {stages.map((stage, i) =>
+          stage.bar ? (
+            <rect
+              key={i}
+              x={stage.bar.x}
+              y={stage.bar.y}
+              width={stage.bar.width}
+              height={stage.bar.height}
+              rx={stage.bar.radius}
+              fill={chartColorValues[stage.bar.color]}
+            />
+          ) : null,
+        )}
+      </svg>
+      {stages.map((stage, i) => (
+        <div
+          key={`t${i}`}
+          style={{
+            position: 'absolute',
+            left: stage.text.x,
+            top: stage.text.y,
+            width: stage.text.width,
+            height: 16,
+            justifyContent: stage.text.inside ? 'center' : 'flex-start',
+            padding: stage.text.inside ? '0 8px' : 0,
+            color: stage.text.inside ? '#ffffff' : colors['muted-foreground'],
+          }}
+          tw={stage.text.inside ? 'flex text-xs font-medium' : 'flex text-xs'}
+        >
+          <span style={ellipsis}>{stage.text.content}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScatterPreview({
+  xs,
+  series,
+  values,
+  width,
+  height,
+}: {
+  xs: (number | null)[];
+  series: Series[];
+  values: (number | null)[][];
+  width: number;
+  height: number;
+}) {
+  const layout = scatterLayout({ xs, series, values, width, height, locale: 'en-US' });
+  const { plot } = layout;
+  return (
+    <div tw="flex flex-col w-full">
+      <div style={{ width, height, position: 'relative' }} tw="flex">
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ position: 'absolute', left: 0, top: 0 }}
+        >
+          {layout.yTicks.map((tick, i) => (
+            <line
+              key={`y${i}`}
+              x1={plot.left}
+              x2={plot.left + plot.width}
+              y1={tick.position}
+              y2={tick.position}
+              stroke={colors.border}
+            />
+          ))}
+          {layout.xTicks.map((tick, i) => (
+            <line
+              key={`x${i}`}
+              x1={tick.position}
+              x2={tick.position}
+              y1={plot.top}
+              y2={plot.top + plot.height}
+              stroke={colors.border}
+            />
+          ))}
+          {layout.points.map((point, i) => (
+            <circle
+              key={`p${i}`}
+              cx={point.x}
+              cy={point.y}
+              r={4}
+              fill={chartColorValues[point.color]}
+              fillOpacity={0.8}
+            />
+          ))}
+        </svg>
+        {layout.yTicks.map((tick, i) => (
+          <div
+            key={`yl${i}`}
+            style={{
+              position: 'absolute',
+              left: 0,
+              width: plot.left - 8,
+              top: tick.position - 8,
+              height: 16,
+            }}
+            tw="flex justify-end text-xs text-muted-foreground"
+          >
+            {tick.label}
+          </div>
+        ))}
+        {layout.xTicks.map((tick, i) => (
+          <div
+            key={`xl${i}`}
+            style={{
+              position: 'absolute',
+              left: tick.position - 40,
+              width: 80,
+              top: plot.top + plot.height + 6,
+              height: 16,
+            }}
+            tw="flex justify-center text-xs text-muted-foreground"
+          >
+            {tick.label}
+          </div>
+        ))}
+      </div>
+      {series.length > 1 && <Legend items={series} />}
+    </div>
+  );
+}
+
+function WafflePreview({
+  labels,
+  values,
+  max,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: number[];
+  max: number | null;
+  width: number;
+  height: number;
+}) {
+  const layout = waffleLayout({ labels, values, max, width, height });
+  return (
+    <div tw="flex flex-col w-full">
+      <div style={{ width, height }} tw="flex">
+        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+          {layout.cells.map((cell, i) => {
+            const owner = cell.item === null ? undefined : layout.items[cell.item];
+            return (
+              <rect
+                key={i}
+                x={cell.x}
+                y={cell.y}
+                width={cell.size}
+                height={cell.size}
+                rx={Math.min(3, cell.size / 4)}
+                fill={owner ? chartColorValues[owner.color] : colors.muted}
+              />
+            );
+          })}
+        </svg>
+      </div>
+      <Legend items={layout.items} />
+    </div>
+  );
+}
+
 export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, { width }) => {
   const rows = records(props.data);
   const inputs = records(props.series);
@@ -217,14 +408,45 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
     );
 
   const first = series[0];
+  const firstValues = first ? rows.map((row) => optionalNumber(row[first.key])) : [];
+
+  if (type === 'funnel')
+    return (
+      <FunnelPreview
+        labels={labels}
+        values={firstValues}
+        color={first?.color ?? 'blue'}
+        width={width}
+        height={height}
+      />
+    );
+
+  if (type === 'scatter')
+    return (
+      <ScatterPreview
+        xs={rows.map((row) => optionalNumber(row[labelKey]))}
+        series={series}
+        values={series.map((item) => rows.map((row) => optionalNumber(row[item.key])))}
+        width={width}
+        height={height}
+      />
+    );
+
+  if (type === 'waffle')
+    return (
+      <WafflePreview
+        labels={labels}
+        values={values[0] ?? []}
+        max={max}
+        width={width}
+        height={height}
+      />
+    );
+
   const waterfall =
     type === 'waterfall'
       ? waterfallLayout({
-          steps: waterfallSteps(
-            labels,
-            first ? rows.map((row) => optionalNumber(row[first.key])) : [],
-            totalLabel,
-          ),
+          steps: waterfallSteps(labels, firstValues, totalLabel),
           color: first?.color ?? 'blue',
           width,
           height,

@@ -73,4 +73,16 @@ describe('heatmap layout', () => {
     expect(fitted.width).toBeLessThanOrEqual(688);
     expect(fitted.cell).toBeLessThan(full.cell);
   });
+
+  test('fits a 5-year period into the maximum width', () => {
+    const layout = heatmapLayout({
+      data: [],
+      start: '2021-01-01',
+      end: '2026-01-01',
+      locale: 'en-GB',
+      maxWidth: 688,
+    })!;
+    expect(layout.width).toBeLessThanOrEqual(688);
+    expect(layout.cell).toBeGreaterThan(0);
+  });
 });

@@ -4,7 +4,8 @@ import { records } from './records';
 const STEP = 12;
 const GAP = 2;
 const MONTH_ROW = 16;
-const WEEKDAY_CHAR_WIDTH = 6;
+const LABEL_CHAR_WIDTH = 6;
+const LABEL_SIZE = 10;
 const LEVELS = 4;
 const DEFAULT_DAYS = 52 * 7;
 const MAX_DAYS = 5 * 53 * 7;
@@ -23,6 +24,7 @@ export interface HeatmapLayout {
   width: number;
   height: number;
   cell: number;
+  radius: number;
   cells: HeatmapCell[];
   months: { label: string; x: number }[];
   weekdays: { label: string; y: number }[];
@@ -91,10 +93,19 @@ export function heatmapLayout({
   const weekdays = [0, 1, 2, 3, 4, 5, 6]
     .filter((row) => LABELED_WEEKDAYS.includes(weekday(gridStart + row)))
     .map((row) => ({ label: formatWeekday(dayDate(gridStart + row), locale), row }));
-  const labelWidth =
-    Math.max(...weekdays.map((item) => item.label.length)) * WEEKDAY_CHAR_WIDTH + 6;
-  const step = Math.max(GAP + 1, Math.min(STEP, (maxWidth - labelWidth + GAP) / columns));
-  const cell = step - GAP;
+  const weekdayWidth =
+    Math.max(...weekdays.map((item) => item.label.length)) * LABEL_CHAR_WIDTH + 6;
+  const gapShare = GAP / STEP;
+  const fullWidth = weekdayWidth + columns * STEP - GAP;
+  const showWeekdays =
+    fullWidth <= maxWidth || (maxWidth - weekdayWidth) / columns >= LABEL_SIZE / 2;
+  const labelWidth = showWeekdays ? weekdayWidth : 0;
+  const step = Math.min(
+    STEP,
+    Math.floor(((maxWidth - labelWidth) / (columns - gapShare)) * 100) / 100,
+  );
+  const gap = step * gapShare;
+  const cell = step - gap;
 
   const days = Array.from({ length: range.last - range.first + 1 }, (_, i) => range.first + i);
   const level = heatLevels(days.map((day) => sums.get(day) ?? 0));
@@ -118,26 +129,35 @@ export function heatmapLayout({
       return { day, column: Math.floor(offset / 7) + (offset % 7 === 0 ? 0 : 1) };
     })
     .filter(({ column }) => column < columns);
-  const months = candidates
-    .filter((item, i) => {
-      const next = candidates[i + 1];
-      return !next || next.column - item.column >= LABEL_DISTANCE;
-    })
-    .map(({ day, column }) => ({
-      label: monthName.format(dayDate(day)),
-      x: labelWidth + column * step,
-    }));
+  const minDistance = (label: string) =>
+    Math.max(LABEL_DISTANCE * step, label.length * LABEL_CHAR_WIDTH + 4);
+  const months: { label: string; x: number }[] = [];
+  candidates.forEach((item, i) => {
+    const label = monthName.format(dayDate(item.day));
+    const x = labelWidth + item.column * step;
+    const next = candidates[i + 1];
+    if (i === 0 && next && (next.column - item.column) * step < minDistance(label)) return;
+    const previous = months.at(-1);
+    if (previous && x - previous.x < minDistance(previous.label)) return;
+    months.push({ label, x });
+  });
 
   return {
-    width: labelWidth + columns * step - GAP,
-    height: MONTH_ROW + 7 * step - GAP,
+    width: labelWidth + columns * step - gap,
+    height: MONTH_ROW + 7 * step - gap,
     cell,
+    radius: Math.min(2, cell / 4),
     cells,
     months,
-    weekdays: weekdays.map(({ label, row }) => ({ label, y: MONTH_ROW + row * step })),
+    weekdays: (showWeekdays ? weekdays : []).map(({ label, row }) => ({
+      label,
+      y: MONTH_ROW + row * step,
+    })),
     labelWidth,
     max: cells.reduce((max, item) => Math.max(max, item.value), 0),
   };
 }
+
+export const LEGEND_CELL = STEP - GAP;
 
 export const HEAT_OPACITY = [1, 0.3, 0.55, 0.8, 1] as const;

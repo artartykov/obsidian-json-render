@@ -1,6 +1,6 @@
 import { chartColors, formatValue, isColor } from '../chart-layout';
 import { resolveLocale } from '../dates';
-import { HEAT_OPACITY, heatmapLayout } from '../heatmap-layout';
+import { HEAT_OPACITY, heatmapLayout, LEGEND_CELL } from '../heatmap-layout';
 import type { Preview } from '../preview';
 import { chartColorValues, colors } from '../preview-theme';
 import type { Heatmap } from './heatmap';
@@ -36,7 +36,7 @@ export const HeatmapSatori: Preview<typeof Heatmap.definition> = (props, _childr
               y={cell.y}
               width={layout.cell}
               height={layout.cell}
-              rx={2}
+              rx={layout.radius}
               fill={fill(cell.level)}
               fillOpacity={HEAT_OPACITY[cell.level]}
             />
@@ -70,8 +70,8 @@ export const HeatmapSatori: Preview<typeof Heatmap.definition> = (props, _childr
           <div
             key={level}
             style={{
-              width: layout.cell,
-              height: layout.cell,
+              width: LEGEND_CELL,
+              height: LEGEND_CELL,
               borderRadius: 2,
               backgroundColor: fill(level),
               opacity,

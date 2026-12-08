@@ -1,4 +1,4 @@
-import { type MouseEvent, useRef, useState } from 'react';
+import { type MouseEvent, useCallback, useState } from 'react';
 import { z } from 'zod';
 import { chartColorSchema } from '../chart-layout';
 import { isoDateSchema, parseDate, resolveLocale } from '../dates';
@@ -43,8 +43,8 @@ export const Gantt = defineComponent({
   },
   render: ({ props }) => {
     const [ref, width] = useWidth();
-    const wrapper = useRef<HTMLDivElement>(null);
     const [hover, setHover] = useState<{ task: GanttTask; anchor: TipAnchor } | null>(null);
+    const dismiss = useCallback(() => setHover(null), []);
     const locale = resolveLocale(props.locale);
     const tasks = ganttTasks(props.tasks);
     const layout = ganttLayout(tasks, width, locale);
@@ -54,12 +54,7 @@ export const Gantt = defineComponent({
     return (
       <div ref={ref} className="w-full" style={{ height: layout.height }}>
         {width > 0 && (
-          <div
-            ref={wrapper}
-            className="relative"
-            style={{ height: layout.height }}
-            onMouseLeave={() => setHover(null)}
-          >
+          <div className="relative" style={{ height: layout.height }} onMouseLeave={dismiss}>
             <svg width={width} height={layout.height} className="absolute inset-0 overflow-visible">
               {layout.ticks.map((tick, i) => (
                 <line
@@ -74,7 +69,7 @@ export const Gantt = defineComponent({
               {layout.rows.map((row, i) => {
                 const color = colorVar(row.task.color);
                 const enter = (event: MouseEvent<SVGElement>) =>
-                  setHover({ task: row.task, anchor: anchorAbove(event, wrapper.current) });
+                  setHover({ task: row.task, anchor: anchorAbove(event) });
                 return (
                   <g key={i}>
                     {row.diamond && <path d={row.diamond} fill={color} onMouseEnter={enter} />}
@@ -113,7 +108,7 @@ export const Gantt = defineComponent({
               </div>
             ))}
             {hover && tip && (
-              <FloatingTip anchor={hover.anchor}>
+              <FloatingTip anchor={hover.anchor} onDismiss={dismiss}>
                 {hover.task.label && <div className="font-medium">{hover.task.label}</div>}
                 <div className="text-muted-foreground">
                   {tip.duration ? `${tip.dates}, ${tip.duration}` : tip.dates}

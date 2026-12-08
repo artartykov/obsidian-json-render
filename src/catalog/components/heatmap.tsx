@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { chartColorSchema, chartColors, formatValue, isColor } from '../chart-layout';
 import { dayDate, isoDateSchema, resolveLocale } from '../dates';
 import { defineComponent } from '../define-component';
 import { anchorAbove, FloatingTip, type TipAnchor } from '../floating-tip';
-import { HEAT_OPACITY, heatmapLayout, type HeatmapCell } from '../heatmap-layout';
+import { HEAT_OPACITY, heatmapLayout, LEGEND_CELL, type HeatmapCell } from '../heatmap-layout';
 import { localeSchema } from './calendar';
 
 const LABEL_SIZE = 10;
@@ -29,9 +29,9 @@ export const Heatmap = defineComponent({
     const locale = resolveLocale(props.locale);
     const layout = heatmapLayout({ data: props.data, start: props.start, end: props.end, locale });
     const color = `var(--color-${isColor(props.color) ? props.color : chartColors[0]})`;
-    const wrapper = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
     const [hover, setHover] = useState<{ cell: HeatmapCell; anchor: TipAnchor } | null>(null);
+    const dismiss = useCallback(() => setHover(null), []);
     const width = layout?.width ?? 0;
     useEffect(() => {
       const element = scroller.current;
@@ -41,8 +41,8 @@ export const Heatmap = defineComponent({
     const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
     return (
-      <div ref={wrapper} className="relative w-full" onMouseLeave={() => setHover(null)}>
-        <div ref={scroller} className="overflow-x-auto" onScroll={() => setHover(null)}>
+      <div className="relative w-full" onMouseLeave={dismiss}>
+        <div ref={scroller} className="overflow-x-auto" onScroll={dismiss}>
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
             {layout.months.map((month, i) => (
               <div
@@ -75,13 +75,11 @@ export const Heatmap = defineComponent({
                   y={cell.y}
                   width={layout.cell}
                   height={layout.cell}
-                  rx={2}
+                  rx={layout.radius}
                   className={cell.level === 0 ? 'fill-muted' : undefined}
                   fill={cell.level === 0 ? undefined : color}
                   fillOpacity={HEAT_OPACITY[cell.level]}
-                  onMouseEnter={(event) =>
-                    setHover({ cell, anchor: anchorAbove(event, wrapper.current) })
-                  }
+                  onMouseEnter={(event) => setHover({ cell, anchor: anchorAbove(event) })}
                 />
               ))}
             </svg>
@@ -93,10 +91,10 @@ export const Heatmap = defineComponent({
         >
           <span className="pr-1 tabular-nums">{formatValue(0, locale)}</span>
           {HEAT_OPACITY.map((opacity, level) => (
-            <svg key={level} width={layout.cell} height={layout.cell}>
+            <svg key={level} width={LEGEND_CELL} height={LEGEND_CELL}>
               <rect
-                width={layout.cell}
-                height={layout.cell}
+                width={LEGEND_CELL}
+                height={LEGEND_CELL}
                 rx={2}
                 className={level === 0 ? 'fill-muted' : undefined}
                 fill={level === 0 ? undefined : color}
@@ -107,7 +105,7 @@ export const Heatmap = defineComponent({
           <span className="pl-1 tabular-nums">{formatValue(layout.max, locale)}</span>
         </div>
         {hover && (
-          <FloatingTip anchor={hover.anchor}>
+          <FloatingTip anchor={hover.anchor} onDismiss={dismiss}>
             <div>
               <span className="text-muted-foreground">
                 {date.format(dayDate(hover.cell.day))}:{' '}

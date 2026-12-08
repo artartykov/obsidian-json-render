@@ -4,9 +4,9 @@ import type { Carousel } from './carousel';
 export const CarouselSatori: Preview<typeof Carousel.definition> = (
   props,
   _children,
-  { width },
+  { rootWidth },
 ) => {
-  const basis = width >= 1024 ? '33.333%' : width >= 768 ? '50%' : '75%';
+  const basis = rootWidth >= 1024 ? '33.333%' : rootWidth >= 768 ? '50%' : '75%';
   return (
     <div tw="flex w-full overflow-hidden">
       {records(props.items).map((item, i) => (

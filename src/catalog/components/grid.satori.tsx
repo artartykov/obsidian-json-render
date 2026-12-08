@@ -1,9 +1,19 @@
 import { type Preview, text, num, gap } from '../preview';
 import type { Grid } from './grid';
 
+const gridColumns = (props: { columns?: unknown }) =>
+  Math.max(1, Math.min(6, num(props.columns) ?? 1));
+
+const gridGap = (props: { gap?: unknown }) => gap[text(props.gap) || 'md'] ?? 12;
+
+export const gridColumnWidth = (props: Record<string, unknown>, width: number) => {
+  const columns = gridColumns(props);
+  return (width - gridGap(props) * (columns - 1)) / columns;
+};
+
 export const GridSatori: Preview<typeof Grid.definition> = (props, children) => {
-  const columns = Math.max(1, Math.min(6, num(props.columns) ?? 1));
-  const space = gap[text(props.gap) || 'md'] ?? 12;
+  const columns = gridColumns(props);
+  const space = gridGap(props);
   const rows = Array.from({ length: Math.ceil(children.length / columns) }, (_, i) =>
     children.slice(i * columns, (i + 1) * columns),
   );

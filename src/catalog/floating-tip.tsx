@@ -23,9 +23,10 @@ export const FloatingTip = ({
 }) => {
   const container = usePortalContainer();
   useEffect(() => {
-    window.addEventListener('scroll', onDismiss, { capture: true, passive: true });
-    return () => window.removeEventListener('scroll', onDismiss, { capture: true });
-  }, [onDismiss]);
+    const view = container?.ownerDocument.defaultView ?? window;
+    view.addEventListener('scroll', onDismiss, { capture: true, passive: true });
+    return () => view.removeEventListener('scroll', onDismiss, { capture: true });
+  }, [container, onDismiss]);
   const tip = (
     <div
       className="pointer-events-none fixed z-50 grid gap-1 whitespace-nowrap rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl"

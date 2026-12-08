@@ -15,30 +15,36 @@ export type ChartColor = (typeof chartColors)[number];
 
 export const chartColorSchema = z.enum(chartColors);
 
-export type ChartType = 'bar' | 'line' | 'area' | 'pie';
+export const chartTypes = ['bar', 'line', 'area', 'pie', 'radar', 'waterfall'] as const;
+
+export type ChartType = (typeof chartTypes)[number];
 
 export type Mark = 'bar' | 'line';
 
 const chartType = (value: unknown): ChartType =>
-  value === 'line' || value === 'area' || value === 'pie' ? value : 'bar';
+  chartTypes.includes(value as ChartType) ? (value as ChartType) : 'bar';
 
 const DEFAULT_HEIGHT = 240;
+const RADAR_HEIGHT = 320;
 const ROW_HEIGHT = 32;
 const LABEL_CHAR_WIDTH = 8;
 const LABEL_SHARE = 0.4;
 const MARGIN = { top: 8, right: 8, bottom: 24 };
 const DONUT_HOLE = 0.6;
 
-const chartHeight = (value: unknown, rows: number): number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? value
-    : Math.max(DEFAULT_HEIGHT, rows * ROW_HEIGHT + MARGIN.top + MARGIN.bottom);
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+const chartHeight = (value: unknown, minimum: number, rows: number): number =>
+  positive(value) ? value : Math.max(minimum, rows * ROW_HEIGHT + MARGIN.top + MARGIN.bottom);
 
 export interface ChartSettings {
   type: ChartType;
   stacked: boolean;
   horizontal: boolean;
   donut: boolean;
+  max: number | null;
+  totalLabel: string;
   height: number;
 }
 
@@ -48,6 +54,8 @@ export function chartSettings(
     stacked?: unknown;
     orientation?: unknown;
     donut?: unknown;
+    max?: unknown;
+    totalLabel?: unknown;
     height?: unknown;
   },
   rows: number,
@@ -59,7 +67,14 @@ export function chartSettings(
     stacked: (type === 'bar' || type === 'area') && props.stacked === true,
     horizontal,
     donut: type === 'pie' && props.donut === true,
-    height: chartHeight(props.height, horizontal ? rows : 0),
+    max: type === 'radar' && positive(props.max) ? props.max : null,
+    totalLabel:
+      type === 'waterfall' && typeof props.totalLabel === 'string' ? props.totalLabel : '',
+    height: chartHeight(
+      props.height,
+      type === 'radar' ? RADAR_HEIGHT : DEFAULT_HEIGHT,
+      horizontal ? rows : 0,
+    ),
   };
 }
 
@@ -156,18 +171,20 @@ export function donutCaption(series: SeriesInput[]): string {
   return typeof first?.label === 'string' ? first.label : '';
 }
 
-export function formatValue(value: number, locale?: string): string {
+export function formatValue(value: number, locale?: string, signed = false): string {
   const small = value !== 0 && Math.abs(value) < 1;
-  return value.toLocaleString(
-    locale,
-    small ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 3 },
-  );
+  return value.toLocaleString(locale, {
+    ...(small ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 3 }),
+    signDisplay: signed ? 'exceptZero' : 'auto',
+  });
 }
 
-export function numberValue(value: unknown): number {
+export function optionalNumber(value: unknown): number | null {
   const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  return typeof number === 'number' && Number.isFinite(number) ? number : 0;
+  return typeof number === 'number' && Number.isFinite(number) ? number : null;
 }
+
+export const numberValue = (value: unknown): number => optionalNumber(value) ?? 0;
 
 export function labelValue(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
@@ -203,6 +220,9 @@ function tickFormat(step: number, locale: string | undefined) {
   });
   return (value: number) => format.format(value);
 }
+
+const clampValue = (value: number) =>
+  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
 
 function extent(values: number[]): [number, number] {
   let min = 0;
@@ -244,11 +264,13 @@ function stackRanges(
       if (!isStacked) return [0, value];
       const totals = signed && value < 0 ? down : up;
       const base = totals[i]!;
-      totals[i] = Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, base + value));
+      totals[i] = clampValue(base + value);
       return [base, totals[i]];
     }),
   );
 }
+
+const withoutResidue = (sum: number, scale: number) => (Math.abs(sum) < scale * 1e-12 ? 0 : sum);
 
 function stackTotal(parts: number[]): number {
   let sum = 0;
@@ -257,7 +279,18 @@ function stackTotal(parts: number[]): number {
     sum += part;
     scale = Math.max(scale, Math.abs(part));
   }
-  return Math.abs(sum) < scale * 1e-12 ? 0 : sum;
+  return withoutResidue(sum, scale);
+}
+
+function valueTicks(endpoints: number[], locale: string | undefined) {
+  const ticks = niceTicks(...extent(endpoints));
+  const low = ticks[0]!;
+  return {
+    ticks,
+    labels: ticks.map(tickFormat(ticks[1]! - low, locale)),
+    low,
+    high: ticks[ticks.length - 1]!,
+  };
 }
 
 export function cartesianLayout({
@@ -271,7 +304,7 @@ export function cartesianLayout({
   height,
   locale,
 }: {
-  type: Exclude<ChartType, 'pie'>;
+  type: 'bar' | 'line' | 'area';
   stacked?: boolean;
   horizontal?: boolean;
   labels: string[];
@@ -284,10 +317,15 @@ export function cartesianLayout({
   const marks = series.map((item): Mark => (type === 'area' ? 'line' : (item.type ?? type)));
   const stacks = marks.map((mark) => stacked && (type === 'area' || mark === 'bar'));
   const ranges = stackRanges(values, labels.length, stacks, type !== 'area');
-  const ticks = niceTicks(...extent(ranges.flatMap((range) => range.map(([, to]) => to))));
-  const low = ticks[0]!;
-  const high = ticks[ticks.length - 1]!;
-  const tickLabels = ticks.map(tickFormat(ticks[1]! - low, locale));
+  const {
+    ticks,
+    labels: tickLabels,
+    low,
+    high,
+  } = valueTicks(
+    ranges.flatMap((range) => range.map(([, to]) => to)),
+    locale,
+  );
   const halfTick = (label: string) => (longest([label]) * LABEL_CHAR_WIDTH) / 2;
   const left = horizontal
     ? Math.max(labelColumnWidth(labels, width), halfTick(tickLabels[0]!))
@@ -456,4 +494,280 @@ export function pieLayout(
     ];
   });
   return { cx, cy, r, hole, total, slices };
+}
+
+export interface WaterfallStep {
+  label: string;
+  change: number | null;
+  balance: number;
+  total: boolean;
+}
+
+export interface Connector {
+  x1: number;
+  x2: number;
+  y: number;
+}
+
+export interface WaterfallLayout extends CartesianLayout {
+  steps: WaterfallStep[];
+  connectors: Connector[];
+}
+
+const ZERO_STEP = 2;
+
+export function waterfallSteps(
+  labels: string[],
+  values: (number | null)[],
+  totalLabel: string,
+): WaterfallStep[] {
+  let sum = 0;
+  let scale = 0;
+  const steps = labels.map((label, i): WaterfallStep => {
+    const change = values[i] ?? null;
+    sum = clampValue(sum + (change ?? 0));
+    scale = Math.max(scale, Math.abs(change ?? 0));
+    return { label, change, balance: withoutResidue(sum, scale), total: false };
+  });
+  const balance = steps[steps.length - 1]?.balance ?? 0;
+  return totalLabel === ''
+    ? steps
+    : [...steps, { label: totalLabel, change: null, balance, total: true }];
+}
+
+export function waterfallLayout({
+  steps,
+  color,
+  width,
+  height,
+  locale,
+}: {
+  steps: WaterfallStep[];
+  color: ChartColor;
+  width: number;
+  height: number;
+  locale?: string;
+}): WaterfallLayout {
+  const starts = steps.map((step, i) => (step.total ? 0 : (steps[i - 1]?.balance ?? 0)));
+  const { ticks, labels, low, high } = valueTicks(
+    steps.flatMap((step, i) => [starts[i]!, step.balance]),
+    locale,
+  );
+  const left = labelWidth(longest(labels));
+  const plot = {
+    left,
+    top: MARGIN.top,
+    width: Math.max(0, width - left - MARGIN.right),
+    height: Math.max(0, height - MARGIN.top - MARGIN.bottom),
+  };
+  const valueOf = (value: number) =>
+    plot.top + ((high / 2 - value / 2) / (high / 2 - low / 2)) * plot.height;
+  const band = plot.width / Math.max(steps.length, 1);
+  const thickness = band * 0.72;
+  const radius = Math.min(4, thickness / 4);
+  const centerOf = (index: number) => plot.left + band * (index + 0.5);
+
+  const columns = steps.map((step, i): Bar | null => {
+    const x = centerOf(i) - thickness / 2;
+    if (step.total) {
+      const top = Math.min(valueOf(0), valueOf(step.balance));
+      const length = Math.abs(valueOf(step.balance) - valueOf(0));
+      return { x, y: top, width: thickness, height: length, radius, color };
+    }
+    if (step.change === null) return null;
+    if (step.balance === starts[i]) {
+      const y = valueOf(step.balance) - ZERO_STEP / 2;
+      return { x, y, width: thickness, height: ZERO_STEP, radius: 0, color };
+    }
+    const top = Math.min(valueOf(starts[i]!), valueOf(step.balance));
+    const length = Math.abs(valueOf(step.balance) - valueOf(starts[i]!));
+    const sign = step.balance > starts[i]! ? 'green' : 'red';
+    return { x, y: top, width: thickness, height: length, radius, color: sign };
+  });
+
+  const connectors: Connector[] = [];
+  let previous: number | null = null;
+  columns.forEach((column, i) => {
+    if (!column) return;
+    if (previous !== null)
+      connectors.push({
+        x1: columns[previous]!.x + thickness,
+        x2: column.x,
+        y: valueOf(steps[previous]!.balance),
+      });
+    previous = i;
+  });
+
+  return {
+    horizontal: false,
+    plot,
+    ticks: ticks.map((tick, i) => ({ label: labels[i]!, position: valueOf(tick) })),
+    categories: steps.map((step, i) => {
+      const center = centerOf(i);
+      return {
+        label: step.label,
+        center,
+        rect: { x: center - band / 2, y: plot.top, width: band, height: plot.height },
+        anchor: { x: center, y: plot.top },
+      };
+    }),
+    bars: columns.filter((column): column is Bar => column !== null),
+    lines: [],
+    totals: null,
+    steps,
+    connectors,
+  };
+}
+
+export interface RadarAxis {
+  angle: number;
+  end: Point;
+  label: {
+    text: string;
+    x: number;
+    y: number;
+    width: number;
+    align: 'left' | 'right' | 'center';
+  } | null;
+  hover: string;
+}
+
+export interface RadarShape {
+  color: ChartColor;
+  path: string;
+  points: Point[];
+}
+
+export interface RadarLayout {
+  cx: number;
+  cy: number;
+  r: number;
+  grid: string[];
+  ticks: { label: string; x: number; y: number }[];
+  axes: RadarAxis[];
+  shapes: RadarShape[];
+}
+
+const RADAR_GAP = 8;
+const RADAR_LABEL_HEIGHT = 16;
+const RADAR_LABEL_SHARE = 0.25;
+const RADAR_LABELED_AXES = 12;
+const RADAR_EDGE = 4;
+const RADAR_SIDE = 0.1;
+
+const closedPath = (points: Point[]) =>
+  `${points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ')} Z`;
+
+function radarScale(values: number[][], max: number | null): number[] {
+  if (max !== null) return [...niceTicks(0, max).filter((tick) => tick < max), max];
+  let peak = 0;
+  for (const row of values) for (const value of row) peak = Math.max(peak, value);
+  return niceTicks(0, peak);
+}
+
+function radarRadius(
+  angles: number[],
+  widths: (number | null)[],
+  width: number,
+  height: number,
+): number {
+  let r = Math.min(width, height) / 2 - RADAR_EDGE;
+  angles.forEach((angle, i) => {
+    const labelWidth = widths[i];
+    if (labelWidth === null || labelWidth === undefined) return;
+    const sin = Math.abs(Math.sin(angle));
+    const cos = Math.abs(Math.cos(angle));
+    if (sin > RADAR_SIDE) r = Math.min(r, (width / 2 - labelWidth) / sin - RADAR_GAP);
+    if (cos > RADAR_SIDE) r = Math.min(r, (height / 2 - RADAR_LABEL_HEIGHT) / cos - RADAR_GAP);
+    else r = Math.min(r, height / 2 - RADAR_LABEL_HEIGHT / 2);
+  });
+  return Math.max(0, r);
+}
+
+export function radarLayout({
+  labels,
+  series,
+  values,
+  max,
+  width,
+  height,
+  locale,
+}: {
+  labels: string[];
+  series: Series[];
+  values: number[][];
+  max: number | null;
+  width: number;
+  height: number;
+  locale?: string;
+}): RadarLayout | null {
+  const count = labels.length;
+  if (count < 3) return null;
+  const ticks = radarScale(values, max);
+  const high = ticks[ticks.length - 1]!;
+  const format = tickFormat(ticks[1]! - ticks[0]!, locale);
+  const cx = width / 2;
+  const cy = height / 2;
+  const angles = labels.map((_, i) => (2 * Math.PI * i) / count);
+  const widths = labels.map((label, i) =>
+    (count > RADAR_LABELED_AXES && i % 2 === 1) || label === ''
+      ? null
+      : Math.min(longest([label]) * LABEL_CHAR_WIDTH, width * RADAR_LABEL_SHARE),
+  );
+  const r = radarRadius(angles, widths, width, height);
+  const radiusOf = (value: number) => (Math.min(high, Math.max(0, value)) / high) * r;
+  const outer = r + RADAR_GAP;
+  const half = Math.PI / count;
+
+  const axes = angles.map((angle, i): RadarAxis => {
+    const labelWidth = widths[i];
+    const at = polar(cx, cy, outer, angle);
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    const align = sin > RADAR_SIDE ? 'left' : sin < -RADAR_SIDE ? 'right' : 'center';
+    const from = polar(cx, cy, outer, angle - half);
+    const to = polar(cx, cy, outer, angle + half);
+    return {
+      angle,
+      end: polar(cx, cy, r, angle),
+      label:
+        labelWidth === null || labelWidth === undefined
+          ? null
+          : {
+              text: labels[i]!,
+              x:
+                align === 'left'
+                  ? at.x
+                  : align === 'right'
+                    ? at.x - labelWidth
+                    : at.x - labelWidth / 2,
+              y:
+                cos > RADAR_SIDE
+                  ? at.y - RADAR_LABEL_HEIGHT
+                  : cos < -RADAR_SIDE
+                    ? at.y
+                    : at.y - RADAR_LABEL_HEIGHT / 2,
+              width: labelWidth,
+              align,
+            },
+      hover: `M${cx},${cy} L${from.x},${from.y} A${outer},${outer} 0 0 1 ${to.x},${to.y} Z`,
+    };
+  });
+
+  return {
+    cx,
+    cy,
+    r,
+    grid: ticks
+      .filter((tick) => tick > 0)
+      .map((tick) => closedPath(angles.map((angle) => polar(cx, cy, radiusOf(tick), angle)))),
+    ticks: ticks
+      .filter((tick) => tick > 0)
+      .map((tick) => ({ label: format(tick), x: cx + 4, y: cy - radiusOf(tick) })),
+    axes,
+    shapes: series.map((item, s) => {
+      const points = angles.map((angle, i) => polar(cx, cy, radiusOf(values[s]?.[i] ?? 0), angle));
+      return { color: item.color, path: closedPath(points), points };
+    }),
+  };
 }

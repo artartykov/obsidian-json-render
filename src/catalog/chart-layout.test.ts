@@ -8,7 +8,10 @@ import {
   niceTicks,
   numberValue,
   pieLayout,
+  radarLayout,
   resolveSeries,
+  waterfallLayout,
+  waterfallSteps,
 } from './chart-layout';
 
 describe('chart layout', () => {
@@ -104,7 +107,15 @@ describe('chart layout', () => {
   test('ignores props that do not apply to the chart type', () => {
     expect(
       chartSettings({ type: 'line', stacked: true, orientation: 'horizontal', donut: true }, 3),
-    ).toEqual({ type: 'line', stacked: false, horizontal: false, donut: false, height: 240 });
+    ).toEqual({
+      type: 'line',
+      stacked: false,
+      horizontal: false,
+      donut: false,
+      max: null,
+      totalLabel: '',
+      height: 240,
+    });
     expect(chartSettings({ type: 'pie', stacked: true, donut: true }, 3)).toMatchObject({
       stacked: false,
       donut: true,
@@ -330,5 +341,122 @@ describe('chart layout', () => {
   test('takes the donut caption from the first plotted series', () => {
     expect(donutCaption([{ label: 'Budget' }, { key: 'actual', label: 'Actual' }])).toBe('Actual');
     expect(donutCaption([{ key: 'actual' }])).toBe('');
+  });
+
+  test('reads max only for radar and totalLabel only for waterfall', () => {
+    expect(chartSettings({ type: 'radar', max: 10, totalLabel: 'End' }, 3)).toMatchObject({
+      max: 10,
+      totalLabel: '',
+      height: 320,
+    });
+    expect(chartSettings({ type: 'radar', max: 0, height: 200 }, 3)).toMatchObject({
+      max: null,
+      height: 200,
+    });
+    expect(
+      chartSettings(
+        { type: 'waterfall', max: 10, totalLabel: 'End', orientation: 'horizontal' },
+        3,
+      ),
+    ).toMatchObject({ max: null, totalLabel: 'End', horizontal: false, height: 240 });
+  });
+
+  const radar = (values: number[][], max: number | null, labels = ['a', 'b', 'c', 'd']) =>
+    radarLayout({
+      labels,
+      series: resolveSeries(values.map((_, i) => ({ key: `s${i}` }))),
+      values,
+      max,
+      width: 400,
+      height: 320,
+    })!;
+
+  test('scales a radar to max and keeps values over it on the edge', () => {
+    const layout = radar([[3, 12, 7, 0]], 7);
+    expect(layout.ticks.map((tick) => tick.label)).toEqual(['2', '4', '6', '7']);
+    const [, over, edge] = layout.shapes[0]!.points;
+    const distance = (p: { x: number; y: number }) => Math.hypot(p.x - layout.cx, p.y - layout.cy);
+    expect(distance(over!)).toBeCloseTo(layout.r);
+    expect(distance(edge!)).toBeCloseTo(layout.r);
+  });
+
+  test('picks round radar ticks without max and pins negative values to the center', () => {
+    const layout = radar([[3, -5, 7, 1]], null);
+    expect(layout.ticks.map((tick) => tick.label)).toEqual(['2', '4', '6', '8']);
+    const negative = layout.shapes[0]!.points[1]!;
+    expect(negative.x).toBeCloseTo(layout.cx);
+    expect(negative.y).toBeCloseTo(layout.cy);
+  });
+
+  test('draws no radar with fewer than 3 axes', () => {
+    expect(radar([[1, 2]], null, ['a', 'b'])).toBeNull();
+  });
+
+  test('keeps radar labels inside the chart and thins them out past 12 axes', () => {
+    const long = ['Personal growth and learning', 'Health', 'Family', 'Work', 'Friends'];
+    const layout = radar([[1, 2, 3, 4, 5]], 10, long);
+    for (const axis of layout.axes) {
+      expect(axis.label!.x).toBeGreaterThanOrEqual(0);
+      expect(axis.label!.x + axis.label!.width).toBeLessThanOrEqual(400);
+      expect(axis.label!.y).toBeGreaterThanOrEqual(0);
+      expect(axis.label!.y + 16).toBeLessThanOrEqual(320);
+    }
+    const many = Array.from({ length: 14 }, (_, i) => `axis ${i}`);
+    const dense = radar([many.map(() => 1)], 10, many);
+    expect(dense.axes.map((axis) => axis.label !== null)).toEqual(many.map((_, i) => i % 2 === 0));
+  });
+
+  const waterfall = (values: (number | null)[], totalLabel = '') =>
+    waterfallLayout({
+      steps: waterfallSteps(
+        values.map((_, i) => `step ${i}`),
+        values,
+        totalLabel,
+      ),
+      color: 'blue',
+      width: 400,
+      height: 200,
+    });
+
+  test('runs waterfall balances through negative values and closes with a total', () => {
+    const layout = waterfall([100, -150, 80], 'End');
+    expect(layout.steps.map((step) => step.balance)).toEqual([100, -50, 30, 30]);
+    expect(layout.bars.map((bar) => bar.color)).toEqual(['green', 'red', 'green', 'blue']);
+    expect(layout.ticks[0]!.label).toBe('-50');
+    const [first, second, , total] = layout.bars;
+    expect(second!.y).toBeCloseTo(first!.y);
+    expect(total!.y + total!.height).toBeCloseTo(first!.y + first!.height);
+    expect(layout.connectors).toHaveLength(3);
+    expect(layout.connectors[0]!.y).toBeCloseTo(first!.y);
+    expect(layout.categories.map((category) => category.label)).toEqual([
+      'step 0',
+      'step 1',
+      'step 2',
+      'End',
+    ]);
+  });
+
+  test('keeps the slot of an empty waterfall step and draws a zero step as a line', () => {
+    const layout = waterfall([100, null, 0, -20]);
+    expect(layout.categories).toHaveLength(4);
+    expect(layout.bars).toHaveLength(3);
+    expect(layout.bars[1]!.height).toBe(2);
+    expect(layout.steps.map((step) => step.balance)).toEqual([100, 100, 100, 80]);
+    expect(layout.connectors.map((connector) => connector.x2)).toEqual([
+      layout.bars[1]!.x,
+      layout.bars[2]!.x,
+    ]);
+  });
+
+  test('drops floating-point residue from waterfall balances', () => {
+    expect(waterfallSteps(['a', 'b', 'c'], [19.99, 9.99, -29.98], '')[2]!.balance).toBe(0);
+  });
+
+  test('shows the sign of a change', () => {
+    expect([1200, -12.5, 0].map((value) => formatValue(value, 'en-US', true))).toEqual([
+      '+1,200',
+      '-12.5',
+      '0',
+    ]);
   });
 });

@@ -6,9 +6,14 @@ import {
   formatValue,
   labelValue,
   numberValue,
+  optionalNumber,
   pieLayout,
+  radarLayout,
   resolveSeries,
+  waterfallLayout,
+  waterfallSteps,
   type ChartColor,
+  type Series,
 } from '../chart-layout';
 import { type Preview, records } from '../preview';
 import { chartColorValues, colors } from '../preview-theme';
@@ -34,6 +39,109 @@ const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) =>
   </div>
 );
 
+const ellipsis = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const;
+
+function RadarPreview({
+  labels,
+  series,
+  values,
+  max,
+  width,
+  height,
+}: {
+  labels: string[];
+  series: Series[];
+  values: number[][];
+  max: number | null;
+  width: number;
+  height: number;
+}) {
+  const layout = radarLayout({ labels, series, values, max, width, height, locale: 'en-US' });
+  return (
+    <div tw="flex flex-col w-full">
+      <div style={{ width, height, position: 'relative' }} tw="flex">
+        {layout && (
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ position: 'absolute', left: 0, top: 0 }}
+          >
+            {layout.grid.map((path, i) => (
+              <path key={`g${i}`} d={path} fill="none" stroke={colors.border} />
+            ))}
+            {layout.axes.map((axis, i) => (
+              <line
+                key={`a${i}`}
+                x1={layout.cx}
+                y1={layout.cy}
+                x2={axis.end.x}
+                y2={axis.end.y}
+                stroke={colors.border}
+              />
+            ))}
+            {layout.shapes.map((shape, i) => (
+              <path
+                key={`s${i}`}
+                d={shape.path}
+                fill={chartColorValues[shape.color]}
+                fillOpacity={0.2}
+                stroke={chartColorValues[shape.color]}
+                strokeWidth={2}
+                strokeLinejoin="round"
+              />
+            ))}
+            {layout.shapes.flatMap((shape, s) =>
+              shape.points.map((point, i) => (
+                <circle
+                  key={`p${s}-${i}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r={3}
+                  fill={chartColorValues[shape.color]}
+                />
+              )),
+            )}
+          </svg>
+        )}
+        {layout?.ticks.map((tick, i) => (
+          <div
+            key={`t${i}`}
+            style={{ position: 'absolute', left: tick.x, top: tick.y + 2, height: 16 }}
+            tw="flex text-xs text-muted-foreground"
+          >
+            {tick.label}
+          </div>
+        ))}
+        {layout?.axes.map((axis, i) =>
+          axis.label ? (
+            <div
+              key={`l${i}`}
+              style={{
+                position: 'absolute',
+                left: axis.label.x,
+                top: axis.label.y,
+                width: axis.label.width,
+                height: 16,
+                justifyContent:
+                  axis.label.align === 'left'
+                    ? 'flex-start'
+                    : axis.label.align === 'right'
+                      ? 'flex-end'
+                      : 'center',
+              }}
+              tw="flex text-xs text-muted-foreground"
+            >
+              <span style={ellipsis}>{axis.label.text}</span>
+            </div>
+          ) : null,
+        )}
+      </div>
+      {series.length > 1 && <Legend items={series} />}
+    </div>
+  );
+}
+
 export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, { width }) => {
   const rows = records(props.data);
   const inputs = records(props.series);
@@ -41,7 +149,10 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
   const labelKey = typeof props.labelKey === 'string' ? props.labelKey : '';
   const labels = rows.map((row) => labelValue(row[labelKey]));
   const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
-  const { type, stacked, horizontal, donut, height } = chartSettings(props, rows.length);
+  const { type, stacked, horizontal, donut, max, totalLabel, height } = chartSettings(
+    props,
+    rows.length,
+  );
 
   if (type === 'pie') {
     const layout = pieLayout(labels, values[0] ?? [], height, height, donut);
@@ -93,17 +204,46 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
     );
   }
 
-  const layout = cartesianLayout({
-    type,
-    stacked,
-    horizontal,
-    labels,
-    series,
-    values,
-    width,
-    height,
-    locale: 'en-US',
-  });
+  if (type === 'radar')
+    return (
+      <RadarPreview
+        labels={labels}
+        series={series}
+        values={values}
+        max={max}
+        width={width}
+        height={height}
+      />
+    );
+
+  const first = series[0];
+  const waterfall =
+    type === 'waterfall'
+      ? waterfallLayout({
+          steps: waterfallSteps(
+            labels,
+            first ? rows.map((row) => optionalNumber(row[first.key])) : [],
+            totalLabel,
+          ),
+          color: first?.color ?? 'blue',
+          width,
+          height,
+          locale: 'en-US',
+        })
+      : null;
+  const layout =
+    waterfall ??
+    cartesianLayout({
+      type: type === 'waterfall' ? 'bar' : type,
+      stacked,
+      horizontal,
+      labels,
+      series,
+      values,
+      width,
+      height,
+      locale: 'en-US',
+    });
   const { plot } = layout;
 
   return (
@@ -137,6 +277,17 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
               />
             ),
           )}
+          {waterfall?.connectors.map((connector, i) => (
+            <line
+              key={`c${i}`}
+              x1={connector.x1}
+              x2={connector.x2}
+              y1={connector.y}
+              y2={connector.y}
+              stroke={colors['muted-foreground']}
+              strokeDasharray="3 3"
+            />
+          ))}
           {layout.bars.map((bar, i) => (
             <rect
               key={i}
@@ -223,9 +374,7 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
               }}
               tw="flex justify-end text-xs text-muted-foreground"
             >
-              <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-                {category.label}
-              </span>
+              <span style={ellipsis}>{category.label}</span>
             </div>
           ) : (
             <div
@@ -240,12 +389,12 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
               }}
               tw="flex justify-center text-xs text-muted-foreground"
             >
-              {category.label}
+              <span style={ellipsis}>{category.label}</span>
             </div>
           ),
         )}
       </div>
-      {series.length > 1 && <Legend items={series} />}
+      {!waterfall && series.length > 1 && <Legend items={series} />}
     </div>
   );
 };

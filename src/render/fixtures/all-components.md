@@ -46,6 +46,25 @@
       { "week": "W3", "work": 28, "study": 10, "target": 42 },
       { "week": "W4", "work": 38, "study": 8, "target": 42 }
     ],
+    "balance": [
+      { "area": "Health", "now": 6, "goal": 8 },
+      { "area": "Work", "now": 8, "goal": 7 },
+      { "area": "Family", "now": 7, "goal": 9 },
+      { "area": "Friends", "now": 4, "goal": 7 },
+      { "area": "Money", "now": 5, "goal": 7 },
+      { "area": "Personal growth", "now": 6, "goal": 8 },
+      { "area": "Fun", "now": 3, "goal": 6 }
+    ],
+    "budget": [
+      { "step": "Balance", "amount": 1200 },
+      { "step": "Salary", "amount": 3200 },
+      { "step": "Rent", "amount": -1400 },
+      { "step": "Groceries", "amount": -600 },
+      { "step": "Car repair", "amount": -2900 },
+      { "step": "Gifts", "amount": 0 },
+      { "step": "Freelance", "amount": 1500 },
+      { "step": "Fun", "amount": -300 }
+    ],
     "activity": [
       { "date": "2026-01-01", "value": 2 }, { "date": "2026-01-02", "value": 1 }, { "date": "2026-01-04", "value": 4 }, { "date": "2026-01-05", "value": 2 },
       { "date": "2026-01-07", "value": 1 }, { "date": "2026-01-09", "value": 1 }, { "date": "2026-01-10", "value": 1 }, { "date": "2026-01-11", "value": 1 },
@@ -83,7 +102,7 @@
     ]
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "chartStacked", "chartHorizontal", "chartDonut", "chartComposed", "gauges", "sparkline", "heatmap", "gantt", "avatars", "alerts", "progress", "progressMax", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
+    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "chartStacked", "chartHorizontal", "chartDonut", "chartComposed", "chartRadar", "chartWaterfall", "gauges", "sparkline", "heatmap", "gantt", "avatars", "alerts", "progress", "progressMax", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
     "heading": { "type": "Heading", "props": { "text": "All components 🍅", "level": "h1" } },
     "text": { "type": "Text", "props": { "text": "Plain text that checks line wrapping in a long sentence with several words.", "variant": "muted" } },
     "badges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm" }, "children": ["b1", "b2", "b3", "b4"] },
@@ -116,6 +135,8 @@
     "chartHorizontal": { "type": "Chart", "props": { "orientation": "horizontal", "stacked": true, "data": { "$state": "/spending" }, "labelKey": "category", "series": [{ "key": "planned", "label": "Planned" }, { "key": "extra", "label": "Extra", "color": "orange" }] } },
     "chartDonut": { "type": "Chart", "props": { "type": "pie", "donut": true, "data": { "$state": "/books" }, "labelKey": "title", "series": [{ "key": "pages", "label": "Pages" }], "height": 160 } },
     "chartComposed": { "type": "Chart", "props": { "data": { "$state": "/weeks" }, "labelKey": "week", "stacked": true, "series": [{ "key": "work", "label": "Work" }, { "key": "study", "label": "Study" }, { "key": "target", "label": "Target", "type": "line", "color": "red" }], "height": 200 } },
+    "chartRadar": { "type": "Chart", "props": { "type": "radar", "max": 10, "data": { "$state": "/balance" }, "labelKey": "area", "series": [{ "key": "now", "label": "Now" }, { "key": "goal", "label": "Goal", "color": "green" }] } },
+    "chartWaterfall": { "type": "Chart", "props": { "type": "waterfall", "totalLabel": "End of month", "data": { "$state": "/budget" }, "labelKey": "step", "series": [{ "key": "amount", "label": "Amount" }] } },
     "gauges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "lg", "align": "end" }, "children": ["gaugeRing", "gaugeHalf", "gaugeOver", "gaugeEmpty"] },
     "gaugeRing": { "type": "Gauge", "props": { "value": 7, "max": 10, "label": "Books this year" } },
     "gaugeHalf": { "type": "Gauge", "props": { "value": 68, "shape": "semicircle", "format": "percent", "label": "Budget used", "color": "green" } },

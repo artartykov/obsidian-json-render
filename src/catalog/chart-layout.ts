@@ -15,7 +15,17 @@ export type ChartColor = (typeof chartColors)[number];
 
 export const chartColorSchema = z.enum(chartColors);
 
-export const chartTypes = ['bar', 'line', 'area', 'pie', 'radar', 'waterfall'] as const;
+export const chartTypes = [
+  'bar',
+  'line',
+  'area',
+  'pie',
+  'radar',
+  'waterfall',
+  'funnel',
+  'scatter',
+  'waffle',
+] as const;
 
 export type ChartType = (typeof chartTypes)[number];
 
@@ -31,6 +41,7 @@ const LABEL_CHAR_WIDTH = 8;
 const LABEL_SHARE = 0.4;
 const MARGIN = { top: 8, right: 8, bottom: 24 };
 const DONUT_HOLE = 0.6;
+const FUNNEL_ROW = 44;
 
 const positive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -67,14 +78,19 @@ export function chartSettings(
     stacked: (type === 'bar' || type === 'area') && props.stacked === true,
     horizontal,
     donut: type === 'pie' && props.donut === true,
-    max: type === 'radar' && positive(props.max) ? props.max : null,
+    max: (type === 'radar' || type === 'waffle') && positive(props.max) ? props.max : null,
     totalLabel:
       type === 'waterfall' && typeof props.totalLabel === 'string' ? props.totalLabel : '',
-    height: chartHeight(
-      props.height,
-      type === 'radar' ? RADAR_HEIGHT : DEFAULT_HEIGHT,
-      horizontal ? rows : 0,
-    ),
+    height:
+      type === 'funnel'
+        ? positive(props.height)
+          ? props.height
+          : Math.max(1, rows) * FUNNEL_ROW
+        : chartHeight(
+            props.height,
+            type === 'radar' ? RADAR_HEIGHT : DEFAULT_HEIGHT,
+            horizontal ? rows : 0,
+          ),
   };
 }
 
@@ -171,13 +187,27 @@ export function donutCaption(series: SeriesInput[]): string {
   return typeof first?.label === 'string' ? first.label : '';
 }
 
+const digitsOf = (value: number) =>
+  value !== 0 && Math.abs(value) < 1
+    ? { maximumSignificantDigits: 3 }
+    : { maximumFractionDigits: 3 };
+
 export function formatValue(value: number, locale?: string, signed = false): string {
-  const small = value !== 0 && Math.abs(value) < 1;
   return value.toLocaleString(locale, {
-    ...(small ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 3 }),
+    ...digitsOf(value),
     signDisplay: signed ? 'exceptZero' : 'auto',
   });
 }
+
+const grouped = (value: number) => Math.abs(value) >= 10_000;
+
+export const formatCoordinate = (value: number, locale?: string): string =>
+  value.toLocaleString(locale, { ...digitsOf(value), useGrouping: grouped(value) });
+
+export const formatShare = (share: number | null, locale?: string): string =>
+  share === null
+    ? '–'
+    : share.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 });
 
 export function optionalNumber(value: unknown): number | null {
   const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
@@ -212,13 +242,24 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
   return ticks;
 }
 
+const stepDigits = (step: number) => Math.min(20, Math.max(1, -Math.floor(Math.log10(step))));
+
 function tickFormat(step: number, locale: string | undefined) {
-  const digits = Math.min(20, Math.max(1, -Math.floor(Math.log10(step))));
   const format = new Intl.NumberFormat(locale, {
     notation: 'compact',
-    maximumFractionDigits: digits,
+    maximumFractionDigits: stepDigits(step),
   });
   return (value: number) => format.format(value);
+}
+
+function rangeLabels(ticks: number[], locale: string | undefined): string[] {
+  const step = ticks[1]! - ticks[0]!;
+  const compact = ticks.map(tickFormat(step, locale));
+  if (new Set(compact).size === compact.length) return compact;
+  const digits = stepDigits(step);
+  return ticks.map((tick) =>
+    tick.toLocaleString(locale, { maximumFractionDigits: digits, useGrouping: grouped(tick) }),
+  );
 }
 
 const clampValue = (value: number) =>
@@ -246,6 +287,8 @@ function longest(labels: string[]): number {
 }
 
 const labelWidth = (chars: number) => chars * LABEL_CHAR_WIDTH + 12;
+
+const halfTick = (label: string) => (longest([label]) * LABEL_CHAR_WIDTH) / 2;
 
 export const labelColumnWidth = (labels: string[], width: number) =>
   Math.min(labelWidth(longest(labels)), width * LABEL_SHARE);
@@ -293,6 +336,22 @@ function valueTicks(endpoints: number[], locale: string | undefined) {
   };
 }
 
+function rangeTicks(values: number[], locale: string | undefined) {
+  let min = values[0] ?? 0;
+  let max = values[0] ?? 0;
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  const ticks = niceTicks(min, max);
+  return {
+    ticks,
+    labels: rangeLabels(ticks, locale),
+    low: ticks[0]!,
+    high: ticks[ticks.length - 1]!,
+  };
+}
+
 export function cartesianLayout({
   type,
   stacked = false,
@@ -326,7 +385,6 @@ export function cartesianLayout({
     ranges.flatMap((range) => range.map(([, to]) => to)),
     locale,
   );
-  const halfTick = (label: string) => (longest([label]) * LABEL_CHAR_WIDTH) / 2;
   const left = horizontal
     ? Math.max(labelColumnWidth(labels, width), halfTick(tickLabels[0]!))
     : labelWidth(longest(tickLabels));
@@ -780,4 +838,280 @@ export function radarLayout({
       return { color: item.color, path: closedPath(points), points };
     }),
   };
+}
+
+export interface FunnelText {
+  content: string;
+  x: number;
+  y: number;
+  width: number;
+  inside: boolean;
+}
+
+export interface FunnelStage {
+  label: string;
+  value: number | null;
+  ofFirst: number | null;
+  ofPrevious: number | null;
+  bar: Bar | null;
+  rect: Rect;
+  text: FunnelText;
+}
+
+const FUNNEL_GAP = 4;
+const TEXT_PADDING = 8;
+const TEXT_HEIGHT = 16;
+
+const shareOf = (value: number | null, base: number | null) =>
+  value === null || base === null || base <= 0 ? null : value / base;
+
+export function funnelLayout({
+  labels,
+  values,
+  color,
+  width,
+  height,
+  locale,
+}: {
+  labels: string[];
+  values: (number | null)[];
+  color: ChartColor;
+  width: number;
+  height: number;
+  locale?: string;
+}): FunnelStage[] {
+  const stages = labels.map((_, i) => {
+    const value = values[i] ?? null;
+    return value !== null && value >= 0 ? value : null;
+  });
+  let peak = 0;
+  for (const value of stages) peak = Math.max(peak, value ?? 0);
+  const band = height / Math.max(labels.length, 1);
+  const thickness = Math.max(1, band - FUNNEL_GAP);
+  const radius = Math.min(4, thickness / 4);
+  const cx = width / 2;
+  const first = stages[0] ?? null;
+
+  return labels.map((label, i): FunnelStage => {
+    const value = stages[i] ?? null;
+    const top = band * i;
+    const length =
+      value === null ? 0 : value > 0 ? Math.max(ZERO_STEP, (value / peak) * width) : ZERO_STEP;
+    const bar: Bar | null =
+      value === null
+        ? null
+        : {
+            x: cx - length / 2,
+            y: top + (band - thickness) / 2,
+            width: length,
+            height: thickness,
+            radius: value > 0 ? radius : 0,
+            color,
+          };
+    const ofFirst = shareOf(value, first);
+    const content =
+      value === null
+        ? label
+        : [label, formatValue(value, locale), formatShare(ofFirst, locale)]
+            .filter((part) => part !== '')
+            .join(' · ');
+    const needed = longest([content]) * LABEL_CHAR_WIDTH + 2 * TEXT_PADDING;
+    const outsideX = cx + length / 2 + TEXT_PADDING;
+    const outside = Math.max(0, width - outsideX);
+    const inside = bar !== null && (needed <= bar.width || bar.width - 2 * TEXT_PADDING > outside);
+    return {
+      label,
+      value,
+      ofFirst,
+      ofPrevious: i === 0 ? null : shareOf(value, stages[i - 1] ?? null),
+      bar,
+      rect: { x: 0, y: top, width, height: band },
+      text: {
+        content,
+        x: inside ? bar.x : outsideX,
+        y: top + band / 2 - TEXT_HEIGHT / 2,
+        width: inside ? bar.width : outside,
+        inside,
+      },
+    };
+  });
+}
+
+export interface WaffleItem {
+  row: number;
+  label: string;
+  value: number;
+  share: number;
+  color: ChartColor;
+  cells: number;
+}
+
+export interface WaffleCell {
+  x: number;
+  y: number;
+  size: number;
+  item: number | null;
+}
+
+export interface WaffleLayout {
+  items: WaffleItem[];
+  cells: WaffleCell[];
+}
+
+const WAFFLE_SIDE = 10;
+const WAFFLE_CELLS = WAFFLE_SIDE * WAFFLE_SIDE;
+const WAFFLE_GAP = 3;
+
+export function waffleCounts(values: number[], max: number | null): number[] {
+  const parts = values.map((value) => (Number.isFinite(value) && value > 0 ? value : 0));
+  let peak = 0;
+  for (const part of parts) peak = Math.max(peak, part);
+  if (peak === 0) return parts.map(() => 0);
+  const scaled = parts.map((part) => part / peak);
+  const sum = scaled.reduce((total, part) => total + part, 0);
+  const base = max === null ? sum : Math.max(max / peak, sum);
+  const quotas = scaled.map((part) => (part / base) * WAFFLE_CELLS);
+  const counts = quotas.map(Math.floor);
+  let rest =
+    Math.min(WAFFLE_CELLS, Math.round((sum / base) * WAFFLE_CELLS)) -
+    counts.reduce((total, count) => total + count, 0);
+  const order = quotas
+    .map((_, i) => i)
+    .sort((a, b) => quotas[b]! - counts[b]! - (quotas[a]! - counts[a]!) || a - b);
+  for (const i of order) {
+    if (rest <= 0) break;
+    if (quotas[i] === 0) continue;
+    counts[i]!++;
+    rest--;
+  }
+  return counts;
+}
+
+export function waffleLayout({
+  labels,
+  values,
+  max,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: number[];
+  max: number | null;
+  width: number;
+  height: number;
+}): WaffleLayout {
+  const counts = waffleCounts(values, max);
+  const positives = values.map((value) => (Number.isFinite(value) && value > 0 ? value : 0));
+  const sum = Math.min(
+    Number.MAX_VALUE,
+    positives.reduce((total, value) => total + value, 0),
+  );
+  const base = max === null ? sum : Math.max(max, sum);
+  let index = 0;
+  const items = positives.flatMap((value, row): WaffleItem[] =>
+    value > 0
+      ? [
+          {
+            row,
+            label: labels[row] ?? '',
+            value,
+            share: value / base,
+            color: chartColors[index++ % chartColors.length]!,
+            cells: counts[row] ?? 0,
+          },
+        ]
+      : [],
+  );
+  const owners = items.flatMap((item, i) => new Array<number>(item.cells).fill(i));
+  const side = Math.max(0, Math.min(width, height));
+  const size = Math.max(0, (side - WAFFLE_GAP * (WAFFLE_SIDE - 1)) / WAFFLE_SIDE);
+  const left = (width - side) / 2;
+  const top = (height - side) / 2;
+  return {
+    items,
+    cells: Array.from({ length: WAFFLE_CELLS }, (_, k): WaffleCell => ({
+      x: left + (k % WAFFLE_SIDE) * (size + WAFFLE_GAP),
+      y: top + Math.floor(k / WAFFLE_SIDE) * (size + WAFFLE_GAP),
+      size,
+      item: owners[k] ?? null,
+    })),
+  };
+}
+
+export interface ScatterPoint extends Point {
+  series: number;
+  row: number;
+  value: Point;
+  color: ChartColor;
+}
+
+export interface ScatterLayout {
+  plot: { left: number; top: number; width: number; height: number };
+  xTicks: { label: string; position: number }[];
+  yTicks: { label: string; position: number }[];
+  points: ScatterPoint[];
+}
+
+export function scatterLayout({
+  xs,
+  series,
+  values,
+  width,
+  height,
+  locale,
+}: {
+  xs: (number | null)[];
+  series: Series[];
+  values: (number | null)[][];
+  width: number;
+  height: number;
+  locale?: string;
+}): ScatterLayout {
+  const pairs = series.flatMap((item, s) =>
+    xs.flatMap((x, row) => {
+      const y = values[s]?.[row] ?? null;
+      return x === null || y === null
+        ? []
+        : [{ series: s, row, value: { x, y }, color: item.color }];
+    }),
+  );
+  const x = rangeTicks(
+    pairs.map((pair) => pair.value.x),
+    locale,
+  );
+  const y = rangeTicks(
+    pairs.map((pair) => pair.value.y),
+    locale,
+  );
+  const left = Math.max(labelWidth(longest(y.labels)), halfTick(x.labels[0]!));
+  const right = Math.max(MARGIN.right, halfTick(x.labels[x.labels.length - 1]!));
+  const plot = {
+    left,
+    top: MARGIN.top,
+    width: Math.max(0, width - left - right),
+    height: Math.max(0, height - MARGIN.top - MARGIN.bottom),
+  };
+  const xOf = (value: number) =>
+    plot.left + ((value / 2 - x.low / 2) / (x.high / 2 - x.low / 2)) * plot.width;
+  const yOf = (value: number) =>
+    plot.top + ((y.high / 2 - value / 2) / (y.high / 2 - y.low / 2)) * plot.height;
+  return {
+    plot,
+    xTicks: x.ticks.map((tick, i) => ({ label: x.labels[i]!, position: xOf(tick) })),
+    yTicks: y.ticks.map((tick, i) => ({ label: y.labels[i]!, position: yOf(tick) })),
+    points: pairs.map((pair) => ({ ...pair, x: xOf(pair.value.x), y: yOf(pair.value.y) })),
+  };
+}
+
+export function nearestPoint(points: Point[], at: Point, reach: number): number | null {
+  let best: number | null = null;
+  let distance = reach;
+  points.forEach((point, i) => {
+    const d = Math.hypot(point.x - at.x, point.y - at.y);
+    if (d <= distance) {
+      best = i;
+      distance = d;
+    }
+  });
+  return best;
 }

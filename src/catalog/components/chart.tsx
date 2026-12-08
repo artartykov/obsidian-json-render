@@ -7,13 +7,19 @@ import {
   chartSettings,
   donutCaption,
   donutCenter,
+  formatCoordinate,
+  formatShare,
   formatValue,
+  funnelLayout,
   labelValue,
+  nearestPoint,
   numberValue,
   optionalNumber,
   pieLayout,
   radarLayout,
   resolveSeries,
+  scatterLayout,
+  waffleLayout,
   waterfallLayout,
   waterfallSteps,
   type CartesianLayout,
@@ -23,6 +29,7 @@ import {
 } from '../chart-layout';
 import { defineComponent } from '../define-component';
 import { records } from '../records';
+import { cn } from '../ui/cn';
 import { useWidth } from '../use-width';
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -48,8 +55,8 @@ const TOOLTIP_WIDTH = 136;
 
 interface TipRow {
   label: string;
-  value: number;
-  color: ChartColor;
+  value: number | string;
+  color?: ChartColor;
   signed?: boolean;
 }
 
@@ -80,10 +87,12 @@ const Tooltip = ({
     {title && <div className="font-medium">{title}</div>}
     {rows.map((row, i) => (
       <div key={i} className="flex items-center gap-2">
-        <Swatch color={row.color} />
+        {row.color && <Swatch color={row.color} />}
         <span className="text-muted-foreground">{row.label}</span>
         <span className="ml-auto pl-2 font-mono font-medium tabular-nums">
-          {formatValue(row.value, undefined, row.signed)}
+          {typeof row.value === 'string'
+            ? row.value
+            : formatValue(row.value, undefined, row.signed)}
         </span>
       </div>
     ))}
@@ -475,6 +484,257 @@ function RadarChart({
   );
 }
 
+function FunnelChart({
+  labels,
+  values,
+  series,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: (number | null)[];
+  series: Series | undefined;
+  width: number;
+  height: number;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  const stages = funnelLayout({ labels, values, color: series?.color ?? 'blue', width, height });
+  const current = active === null ? undefined : stages[active];
+  const anchor = current?.bar ? current.bar.x + current.bar.width : width / 2;
+
+  return (
+    <div className="relative" style={{ height }} onMouseLeave={() => setActive(null)}>
+      <svg width={width} height={height} className="absolute inset-0">
+        {current && <rect {...current.rect} className="fill-muted" />}
+        {stages.map(
+          (stage, i) =>
+            stage.bar && (
+              <rect
+                key={i}
+                x={stage.bar.x}
+                y={stage.bar.y}
+                width={stage.bar.width}
+                height={stage.bar.height}
+                rx={stage.bar.radius}
+                fill={colorVar(stage.bar.color)}
+              />
+            ),
+        )}
+        {stages.map((stage, i) => (
+          <rect key={i} {...stage.rect} fill="transparent" onMouseEnter={() => setActive(i)} />
+        ))}
+      </svg>
+      {stages.map((stage, i) => (
+        <div
+          key={i}
+          className={cn(
+            'pointer-events-none absolute truncate text-xs leading-4',
+            stage.text.inside ? 'px-2 text-center font-medium text-white' : 'text-muted-foreground',
+          )}
+          style={{ left: stage.text.x, top: stage.text.y, width: stage.text.width }}
+        >
+          {stage.text.content}
+        </div>
+      ))}
+      {current && (
+        <Tooltip
+          title={current.label}
+          rows={
+            current.value === null
+              ? []
+              : [
+                  {
+                    label: series?.label ?? '',
+                    value: current.value,
+                    color: series?.color ?? 'blue',
+                  },
+                  ...(active === 0
+                    ? []
+                    : [
+                        { label: 'Of first', value: formatShare(current.ofFirst) },
+                        { label: 'Of previous', value: formatShare(current.ofPrevious) },
+                      ]),
+                ]
+          }
+          x={anchor}
+          y={current.rect.y}
+          toLeft={outwardToLeft(anchor, width / 2, width)}
+          width={width}
+        />
+      )}
+    </div>
+  );
+}
+
+const SCATTER_REACH = 12;
+
+function ScatterChart({
+  xs,
+  xLabel,
+  series,
+  values,
+  width,
+  height,
+}: {
+  xs: (number | null)[];
+  xLabel: string;
+  series: Series[];
+  values: (number | null)[][];
+  width: number;
+  height: number;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  const layout = scatterLayout({ xs, series, values, width, height });
+  const { plot } = layout;
+  const current = active === null ? undefined : layout.points[active];
+
+  return (
+    <div
+      className="relative"
+      style={{ height }}
+      onMouseMove={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setActive(
+          nearestPoint(
+            layout.points,
+            { x: event.clientX - box.left, y: event.clientY - box.top },
+            SCATTER_REACH,
+          ),
+        );
+      }}
+      onMouseLeave={() => setActive(null)}
+    >
+      <svg width={width} height={height} className="absolute inset-0 overflow-visible">
+        {layout.yTicks.map((tick, i) => (
+          <line
+            key={`y${i}`}
+            x1={plot.left}
+            x2={plot.left + plot.width}
+            y1={tick.position}
+            y2={tick.position}
+            className="stroke-border"
+          />
+        ))}
+        {layout.xTicks.map((tick, i) => (
+          <line
+            key={`x${i}`}
+            x1={tick.position}
+            x2={tick.position}
+            y1={plot.top}
+            y2={plot.top + plot.height}
+            className="stroke-border"
+          />
+        ))}
+        {layout.points.map((point, i) => (
+          <circle
+            key={i}
+            cx={point.x}
+            cy={point.y}
+            r={active === i ? 5 : 4}
+            fill={colorVar(point.color)}
+            fillOpacity={active === i ? 1 : 0.8}
+            className={active === i ? 'stroke-background' : undefined}
+            strokeWidth={active === i ? 2 : 0}
+          />
+        ))}
+      </svg>
+      {layout.yTicks.map((tick, i) => (
+        <div
+          key={`y${i}`}
+          className="pointer-events-none absolute whitespace-nowrap text-right text-xs leading-4 text-muted-foreground"
+          style={{ left: 0, width: plot.left - 8, top: tick.position - 8 }}
+        >
+          {tick.label}
+        </div>
+      ))}
+      {layout.xTicks.map((tick, i) => (
+        <div
+          key={`x${i}`}
+          className="pointer-events-none absolute whitespace-nowrap text-center text-xs leading-4 text-muted-foreground"
+          style={{ left: tick.position - 40, width: 80, top: plot.top + plot.height + 6 }}
+        >
+          {tick.label}
+        </div>
+      ))}
+      {current && (
+        <Tooltip
+          title=""
+          rows={[
+            { label: xLabel, value: formatCoordinate(current.value.x) },
+            {
+              label: series[current.series]?.label ?? '',
+              value: formatCoordinate(current.value.y),
+              color: current.color,
+            },
+          ]}
+          x={current.x}
+          y={current.y}
+          toLeft={current.x > width / 2}
+          width={width}
+        />
+      )}
+    </div>
+  );
+}
+
+function WaffleChart({
+  labels,
+  values,
+  max,
+  label,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: number[];
+  max: number | null;
+  label: string;
+  width: number;
+  height: number;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  const layout = waffleLayout({ labels, values, max, width, height });
+  const cell = active === null ? undefined : layout.cells[active];
+  const item = cell?.item === null || cell === undefined ? undefined : layout.items[cell.item];
+
+  return (
+    <div className="relative" style={{ height }} onMouseLeave={() => setActive(null)}>
+      <svg width={width} height={height} className="absolute inset-0">
+        {layout.cells.map((current, i) => {
+          const owner = current.item === null ? undefined : layout.items[current.item];
+          return (
+            <rect
+              key={i}
+              x={current.x}
+              y={current.y}
+              width={current.size}
+              height={current.size}
+              rx={Math.min(3, current.size / 4)}
+              className={owner ? undefined : 'fill-muted'}
+              fill={owner ? colorVar(owner.color) : undefined}
+              fillOpacity={owner && item && owner !== item ? 0.6 : 1}
+              onMouseEnter={() => setActive(i)}
+            />
+          );
+        })}
+      </svg>
+      {cell && item && (
+        <Tooltip
+          title={item.label}
+          rows={[
+            { label, value: item.value, color: item.color },
+            { label: 'Share', value: formatShare(item.share) },
+          ]}
+          x={cell.x + cell.size / 2 > width / 2 ? cell.x : cell.x + cell.size}
+          y={cell.y}
+          toLeft={cell.x + cell.size / 2 > width / 2}
+          width={width}
+        />
+      )}
+    </div>
+  );
+}
+
 function pieTooltipToLeft(x: number, cx: number, width: number, donut: boolean): boolean {
   return donut ? outwardToLeft(x, cx, width) : x > width / 2;
 }
@@ -571,7 +831,7 @@ export const Chart = defineComponent({
     height: z.number().positive().nullable(),
   }),
   description:
-    "Bar, line, area, pie, radar or waterfall chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it; a label that does not fit in the hole is hidden. series[].type ('bar' or 'line', in bar and line charts, including horizontal bars): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. type 'radar': each row is an axis around the center and each series is a filled shape, for example a life balance wheel; needs at least 3 rows. The scale runs from 0 to max (radar only) or to a round number above the largest value; negative values sit at the center and values over max on the edge, and hover shows the real values. With more than 12 rows every second axis label is hidden. type 'waterfall': each row is a change added to a running balance, from zero, so put an opening balance in the first row; only the first series is drawn. Rises are green, falls are red, a 0 is a thin line and a missing value leaves an empty slot. totalLabel (waterfall only) adds a last column from zero to the final balance with that label, in the series color. Hover shows the change and the balance as Total. Props that do not apply to the chart type are ignored. height in pixels (default: 240, radar: 320). Hover shows values.",
+    "Bar, line, area, pie, radar, waterfall, funnel, scatter or waffle chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it; a label that does not fit in the hole is hidden. series[].type ('bar' or 'line', in bar and line charts, including horizontal bars): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. type 'radar': each row is an axis around the center and each series is a filled shape, for example a life balance wheel; needs at least 3 rows. The scale runs from 0 to max or to a round number above the largest value; negative values sit at the center and values over max on the edge, and hover shows the real values. With more than 12 rows every second axis label is hidden. type 'waterfall': each row is a change added to a running balance, from zero, so put an opening balance in the first row; only the first series is drawn. Rises are green, falls are red, a 0 is a thin line and a missing value leaves an empty slot. totalLabel (waterfall only) adds a last column from zero to the final balance with that label, in the series color. Hover shows the change and the balance as Total. type 'funnel': each row is a stage, drawn top to bottom in data order as a centered bar whose width is relative to the largest value; only the first series is drawn, in its color. Each bar shows the label, the value and the share of the first stage, inside the bar or next to it when the bar is narrow. A 0 is a thin line and a negative or missing value leaves an empty slot. Hover also shows the share of the previous stage. type 'scatter': the labelKey value is the number on the x-axis and each series is a set of points with its value on the y-axis; rows where either value is not a number are skipped. Both axes fit the range of the data and do not have to start at zero. Hover shows the nearest point. Charts have no axis titles, so name the axes in a Card title or description. type 'waffle': a 10×10 grid of 100 cells split between the rows by the first series, with the 8 palette colors in order like a pie; cell counts are rounded so that they add up to the whole grid. With max (radar and waffle), the cells show value / max and the rest of the grid stays gray; values adding up to more than max fill the whole grid. Negative and missing values are skipped. Hover shows the value and its share. Props that do not apply to the chart type are ignored. height in pixels (default: 240, radar: 320, funnel: 44 per row). Hover shows values.",
   example: {
     type: 'bar',
     data: [
@@ -633,6 +893,38 @@ export const Chart = defineComponent({
             height={height}
           />
         );
+      if (type === 'funnel')
+        return (
+          <FunnelChart
+            labels={labels}
+            values={first ? rows.map((row) => optionalNumber(row[first.key])) : []}
+            series={first}
+            width={width}
+            height={height}
+          />
+        );
+      if (type === 'scatter')
+        return (
+          <ScatterChart
+            xs={rows.map((row) => optionalNumber(row[props.labelKey]))}
+            xLabel={props.labelKey}
+            series={series}
+            values={series.map((item) => rows.map((row) => optionalNumber(row[item.key])))}
+            width={width}
+            height={height}
+          />
+        );
+      if (type === 'waffle')
+        return (
+          <WaffleChart
+            labels={labels}
+            values={values[0] ?? []}
+            max={max}
+            label={first?.label ?? ''}
+            width={width}
+            height={height}
+          />
+        );
       return (
         <BarLineChart
           type={type}
@@ -654,8 +946,16 @@ export const Chart = defineComponent({
         </div>
         {type === 'pie' ? (
           <Legend items={pieLayout(labels, values[0] ?? [], 1, 1).slices} />
+        ) : type === 'waffle' ? (
+          <Legend
+            items={
+              waffleLayout({ labels, values: values[0] ?? [], max, width: 1, height: 1 }).items
+            }
+          />
         ) : (
-          type !== 'waterfall' && series.length > 1 && <Legend items={series} />
+          type !== 'waterfall' &&
+          type !== 'funnel' &&
+          series.length > 1 && <Legend items={series} />
         )}
       </div>
     );

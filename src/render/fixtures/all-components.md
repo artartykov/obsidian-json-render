@@ -65,6 +65,34 @@
       { "step": "Freelance", "amount": 1500 },
       { "step": "Fun", "amount": -300 }
     ],
+    "signup": [
+      { "stage": "Visited", "users": 4800 },
+      { "stage": "Signed up", "users": 1900 },
+      { "stage": "Activated", "users": 1100 },
+      { "stage": "Paid", "users": 260 },
+      { "stage": "Renewed", "users": 0 }
+    ],
+    "sleep": [
+      { "hours": 5.5, "focus": 4, "mood": 3 },
+      { "hours": 6, "focus": 5, "mood": 5 },
+      { "hours": 6.5, "focus": 6, "mood": 5 },
+      { "hours": 7, "focus": 6, "mood": 7 },
+      { "hours": 7.5, "focus": 8, "mood": 7 },
+      { "hours": 8, "focus": 8, "mood": 8 },
+      { "hours": 8.5, "focus": 7, "mood": 9 },
+      { "hours": 9, "focus": 6, "mood": 8 }
+    ],
+    "time": [
+      { "activity": "Work", "hours": 45 },
+      { "activity": "Sleep", "hours": 56 },
+      { "activity": "Family", "hours": 30 },
+      { "activity": "Sport", "hours": 6 },
+      { "activity": "Reading", "hours": 5 }
+    ],
+    "savings": [
+      { "goal": "Saved", "amount": 3700 },
+      { "goal": "Pledged", "amount": 1200 }
+    ],
     "activity": [
       { "date": "2026-01-01", "value": 2 }, { "date": "2026-01-02", "value": 1 }, { "date": "2026-01-04", "value": 4 }, { "date": "2026-01-05", "value": 2 },
       { "date": "2026-01-07", "value": 1 }, { "date": "2026-01-09", "value": 1 }, { "date": "2026-01-10", "value": 1 }, { "date": "2026-01-11", "value": 1 },
@@ -102,7 +130,7 @@
     ]
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "chartStacked", "chartHorizontal", "chartDonut", "chartComposed", "chartRadar", "chartWaterfall", "gauges", "sparkline", "heatmap", "gantt", "avatars", "alerts", "progress", "progressMax", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
+    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "chartStacked", "chartHorizontal", "chartDonut", "chartComposed", "chartRadar", "chartWaterfall", "chartFunnel", "chartScatter", "chartWaffle", "chartWaffleMax", "gauges", "sparkline", "heatmap", "gantt", "avatars", "alerts", "progress", "progressMax", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
     "heading": { "type": "Heading", "props": { "text": "All components 🍅", "level": "h1" } },
     "text": { "type": "Text", "props": { "text": "Plain text that checks line wrapping in a long sentence with several words.", "variant": "muted" } },
     "badges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm" }, "children": ["b1", "b2", "b3", "b4"] },
@@ -137,6 +165,10 @@
     "chartComposed": { "type": "Chart", "props": { "data": { "$state": "/weeks" }, "labelKey": "week", "stacked": true, "series": [{ "key": "work", "label": "Work" }, { "key": "study", "label": "Study" }, { "key": "target", "label": "Target", "type": "line", "color": "red" }], "height": 200 } },
     "chartRadar": { "type": "Chart", "props": { "type": "radar", "max": 10, "data": { "$state": "/balance" }, "labelKey": "area", "series": [{ "key": "now", "label": "Now" }, { "key": "goal", "label": "Goal", "color": "green" }] } },
     "chartWaterfall": { "type": "Chart", "props": { "type": "waterfall", "totalLabel": "End of month", "data": { "$state": "/budget" }, "labelKey": "step", "series": [{ "key": "amount", "label": "Amount" }] } },
+    "chartFunnel": { "type": "Chart", "props": { "type": "funnel", "data": { "$state": "/signup" }, "labelKey": "stage", "series": [{ "key": "users", "label": "Users", "color": "purple" }] } },
+    "chartScatter": { "type": "Chart", "props": { "type": "scatter", "data": { "$state": "/sleep" }, "labelKey": "hours", "series": [{ "key": "focus", "label": "Focus" }, { "key": "mood", "label": "Mood", "color": "orange" }], "height": 200 } },
+    "chartWaffle": { "type": "Chart", "props": { "type": "waffle", "data": { "$state": "/time" }, "labelKey": "activity", "series": [{ "key": "hours", "label": "Hours" }], "height": 200 } },
+    "chartWaffleMax": { "type": "Chart", "props": { "type": "waffle", "max": 10000, "data": { "$state": "/savings" }, "labelKey": "goal", "series": [{ "key": "amount", "label": "Amount" }], "height": 160 } },
     "gauges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "lg", "align": "end" }, "children": ["gaugeRing", "gaugeHalf", "gaugeOver", "gaugeEmpty"] },
     "gaugeRing": { "type": "Gauge", "props": { "value": 7, "max": 10, "label": "Books this year" } },
     "gaugeHalf": { "type": "Gauge", "props": { "value": 68, "shape": "semicircle", "format": "percent", "label": "Budget used", "color": "green" } },

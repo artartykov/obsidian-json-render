@@ -1,7 +1,9 @@
 import {
   cartesianLayout,
-  chartHeight,
-  chartType,
+  chartSettings,
+  donutCaption,
+  donutCenter,
+  formatValue,
   labelValue,
   numberValue,
   pieLayout,
@@ -34,29 +36,57 @@ const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) =>
 
 export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, { width }) => {
   const rows = records(props.data);
-  const series = resolveSeries(records(props.series));
+  const inputs = records(props.series);
+  const series = resolveSeries(inputs);
   const labelKey = typeof props.labelKey === 'string' ? props.labelKey : '';
   const labels = rows.map((row) => labelValue(row[labelKey]));
   const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
-  const height = chartHeight(props.height);
-  const type = chartType(props.type);
+  const { type, stacked, horizontal, donut, height } = chartSettings(props, rows.length);
 
   if (type === 'pie') {
-    const layout = pieLayout(labels, values[0] ?? [], height, height);
+    const layout = pieLayout(labels, values[0] ?? [], height, height, donut);
+    const centerLabel = donutCaption(inputs);
+    const total = formatValue(layout.total, 'en-US');
+    const center = donut && layout.total > 0 ? donutCenter(layout.hole, total, centerLabel) : null;
     return (
       <div tw="flex flex-col w-full">
         <div style={{ height }} tw="flex w-full justify-center">
-          <svg width={height} height={height} viewBox={`0 0 ${height} ${height}`}>
-            {layout.slices.map((slice, i) => (
-              <path
-                key={i}
-                d={slice.path}
-                fill={chartColorValues[slice.color]}
-                stroke={colors.background}
-                strokeWidth={2}
-              />
-            ))}
-          </svg>
+          <div style={{ width: height, height, position: 'relative' }} tw="flex">
+            <svg width={height} height={height} viewBox={`0 0 ${height} ${height}`}>
+              {layout.slices.map((slice, i) => (
+                <path
+                  key={i}
+                  d={slice.path}
+                  fill={chartColorValues[slice.color]}
+                  stroke={colors.background}
+                  strokeWidth={2}
+                />
+              ))}
+            </svg>
+            {center && (
+              <div
+                style={{ position: 'absolute', left: 0, top: 0, width: height, height }}
+                tw="flex flex-col items-center justify-center"
+              >
+                <span style={{ fontSize: center.fontSize, lineHeight: 1.4 }} tw="font-semibold">
+                  {total}
+                </span>
+                {center.caption && (
+                  <span
+                    style={{
+                      maxWidth: center.width,
+                      overflow: 'hidden',
+                      whiteSpace: 'nowrap',
+                      textOverflow: 'ellipsis',
+                    }}
+                    tw="text-xs text-muted-foreground"
+                  >
+                    {centerLabel}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         <Legend items={layout.slices} />
       </div>
@@ -65,6 +95,8 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
 
   const layout = cartesianLayout({
     type,
+    stacked,
+    horizontal,
     labels,
     series,
     values,
@@ -84,16 +116,27 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
           preserveAspectRatio="none"
           style={{ position: 'absolute', left: 0, top: 0 }}
         >
-          {layout.yTicks.map((tick, i) => (
-            <line
-              key={i}
-              x1={plot.left}
-              x2={plot.left + plot.width}
-              y1={tick.y}
-              y2={tick.y}
-              stroke={colors.border}
-            />
-          ))}
+          {layout.ticks.map((tick, i) =>
+            horizontal ? (
+              <line
+                key={i}
+                x1={tick.position}
+                x2={tick.position}
+                y1={plot.top}
+                y2={plot.top + plot.height}
+                stroke={colors.border}
+              />
+            ) : (
+              <line
+                key={i}
+                x1={plot.left}
+                x2={plot.left + plot.width}
+                y1={tick.position}
+                y2={tick.position}
+                stroke={colors.border}
+              />
+            ),
+          )}
           {layout.bars.map((bar, i) => (
             <rect
               key={i}
@@ -101,7 +144,7 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
               y={bar.y}
               width={bar.width}
               height={bar.height}
-              rx={Math.min(4, bar.width / 4)}
+              rx={bar.radius}
               fill={chartColorValues[bar.color]}
             />
           ))}
@@ -136,37 +179,71 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
             ) : null,
           )}
         </svg>
-        {layout.yTicks.map((tick, i) => (
-          <div
-            key={i}
-            style={{
-              position: 'absolute',
-              left: 0,
-              width: percent(plot.left - 8, width),
-              top: tick.y - 8,
-              height: 16,
-            }}
-            tw="flex justify-end text-xs text-muted-foreground"
-          >
-            {tick.label}
-          </div>
-        ))}
-        {layout.categories.map((category, i) => (
-          <div
-            key={i}
-            style={{
-              position: 'absolute',
-              left: percent(category.x - category.band / 2, width),
-              width: percent(category.band, width),
-              top: plot.top + plot.height + 6,
-              height: 16,
-              overflow: 'hidden',
-            }}
-            tw="flex justify-center text-xs text-muted-foreground"
-          >
-            {category.label}
-          </div>
-        ))}
+        {layout.ticks.map((tick, i) =>
+          horizontal ? (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                left: percent(tick.position - 40, width),
+                width: percent(80, width),
+                top: plot.top + plot.height + 6,
+                height: 16,
+              }}
+              tw="flex justify-center text-xs text-muted-foreground"
+            >
+              {tick.label}
+            </div>
+          ) : (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                left: 0,
+                width: percent(plot.left - 8, width),
+                top: tick.position - 8,
+                height: 16,
+              }}
+              tw="flex justify-end text-xs text-muted-foreground"
+            >
+              {tick.label}
+            </div>
+          ),
+        )}
+        {layout.categories.map((category, i) =>
+          horizontal ? (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                left: 0,
+                width: percent(plot.left - 8, width),
+                top: category.center - 8,
+                height: 16,
+              }}
+              tw="flex justify-end text-xs text-muted-foreground"
+            >
+              <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                {category.label}
+              </span>
+            </div>
+          ) : (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                left: percent(category.rect.x, width),
+                width: percent(category.rect.width, width),
+                top: plot.top + plot.height + 6,
+                height: 16,
+                overflow: 'hidden',
+              }}
+              tw="flex justify-center text-xs text-muted-foreground"
+            >
+              {category.label}
+            </div>
+          ),
+        )}
       </div>
       {series.length > 1 && <Legend items={series} />}
     </div>

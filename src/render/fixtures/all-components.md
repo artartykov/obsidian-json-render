@@ -27,10 +27,28 @@
       { "month": "Mar", "income": 130, "spent": 110 },
       { "month": "Apr", "income": 170, "spent": 90 },
       { "month": "May", "income": 1600, "spent": 1250 }
+    ],
+    "cashflow": [
+      { "month": "Jan", "salary": 300, "side": 80, "spent": -220 },
+      { "month": "Feb", "salary": 300, "side": 40, "spent": -310 },
+      { "month": "Mar", "salary": 320, "side": 120, "spent": -260 },
+      { "month": "Apr", "salary": 320, "side": 0, "spent": -380 }
+    ],
+    "spending": [
+      { "category": "Rent", "planned": 900, "extra": 0 },
+      { "category": "Groceries", "planned": 400, "extra": 60 },
+      { "category": "Restaurants, cafes and takeaway coffee", "planned": 150, "extra": 90 },
+      { "category": "Transport", "planned": 120, "extra": 20 }
+    ],
+    "weeks": [
+      { "week": "W1", "work": 32, "study": 6, "target": 40 },
+      { "week": "W2", "work": 36, "study": 4, "target": 40 },
+      { "week": "W3", "work": 28, "study": 10, "target": 42 },
+      { "week": "W4", "work": 38, "study": 8, "target": 42 }
     ]
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
+    "root": { "type": "Stack", "props": { "gap": "lg" }, "children": ["heading", "text", "badges", "badgeCard", "grid", "sep", "tabs", "accordion", "collapsible", "carousel", "table", "dataTable", "chartBar", "chartLine", "chartArea", "chartPie", "chartStacked", "chartHorizontal", "chartDonut", "chartComposed", "avatars", "alerts", "progress", "skeletons", "spinner", "overlays", "form", "pickers", "toggles", "pagination", "images", "dialog", "drawer"] },
     "heading": { "type": "Heading", "props": { "text": "All components 🍅", "level": "h1" } },
     "text": { "type": "Text", "props": { "text": "Plain text that checks line wrapping in a long sentence with several words.", "variant": "muted" } },
     "badges": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm" }, "children": ["b1", "b2", "b3", "b4"] },
@@ -59,6 +77,10 @@
     "chartArea": { "type": "Card", "props": { "title": "Area in a card" }, "children": ["chartAreaInner"] },
     "chartAreaInner": { "type": "Chart", "props": { "type": "area", "data": { "$state": "/months" }, "labelKey": "month", "series": [{ "key": "spent", "label": "Spent", "color": "purple" }], "height": 160 } },
     "chartPie": { "type": "Chart", "props": { "type": "pie", "data": { "$state": "/books" }, "labelKey": "title", "series": [{ "key": "pages" }], "height": 160 } },
+    "chartStacked": { "type": "Chart", "props": { "stacked": true, "data": { "$state": "/cashflow" }, "labelKey": "month", "series": [{ "key": "salary", "label": "Salary" }, { "key": "side", "label": "Side jobs" }, { "key": "spent", "label": "Spent", "color": "red" }], "height": 200 } },
+    "chartHorizontal": { "type": "Chart", "props": { "orientation": "horizontal", "stacked": true, "data": { "$state": "/spending" }, "labelKey": "category", "series": [{ "key": "planned", "label": "Planned" }, { "key": "extra", "label": "Extra", "color": "orange" }] } },
+    "chartDonut": { "type": "Chart", "props": { "type": "pie", "donut": true, "data": { "$state": "/books" }, "labelKey": "title", "series": [{ "key": "pages", "label": "Pages" }], "height": 160 } },
+    "chartComposed": { "type": "Chart", "props": { "data": { "$state": "/weeks" }, "labelKey": "week", "stacked": true, "series": [{ "key": "work", "label": "Work" }, { "key": "study", "label": "Study" }, { "key": "target", "label": "Target", "type": "line", "color": "red" }], "height": 200 } },
     "avatars": { "type": "Stack", "props": { "direction": "horizontal", "gap": "sm", "align": "center" }, "children": ["a1", "a2", "a3"] },
     "a1": { "type": "Avatar", "props": { "name": "Anna Ivanova", "size": "sm" } },
     "a2": { "type": "Avatar", "props": { "name": "Boris", "size": "md" } },

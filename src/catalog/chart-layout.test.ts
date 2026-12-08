@@ -640,6 +640,20 @@ describe('chart layout', () => {
     expect(niceTicks(Number.MAX_VALUE, Number.MAX_VALUE).every(Number.isFinite)).toBe(true);
   });
 
+  test('falls back to scientific scatter tick labels for tiny values', () => {
+    const layout = scatterLayout({
+      xs: [1e-22, 2e-22],
+      series: resolveSeries([{ key: 'a' }]),
+      values: [[1, 2]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const labels = layout.xTicks.map((tick) => tick.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toBe('1E-22');
+  });
+
   test('picks the nearest scatter point within reach', () => {
     const points = [
       { x: 0, y: 0 },

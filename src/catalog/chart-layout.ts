@@ -267,8 +267,12 @@ function rangeLabels(ticks: number[], locale: string | undefined): string[] {
   const compact = ticks.map(tickFormat(step, locale));
   if (new Set(compact).size === compact.length) return compact;
   const digits = stepDigits(step);
-  return ticks.map((tick) =>
+  const fixed = ticks.map((tick) =>
     tick.toLocaleString(locale, { maximumFractionDigits: digits, useGrouping: grouped(tick) }),
+  );
+  if (new Set(fixed).size === fixed.length) return fixed;
+  return ticks.map((tick) =>
+    tick.toLocaleString(locale, { notation: 'scientific', maximumSignificantDigits: 15 }),
   );
 }
 

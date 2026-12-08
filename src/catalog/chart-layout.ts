@@ -229,15 +229,25 @@ function niceStep(raw: number): number {
   return nice * magnitude;
 }
 
+const clampValue = (value: number) =>
+  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
+
+const MIN_RELATIVE_SPAN = 1e-12;
+
 export function niceTicks(min: number, max: number, count = 4): number[] {
-  const high = max === min ? min + 1 : max;
-  const step = niceStep(high / count - min / count);
-  const first = Math.floor(min / step);
+  const scale = Math.max(Math.abs(min), Math.abs(max));
+  const pad = Math.max(1, scale * MIN_RELATIVE_SPAN);
+  const tight = !(max - min > scale * MIN_RELATIVE_SPAN);
+  const fits = Number.isFinite(min + pad);
+  const low = tight && !fits ? max - pad : min;
+  const high = tight && fits ? min + pad : max;
+  const step = niceStep(high / count - low / count);
+  const digits = Math.min(17, Math.max(12, Math.ceil(Math.log10(scale / step)) + 3));
+  const first = Math.floor(low / step);
   const last = Math.ceil(high / step);
   const ticks: number[] = [];
   for (let i = first; i <= last; i++) {
-    const tick = Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, i * step));
-    ticks.push(Number(tick.toPrecision(12)));
+    ticks.push(clampValue(Number((i * step).toPrecision(digits))));
   }
   return ticks;
 }
@@ -261,9 +271,6 @@ function rangeLabels(ticks: number[], locale: string | undefined): string[] {
     tick.toLocaleString(locale, { maximumFractionDigits: digits, useGrouping: grouped(tick) }),
   );
 }
-
-const clampValue = (value: number) =>
-  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
 
 function extent(values: number[]): [number, number] {
   let min = 0;

@@ -26,6 +26,8 @@ describe('chart layout', () => {
     [0, 0.7, [0, 0.2, 0.4, 0.6, 0.8]],
     [-30, 50, [-40, -20, 0, 20, 40, 60]],
     [5, 5, [5, 5.5, 6]],
+    [1e12, 1e12 + 2, [1e12, 1e12 + 0.5, 1e12 + 1, 1e12 + 1.5, 1e12 + 2]],
+    [1e17, 1e17, [1e17, 1e17 + 5e4, 1e17 + 1e5]],
   ])('picks round ticks from %d to %d', (min, max, ticks) => {
     expect(niceTicks(min, max)).toEqual(ticks);
   });
@@ -598,6 +600,23 @@ describe('chart layout', () => {
     const labels = layout.xTicks.map((tick) => tick.label);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels[0]).toBe('10,000');
+  });
+
+  test('keeps scatter points finite for a small range far from zero', () => {
+    const layout = scatterLayout({
+      xs: [1e12, 1e12 + 2],
+      series: resolveSeries([{ key: 'a' }]),
+      values: [[1, 2]],
+      width: 400,
+      height: 200,
+      locale: 'en-US',
+    });
+    const { plot } = layout;
+    const [first, last] = layout.points;
+    expect(first!.x).toBeCloseTo(plot.left);
+    expect(last!.x).toBeCloseTo(plot.left + plot.width);
+    expect(layout.xTicks.every((tick) => Number.isFinite(tick.position))).toBe(true);
+    expect(niceTicks(Number.MAX_VALUE, Number.MAX_VALUE).every(Number.isFinite)).toBe(true);
   });
 
   test('picks the nearest scatter point within reach', () => {

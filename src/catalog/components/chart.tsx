@@ -3,15 +3,22 @@ import { z } from 'zod';
 import {
   cartesianLayout,
   chartColorSchema,
+  chartTypes,
   chartSettings,
   donutCaption,
   donutCenter,
   formatValue,
   labelValue,
   numberValue,
+  optionalNumber,
   pieLayout,
+  radarLayout,
   resolveSeries,
+  waterfallLayout,
+  waterfallSteps,
+  type CartesianLayout,
   type ChartColor,
+  type Connector,
   type Series,
 } from '../chart-layout';
 import { defineComponent } from '../define-component';
@@ -39,6 +46,19 @@ const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) =>
 
 const TOOLTIP_WIDTH = 136;
 
+interface TipRow {
+  label: string;
+  value: number;
+  color: ChartColor;
+  signed?: boolean;
+}
+
+interface Tip {
+  title: string;
+  rows: TipRow[];
+  total?: number;
+}
+
 const Tooltip = ({
   title,
   rows,
@@ -47,10 +67,7 @@ const Tooltip = ({
   y,
   toLeft,
   width,
-}: {
-  title: string;
-  rows: { label: string; value: number; color: ChartColor }[];
-  total?: number;
+}: Tip & {
   x: number;
   y: number;
   toLeft: boolean;
@@ -66,7 +83,7 @@ const Tooltip = ({
         <Swatch color={row.color} />
         <span className="text-muted-foreground">{row.label}</span>
         <span className="ml-auto pl-2 font-mono font-medium tabular-nums">
-          {formatValue(row.value)}
+          {formatValue(row.value, undefined, row.signed)}
         </span>
       </div>
     ))}
@@ -82,36 +99,22 @@ const Tooltip = ({
 );
 
 function CartesianChart({
-  type,
-  stacked,
-  horizontal,
-  labels,
-  series,
-  values,
+  layout,
+  area = false,
+  connectors = [],
+  tip,
   width,
   height,
 }: {
-  type: 'bar' | 'line' | 'area';
-  stacked: boolean;
-  horizontal: boolean;
-  labels: string[];
-  series: Series[];
-  values: number[][];
+  layout: CartesianLayout;
+  area?: boolean;
+  connectors?: Connector[];
+  tip: (index: number) => Tip;
   width: number;
   height: number;
 }) {
   const [active, setActive] = useState<number | null>(null);
-  const layout = cartesianLayout({
-    type,
-    stacked,
-    horizontal,
-    labels,
-    series,
-    values,
-    width,
-    height,
-  });
-  const { plot } = layout;
+  const { plot, horizontal } = layout;
   const current = active === null ? undefined : layout.categories[active];
   const banded = layout.bars.length > 0;
 
@@ -149,6 +152,17 @@ function CartesianChart({
             className="stroke-border"
           />
         )}
+        {connectors.map((connector, i) => (
+          <line
+            key={i}
+            x1={connector.x1}
+            x2={connector.x2}
+            y1={connector.y}
+            y2={connector.y}
+            className="stroke-muted-foreground"
+            strokeDasharray="3 3"
+          />
+        ))}
         {layout.bars.map((bar, i) => (
           <rect
             key={i}
@@ -162,9 +176,7 @@ function CartesianChart({
         ))}
         {layout.lines.map((line, i) => (
           <g key={i}>
-            {type === 'area' && (
-              <path d={line.area} fill={colorVar(line.color)} fillOpacity={0.2} />
-            )}
+            {area && <path d={line.area} fill={colorVar(line.color)} fillOpacity={0.2} />}
             <path d={line.line} fill="none" stroke={colorVar(line.color)} strokeWidth={2} />
             {line.points.length === 1 && (
               <circle
@@ -234,13 +246,7 @@ function CartesianChart({
       )}
       {current && active !== null && (
         <Tooltip
-          title={labels[active] ?? ''}
-          rows={series.map((item, s) => ({
-            label: item.label,
-            value: values[s]?.[active] ?? 0,
-            color: item.color,
-          }))}
-          total={layout.totals?.[active]}
+          {...tip(active)}
           x={current.anchor.x}
           y={current.anchor.y}
           toLeft={current.anchor.x > width / 2}
@@ -251,10 +257,226 @@ function CartesianChart({
   );
 }
 
-function pieTooltipToLeft(x: number, cx: number, width: number, donut: boolean): boolean {
-  if (!donut) return x > width / 2;
+function BarLineChart({
+  type,
+  stacked,
+  horizontal,
+  labels,
+  series,
+  values,
+  width,
+  height,
+}: {
+  type: 'bar' | 'line' | 'area';
+  stacked: boolean;
+  horizontal: boolean;
+  labels: string[];
+  series: Series[];
+  values: number[][];
+  width: number;
+  height: number;
+}) {
+  const layout = cartesianLayout({
+    type,
+    stacked,
+    horizontal,
+    labels,
+    series,
+    values,
+    width,
+    height,
+  });
+  return (
+    <CartesianChart
+      layout={layout}
+      area={type === 'area'}
+      tip={(index) => ({
+        title: labels[index] ?? '',
+        rows: series.map((item, s) => ({
+          label: item.label,
+          value: values[s]?.[index] ?? 0,
+          color: item.color,
+        })),
+        total: layout.totals?.[index],
+      })}
+      width={width}
+      height={height}
+    />
+  );
+}
+
+function WaterfallChart({
+  labels,
+  values,
+  series,
+  totalLabel,
+  width,
+  height,
+}: {
+  labels: string[];
+  values: (number | null)[];
+  series: Series | undefined;
+  totalLabel: string;
+  width: number;
+  height: number;
+}) {
+  const color = series?.color ?? 'blue';
+  const layout = waterfallLayout({
+    steps: waterfallSteps(labels, values, totalLabel),
+    color,
+    width,
+    height,
+  });
+  const tip = (index: number): Tip => {
+    const step = layout.steps[index]!;
+    const change = step.change;
+    return {
+      title: step.label,
+      rows:
+        change === null
+          ? []
+          : [
+              {
+                label: series?.label ?? '',
+                value: change,
+                color: change > 0 ? 'green' : change < 0 ? 'red' : color,
+                signed: true,
+              },
+            ],
+      total: step.balance,
+    };
+  };
+  return (
+    <CartesianChart
+      layout={layout}
+      connectors={layout.connectors}
+      tip={tip}
+      width={width}
+      height={height}
+    />
+  );
+}
+
+function outwardToLeft(x: number, cx: number, width: number): boolean {
   if (x < cx) return x - 8 - TOOLTIP_WIDTH >= 0;
   return x + 8 + TOOLTIP_WIDTH > width;
+}
+
+function RadarChart({
+  labels,
+  series,
+  values,
+  max,
+  width,
+  height,
+}: {
+  labels: string[];
+  series: Series[];
+  values: number[][];
+  max: number | null;
+  width: number;
+  height: number;
+}) {
+  const [active, setActive] = useState<number | null>(null);
+  const layout = radarLayout({ labels, series, values, max, width, height });
+  if (!layout) return <div style={{ height }} />;
+  const current = active === null ? undefined : layout.axes[active];
+
+  return (
+    <div className="relative" style={{ height }} onMouseLeave={() => setActive(null)}>
+      <svg width={width} height={height} className="absolute inset-0 overflow-visible">
+        {layout.grid.map((path, i) => (
+          <path key={i} d={path} fill="none" className="stroke-border" />
+        ))}
+        {layout.axes.map((axis, i) => (
+          <line
+            key={i}
+            x1={layout.cx}
+            y1={layout.cy}
+            x2={axis.end.x}
+            y2={axis.end.y}
+            className={active === i ? 'stroke-muted-foreground' : 'stroke-border'}
+          />
+        ))}
+        {layout.shapes.map((shape, s) => (
+          <g key={s}>
+            <path
+              d={shape.path}
+              fill={colorVar(shape.color)}
+              fillOpacity={0.2}
+              stroke={colorVar(shape.color)}
+              strokeWidth={2}
+              strokeLinejoin="round"
+            />
+            {shape.points.map((point, i) => (
+              <circle
+                key={i}
+                cx={point.x}
+                cy={point.y}
+                r={active === i ? 4 : 3}
+                fill={colorVar(shape.color)}
+                className={active === i ? 'stroke-background' : undefined}
+                strokeWidth={active === i ? 2 : 0}
+              />
+            ))}
+          </g>
+        ))}
+        {layout.axes.map((axis, i) => (
+          <path
+            key={i}
+            d={axis.hover}
+            fill="transparent"
+            onMouseEnter={() => setActive(i)}
+            onMouseLeave={() => setActive(null)}
+          />
+        ))}
+      </svg>
+      {layout.ticks.map((tick, i) => (
+        <div
+          key={i}
+          className="pointer-events-none absolute whitespace-nowrap text-xs leading-4 text-muted-foreground"
+          style={{ left: tick.x, top: tick.y + 2 }}
+        >
+          {tick.label}
+        </div>
+      ))}
+      {layout.axes.map(
+        (axis, i) =>
+          axis.label && (
+            <div
+              key={i}
+              className="pointer-events-none absolute truncate text-xs leading-4 text-muted-foreground"
+              style={{
+                left: axis.label.x,
+                top: axis.label.y,
+                width: axis.label.width,
+                textAlign: axis.label.align,
+              }}
+            >
+              {axis.label.text}
+            </div>
+          ),
+      )}
+      {current && active !== null && (
+        <Tooltip
+          title={labels[active] ?? ''}
+          rows={series.map((item, s) => ({
+            label: item.label,
+            value: values[s]?.[active] ?? 0,
+            color: item.color,
+          }))}
+          x={current.end.x}
+          y={current.end.y}
+          toLeft={outwardToLeft(current.end.x, layout.cx, width)}
+          width={width}
+        />
+      )}
+    </div>
+  );
+}
+
+function pieTooltipToLeft(x: number, cx: number, width: number, donut: boolean): boolean {
+  return donut ? outwardToLeft(x, cx, width) : x > width / 2;
 }
 
 function PieChart({
@@ -330,7 +552,7 @@ function PieChart({
 
 export const Chart = defineComponent({
   props: z.object({
-    type: z.enum(['bar', 'line', 'area', 'pie']).nullable(),
+    type: z.enum(chartTypes).nullable(),
     data: z.array(z.record(z.string(), cellSchema)),
     labelKey: z.string(),
     series: z.array(
@@ -344,10 +566,12 @@ export const Chart = defineComponent({
     stacked: z.boolean().nullable(),
     orientation: z.enum(['vertical', 'horizontal']).nullable(),
     donut: z.boolean().nullable(),
+    max: z.number().positive().nullable(),
+    totalLabel: z.string().nullable(),
     height: z.number().positive().nullable(),
   }),
   description:
-    "Bar, line, area or pie chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it; a label that does not fit in the hole is hidden. series[].type ('bar' or 'line', in bar and line charts, including horizontal bars): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. Props that do not apply to the chart type are ignored. height in pixels (default: 240). Hover shows values.",
+    "Bar, line, area, pie, radar or waterfall chart (default: bar). data: array of row objects. labelKey: row key for the x-axis or slice labels. series: row keys with numeric values, one bar group, line or area each; a pie uses only the first. Series colors default to the Obsidian palette in order. Pie slices use the 8 palette colors in order, repeating after the 8th, and ignore the series color. stacked (bar and area): stack the series on top of each other, and hover shows their total. Stacked bars stack positive values up and negative values down from zero; stacked areas add values in series order. orientation: 'horizontal' (bar only) draws bars from the left with the first row on top; labels longer than 40% of the width are cut with an ellipsis, and the default height grows by 32 px per row. donut (pie only): draw a ring with the sum of values in the middle and the first series label under it; a label that does not fit in the hole is hidden. series[].type ('bar' or 'line', in bar and line charts, including horizontal bars): draw that series as bars or as a line, for example bars with a target line; with stacked, only bar series are stacked. type 'radar': each row is an axis around the center and each series is a filled shape, for example a life balance wheel; needs at least 3 rows. The scale runs from 0 to max (radar only) or to a round number above the largest value; negative values sit at the center and values over max on the edge, and hover shows the real values. With more than 12 rows every second axis label is hidden. type 'waterfall': each row is a change added to a running balance, from zero, so put an opening balance in the first row; only the first series is drawn. Rises are green, falls are red, a 0 is a thin line and a missing value leaves an empty slot. totalLabel (waterfall only) adds a last column from zero to the final balance with that label, in the series color. Hover shows the change and the balance as Total. Props that do not apply to the chart type are ignored. height in pixels (default: 240, radar: 320). Hover shows values.",
   example: {
     type: 'bar',
     data: [
@@ -368,41 +592,70 @@ export const Chart = defineComponent({
     const series = resolveSeries(inputs);
     const labels = rows.map((row) => labelValue(row[props.labelKey]));
     const values = series.map((item) => rows.map((row) => numberValue(row[item.key])));
-    const { type, stacked, horizontal, donut, height } = chartSettings(props, rows.length);
+    const { type, stacked, horizontal, donut, max, totalLabel, height } = chartSettings(
+      props,
+      rows.length,
+    );
     const first = series[0];
     const centerLabel = donutCaption(inputs);
+    const chart = (width: number) => {
+      if (type === 'pie')
+        return (
+          <PieChart
+            labels={labels}
+            values={values[0] ?? []}
+            label={first?.label ?? ''}
+            donut={donut}
+            centerLabel={centerLabel}
+            width={width}
+            height={height}
+          />
+        );
+      if (type === 'radar')
+        return (
+          <RadarChart
+            labels={labels}
+            series={series}
+            values={values}
+            max={max}
+            width={width}
+            height={height}
+          />
+        );
+      if (type === 'waterfall')
+        return (
+          <WaterfallChart
+            labels={labels}
+            values={first ? rows.map((row) => optionalNumber(row[first.key])) : []}
+            series={first}
+            totalLabel={totalLabel}
+            width={width}
+            height={height}
+          />
+        );
+      return (
+        <BarLineChart
+          type={type}
+          stacked={stacked}
+          horizontal={horizontal}
+          labels={labels}
+          series={series}
+          values={values}
+          width={width}
+          height={height}
+        />
+      );
+    };
 
     return (
       <div className="w-full">
         <div ref={ref} className="w-full" style={{ height }}>
-          {width > 0 &&
-            (type === 'pie' ? (
-              <PieChart
-                labels={labels}
-                values={values[0] ?? []}
-                label={first?.label ?? ''}
-                donut={donut}
-                centerLabel={centerLabel}
-                width={width}
-                height={height}
-              />
-            ) : (
-              <CartesianChart
-                type={type}
-                stacked={stacked}
-                horizontal={horizontal}
-                labels={labels}
-                series={series}
-                values={values}
-                width={width}
-                height={height}
-              />
-            ))}
+          {width > 0 && chart(width)}
         </div>
         {type === 'pie' ? (
           <Legend items={pieLayout(labels, values[0] ?? [], 1, 1).slices} />
         ) : (
-          series.length > 1 && <Legend items={series} />
+          type !== 'waterfall' && series.length > 1 && <Legend items={series} />
         )}
       </div>
     );

@@ -4,12 +4,15 @@ import { copyModeOf } from './mode';
 
 const HANDOFF_TIMEOUT_MS = 2000;
 
-interface Offer {
-  live: LiveBlock;
-  docId: string;
+interface Placement {
   view: HTMLElement | null;
   mode: MarkdownViewModeType | null;
   fromEditor: boolean;
+}
+
+interface Offer extends Placement {
+  live: LiveBlock;
+  docId: string;
   timer: number;
 }
 
@@ -18,16 +21,17 @@ const readingDocIds = new Set<string>();
 
 const keyOf = (sourcePath: string, source: string) => `${sourcePath}\n${source}`;
 
-function viewOf(containerEl: HTMLElement): HTMLElement | null {
-  return containerEl.closest('.workspace-leaf-content');
-}
-
-function inReadingView(containerEl: HTMLElement): boolean {
-  return containerEl.isConnected && copyModeOf(containerEl) === 'preview';
+function placementOf(containerEl: HTMLElement): Placement {
+  const mode = copyModeOf(containerEl);
+  return {
+    view: containerEl.closest('.workspace-leaf-content'),
+    mode,
+    fromEditor: !(containerEl.isConnected && mode === 'preview'),
+  };
 }
 
 export function rememberView(docId: string, containerEl: HTMLElement): void {
-  if (inReadingView(containerEl)) readingDocIds.add(docId);
+  if (!placementOf(containerEl).fromEditor) readingDocIds.add(docId);
 }
 
 export function offerHandoff(
@@ -41,11 +45,9 @@ export function offerHandoff(
   discardOffers(live);
   const key = keyOf(sourcePath, source);
   const offer: Offer = {
+    ...placementOf(containerEl),
     live,
     docId,
-    view: viewOf(containerEl),
-    mode: copyModeOf(containerEl),
-    fromEditor: !inReadingView(containerEl),
     timer: window.setTimeout(() => {
       removeOffer(key, offer);
       if (live.owner === null) live.destroy();
@@ -62,11 +64,10 @@ export function takeHandoff(
 ): LiveBlock | null {
   const key = keyOf(sourcePath, source);
   const offers = pending.get(key) ?? [];
-  const view = viewOf(containerEl);
-  const mode = copyModeOf(containerEl);
+  const placement = placementOf(containerEl);
   const offer =
     offers.find((candidate) => candidate.docId === docId) ??
-    offers.find((candidate) => takesOverMode(candidate, view, mode)) ??
+    offers.find((candidate) => takesOverMode(candidate, placement)) ??
     (readingDocIds.has(docId) ? undefined : offers.find((candidate) => candidate.fromEditor));
   if (!offer) return null;
   window.clearTimeout(offer.timer);
@@ -80,33 +81,29 @@ export function isOffered(live: LiveBlock): boolean {
   return false;
 }
 
-function takesOverMode(
-  offer: Offer,
-  view: HTMLElement | null,
-  mode: MarkdownViewModeType | null,
-): boolean {
+function takesOverMode(offer: Offer, placement: Placement): boolean {
   return (
     offer.view !== null &&
-    offer.view === view &&
+    offer.view === placement.view &&
     offer.mode !== null &&
-    mode !== null &&
-    offer.mode !== mode
+    placement.mode !== null &&
+    offer.mode !== placement.mode
   );
 }
 
 function discardOffers(live: LiveBlock): void {
   for (const [key, offers] of pending) {
-    const matches = offers.filter((offer) => offer.live === live);
-    if (matches.length === 0) continue;
-    for (const offer of matches) window.clearTimeout(offer.timer);
-    const rest = offers.filter((offer) => offer.live !== live);
-    if (rest.length > 0) pending.set(key, rest);
-    else pending.delete(key);
+    for (const offer of offers) if (offer.live === live) window.clearTimeout(offer.timer);
+    retainOffers(key, (offer) => offer.live !== live);
   }
 }
 
 function removeOffer(key: string, offer: Offer): void {
-  const rest = (pending.get(key) ?? []).filter((candidate) => candidate !== offer);
+  retainOffers(key, (candidate) => candidate !== offer);
+}
+
+function retainOffers(key: string, keep: (offer: Offer) => boolean): void {
+  const rest = (pending.get(key) ?? []).filter(keep);
   if (rest.length > 0) pending.set(key, rest);
   else pending.delete(key);
 }

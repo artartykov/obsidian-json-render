@@ -5,7 +5,6 @@ import {
   setIcon,
   type App,
   type MarkdownPostProcessorContext,
-  type MarkdownViewModeType,
 } from 'obsidian';
 import { DataSync } from '../state/data-sync';
 import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
@@ -21,7 +20,6 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   private session: Component | null = null;
   private active = false;
   private loaded = false;
-  private mode: MarkdownViewModeType | null = null;
 
   constructor(
     private readonly app: App,
@@ -34,9 +32,9 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   onload(): void {
     this.loaded = true;
-    this.mode = copyModeOf(this.containerEl);
     this.registerEvent(this.app.workspace.on('layout-change', () => this.onLayoutChange()));
-    window.setTimeout(() => this.refresh(), 0);
+    if (copyModeOf(this.containerEl) === null) this.refresh();
+    else window.setTimeout(() => this.refresh(), 0);
   }
 
   onunload(): void {
@@ -47,21 +45,22 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private onLayoutChange(): void {
-    if (this.active && !this.shown()) this.hide();
+    if (this.active) this.retireIfHidden();
     window.setTimeout(() => this.refresh(), 0);
   }
 
   private refresh(): void {
     if (!this.loaded) return;
-    if (this.active) {
-      if (!this.shown()) this.hide();
-    } else if (this.shown()) {
-      this.start();
-    }
+    if (this.active) this.retireIfHidden();
+    else if (this.shown()) this.start();
+  }
+
+  private retireIfHidden(): void {
+    if (!this.shown()) this.hide();
   }
 
   private shown(): boolean {
-    return isLiveCopy(this.mode, shownModeOf(this.app, this.containerEl));
+    return isLiveCopy(copyModeOf(this.containerEl), shownModeOf(this.app, this.containerEl));
   }
 
   private start(): void {
@@ -166,20 +165,22 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private handOff(): void {
-    const live = this.live;
-    this.live = null;
-    if (live === null || live.owner !== this) return;
-    live.owner = null;
-    if (!isOffered(live))
+    const live = this.detachLive();
+    if (live !== null && !isOffered(live))
       offerHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, this.containerEl, live);
   }
 
   private drop(): void {
+    const live = this.detachLive();
+    if (live !== null && !isOffered(live)) live.destroy();
+  }
+
+  private detachLive(): LiveBlock | null {
     const live = this.live;
     this.live = null;
-    if (live === null || live.owner !== this) return;
+    if (live === null || live.owner !== this) return null;
     live.owner = null;
-    if (!isOffered(live)) live.destroy();
+    return live;
   }
 
   private renderErrors(errors: string[]): void {

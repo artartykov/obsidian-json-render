@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { isLiveCopy } from './mode';
+import { copyModeOf, isLiveCopy } from './mode';
+
+function element(classes: string[], parent: HTMLElement | null): HTMLElement {
+  return {
+    parentElement: parent,
+    classList: { contains: (name: string) => classes.includes(name) },
+  } as unknown as HTMLElement;
+}
 
 describe('isLiveCopy', () => {
   test('runs a copy in the shown mode', () => {
@@ -12,15 +19,29 @@ describe('isLiveCopy', () => {
     expect(isLiveCopy('source', 'preview')).toBe(false);
   });
 
-  test('skips an embed whose host mode is hidden', () => {
-    const embedMode = 'source';
-    const shownMode = 'preview';
-    expect(isLiveCopy(embedMode, shownMode)).toBe(false);
-  });
-
   test('runs a copy without a tab mode', () => {
     expect(isLiveCopy(null, 'preview')).toBe(true);
     expect(isLiveCopy('preview', null)).toBe(true);
     expect(isLiveCopy(null, null)).toBe(true);
+  });
+});
+
+describe('copyModeOf', () => {
+  test('finds the mode around a tab copy', () => {
+    expect(copyModeOf(element([], element(['markdown-reading-view'], null)))).toBe('preview');
+    expect(copyModeOf(element([], element(['markdown-source-view'], null)))).toBe('source');
+  });
+
+  test('gives a nested embed the mode of its host tab', () => {
+    const source = element(['markdown-source-view'], null);
+    const reading = element(['markdown-reading-view'], source);
+    const embed = element([], reading);
+
+    expect(copyModeOf(embed)).toBe('source');
+    expect(isLiveCopy(copyModeOf(embed), 'preview')).toBe(false);
+  });
+
+  test('returns null without a tab mode', () => {
+    expect(copyModeOf(element([], null))).toBeNull();
   });
 });

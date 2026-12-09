@@ -43,8 +43,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   onload(): void {
     this.loaded = true;
     this.registerEvent(this.app.workspace.on('layout-change', () => this.onLayoutChange()));
-    if (copyModeOf(this.containerEl) === null) this.refresh();
-    else this.refreshSoon();
+    this.refreshSoon();
   }
 
   onunload(): void {

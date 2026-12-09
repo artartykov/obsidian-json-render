@@ -6,10 +6,14 @@ import { registry } from '../catalog';
 import { PortalContainerContext } from '../catalog/ui/portal';
 import { mountShadow } from './shadow';
 
+export interface LiveBlockOwner {
+  hasSource(source: string): boolean;
+}
+
 export interface LiveBlock {
   readonly host: HTMLElement;
   readonly store: StateStore;
-  owner: object | null;
+  owner: LiveBlockOwner | null;
   readonly destroyed: boolean;
   destroy(): void;
 }

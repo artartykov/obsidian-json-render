@@ -40,6 +40,10 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     super(containerEl);
   }
 
+  hasSource(source: string): boolean {
+    return this.source === source;
+  }
+
   onload(): void {
     this.loaded = true;
     this.registerEvent(this.app.workspace.on('layout-change', () => this.onLayoutChange()));
@@ -180,7 +184,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         spec.state ?? {},
         data?.keys ?? new Set(),
         (written) => {
-          if (live.owner !== null && live.owner !== this) return;
+          if (live.owner !== null && live.owner.hasSource(written)) return;
           offerHandoff(this.copyRef(written), live);
         },
       ),

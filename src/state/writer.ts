@@ -70,9 +70,11 @@ export class StateWriter extends Component {
     if (!this.dirty) return;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
-    for (const target of this.targets) {
-      if (target.isDirty(snapshot)) await target.write(snapshot);
-    }
+    await Promise.all(
+      this.targets
+        .filter((target) => target.isDirty(snapshot))
+        .map((target) => target.write(snapshot)),
+    );
   }
 }
 

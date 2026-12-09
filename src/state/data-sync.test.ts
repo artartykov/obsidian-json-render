@@ -11,11 +11,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('obsidian', () => ({
   Component: class {
+    register(): void {}
     registerEvent(): void {}
+    registerDomEvent(): void {}
   },
 }));
 
+vi.stubGlobal('window', { setTimeout: () => 1, clearTimeout: () => {} });
+
 import { DataSync, canReuse } from './data-sync';
+import { StateWriter, type StateTarget } from './writer';
 
 const note = '```json\n{ "count": 2 }\n```';
 
@@ -71,7 +76,7 @@ describe('DataSync.attach', () => {
     expect(canReuse(createStateStore({ draft: 'mine' }), second.keys)).toBe(true);
   });
 
-  test('waits for a pending write before loading a reused store', async () => {
+  test('waits for a pending data write when another target is slow', async () => {
     let text = note;
     mocks.cachedRead.mockImplementation(async () => text);
     const store = createStateStore();
@@ -90,14 +95,20 @@ describe('DataSync.attach', () => {
           };
         }),
     );
-    const writing = first.write(store.getSnapshot());
+    const slow: StateTarget = {
+      isDirty: () => true,
+      write: () => new Promise<void>(() => {}),
+    };
+    const writer = new StateWriter({} as HTMLElement, store, [slow, first]);
+    writer.onload();
+    writer.onunload();
+
     const second = new DataSync(app, 'note.md', ['data'], [], () => {});
     const loading = second.loadState(store);
 
     expect(mocks.cachedRead).toHaveBeenCalledTimes(1);
 
     finishWrite();
-    await writing;
 
     expect(await loading).toEqual({ ok: true, values: { count: 3 } });
     second.attach(store);

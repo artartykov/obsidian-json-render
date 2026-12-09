@@ -7,7 +7,7 @@ import {
   type MarkdownPostProcessorContext,
 } from 'obsidian';
 import { DataSync } from '../state/data-sync';
-import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
+import { isOffered, offerHandoff, rememberView, takeHandoff, type CopyRef } from './handoff';
 import { InlineState } from '../state/inline';
 import { copyModeOf, isLiveCopy, shownModeOf } from './mode';
 import { createLiveBlock, type LiveBlock } from './live-block';
@@ -20,6 +20,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   private session: Component | null = null;
   private active = false;
   private loaded = false;
+  private section: number | null = null;
 
   constructor(
     private readonly app: App,
@@ -34,18 +35,22 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.loaded = true;
     this.registerEvent(this.app.workspace.on('layout-change', () => this.onLayoutChange()));
     if (copyModeOf(this.containerEl) === null) this.refresh();
-    else window.setTimeout(() => this.refresh(), 0);
+    else this.refreshSoon();
   }
 
   onunload(): void {
     this.loaded = false;
     this.active = false;
     this.unloadSession();
-    this.drop();
+    this.handOff();
   }
 
   private onLayoutChange(): void {
     if (this.active) this.retireIfHidden();
+    this.refreshSoon();
+  }
+
+  private refreshSoon(): void {
     window.setTimeout(() => this.refresh(), 0);
   }
 
@@ -67,6 +72,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session !== null) return;
     this.active = true;
     this.containerEl.empty();
+    this.section = this.ctx.getSectionInfo(this.containerEl)?.lineStart ?? null;
     const result = parseSpec(this.source);
     if (!result.ok) {
       this.renderErrors(result.errors);
@@ -133,8 +139,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private restart(session: Component): void {
     if (this.session !== session) return;
-    this.session = null;
-    this.removeChild(session);
+    this.unloadSession();
     this.drop();
     this.containerEl.empty();
     this.start();
@@ -142,7 +147,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const live =
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, this.containerEl) ??
+      takeHandoff(this.copyRef(this.source)) ??
       createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     this.live = live;
@@ -156,8 +161,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         this.source,
         spec.state ?? {},
         data?.keys ?? new Set(),
-        (written) =>
-          offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live),
+        (written) => offerHandoff(this.copyRef(written), live),
       ),
       ...(data ? [data] : []),
     ];
@@ -166,8 +170,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private handOff(): void {
     const live = this.detachLive();
-    if (live !== null && !isOffered(live))
-      offerHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, this.containerEl, live);
+    if (live !== null && !isOffered(live)) offerHandoff(this.copyRef(this.source), live);
   }
 
   private drop(): void {
@@ -181,6 +184,16 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (live === null || live.owner !== this) return null;
     live.owner = null;
     return live;
+  }
+
+  private copyRef(source: string): CopyRef {
+    return {
+      sourcePath: this.ctx.sourcePath,
+      source,
+      docId: this.ctx.docId,
+      containerEl: this.containerEl,
+      section: this.section,
+    };
   }
 
   private renderErrors(errors: string[]): void {

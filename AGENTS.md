@@ -6,3 +6,17 @@
 - Never commit to `main`. Branch as `<type>/<short-description>`.
 - PRs are squash-merged, so the PR title becomes the commit on `main`. It must follow the commit rules: `<type>: <short-description>`.
 - Do not add `Co-Authored-By` or other trailers to commits.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues for `artartykov/obsidian-json-render` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The default triage labels are used: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

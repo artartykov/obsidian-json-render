@@ -9,14 +9,14 @@ import { mountShadow } from './shadow';
 export interface LiveBlock {
   readonly host: HTMLElement;
   readonly store: StateStore;
-  owner: object | null;
-  readonly destroyed: boolean;
+  attach(container: HTMLElement): void;
+  detach(): void;
   destroy(): void;
 }
 
 export function createLiveBlock(doc: Document, spec: Spec): LiveBlock {
   const store = createStateStore(spec.state ?? {});
-  const { host, content, portals, detachPortals } = mountShadow(doc);
+  const { host, content, portals, portalHost } = mountShadow(doc);
   const root = createRoot(content);
   root.render(
     <StrictMode>
@@ -28,19 +28,23 @@ export function createLiveBlock(doc: Document, spec: Spec): LiveBlock {
     </StrictMode>,
   );
   let destroyed = false;
+  function detach(): void {
+    portalHost.detach();
+    host.detach();
+  }
   return {
     host,
     store,
-    owner: null,
-    get destroyed() {
-      return destroyed;
+    attach(container) {
+      container.appendChild(host);
+      if (!portalHost.isConnected) doc.body.appendChild(portalHost);
     },
+    detach,
     destroy() {
       if (destroyed) return;
       destroyed = true;
       root.unmount();
-      detachPortals();
-      host.detach();
+      detach();
     },
   };
 }

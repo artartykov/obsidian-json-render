@@ -4,7 +4,7 @@ export interface ShadowMount {
   host: HTMLElement;
   content: HTMLElement;
   portals: HTMLElement;
-  detachPortals: () => void;
+  portalHost: HTMLElement;
 }
 
 const sheets = new WeakMap<Document, CSSStyleSheet>();
@@ -16,7 +16,7 @@ export function mountShadow(doc: Document): ShadowMount {
     host,
     content: createShadowRoot(host),
     portals: createShadowRoot(portalHost),
-    detachPortals: () => portalHost.detach(),
+    portalHost,
   };
 }
 

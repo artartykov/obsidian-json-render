@@ -1,22 +1,20 @@
-import type { Spec } from '@json-render/core';
+import { MarkdownRenderChild, type App, type MarkdownPostProcessorContext } from 'obsidian';
+import { relocateBlockSection } from '../state/block-section';
 import {
-  Component,
-  MarkdownRenderChild,
-  setIcon,
-  type App,
-  type MarkdownPostProcessorContext,
-} from 'obsidian';
-import { DataSync } from '../state/data-sync';
-import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
-import { InlineState } from '../state/inline';
-import { createLiveBlock, type LiveBlock } from './live-block';
-import { parseSpec, structureErrors } from '../spec';
-import { linkPath, propertyStateFrom } from '../state/state-from';
-import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writer';
+  closeTabHandoffs,
+  offerModeHandoff,
+  isOffered,
+  takeHandoff,
+  type BlockLocation,
+} from './handoff';
+import { BlockSession } from './session';
+import { shouldMountBlock } from './shown-mode';
+import { blockView, watchMode } from './view-mode';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
-  private live: LiveBlock | null = null;
-  private session: Component | null = null;
+  private session: BlockSession | null = null;
+  private location: BlockLocation | null = null;
+  private replaced = false;
 
   constructor(
     private readonly app: App,
@@ -28,116 +26,81 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   onload(): void {
-    this.start();
+    if (this.containerEl.isConnected) this.observeMode();
+    else this.register(this.containerEl.onNodeInserted(() => this.observeMode(), true));
   }
 
   onunload(): void {
-    this.session = null;
-    this.release();
+    this.release(this.location !== null && !this.isShown());
+    const view = this.location?.view;
+    if (view) closeTabHandoffs(view);
+    this.location = null;
   }
 
-  private start(): void {
-    const result = parseSpec(this.source);
-    if (!result.ok) {
-      this.renderErrors(result.errors);
+  private observeMode(): void {
+    const view = blockView(this.app, this.containerEl);
+    this.location = {
+      container: this.containerEl,
+      ctx: this.ctx,
+      renderedSource: this.source,
+      view,
+    };
+    if (view)
+      this.register(
+        watchMode(view.tab, {
+          hide: () => {
+            if (!this.isShown()) this.release(true);
+          },
+          show: () => this.activate(),
+        }),
+      );
+    else this.activate();
+  }
+
+  private isShown(): boolean {
+    const view = this.location?.view;
+    return shouldMountBlock(view?.mode ?? null, view?.tab.getMode() ?? null);
+  }
+
+  private activate(): void {
+    const location = this.location;
+    if (
+      !location ||
+      this.session ||
+      this.replaced ||
+      !location.container.isConnected ||
+      !this.isShown()
+    )
       return;
+    const releaseOwner = () => {
+      this.replaced = true;
+      this.session = null;
+    };
+    const offered = takeHandoff(location);
+    if (offered) {
+      this.session = offered;
+      offered.move(location, releaseOwner);
+    } else if (this.hasCurrentSource(location)) {
+      this.session = new BlockSession(this.app, location, releaseOwner);
+      this.session.load();
     }
-
-    rememberView(this.ctx.docId, this.containerEl);
-    const session = this.addChild(new Component());
-    this.session = session;
-    const property = propertyStateFrom(this.app, this.ctx.sourcePath);
-    session.registerEvent(
-      this.app.metadataCache.on('changed', (file) => {
-        if (file.path !== this.ctx.sourcePath) return;
-        const current = propertyStateFrom(this.app, this.ctx.sourcePath);
-        if (JSON.stringify(current) !== JSON.stringify(property)) this.restart(session);
-      }),
-    );
-    if (!property.ok) {
-      this.renderErrors(property.errors);
-      return;
-    }
-
-    const inline = result.spec.state ?? {};
-    const names = [...property.names, ...result.stateFrom.map(linkPath)];
-    if (names.length === 0) this.show(session, result.spec, inline, null);
-    else void this.mountWithData(session, result.spec, inline, names);
   }
 
-  private async mountWithData(
-    session: Component,
-    spec: Spec,
-    inline: StateSnapshot,
-    names: string[],
-  ): Promise<void> {
-    const data = session.addChild(
-      new DataSync(this.app, this.ctx.sourcePath, names, Object.keys(inline), () =>
-        this.restart(session),
-      ),
-    );
-    const loaded = await data.loadState();
-    if (this.session !== session) return;
-    if (!loaded.ok) this.renderErrors(loaded.errors);
-    else this.show(session, spec, { ...inline, ...loaded.values }, data);
+  private hasCurrentSource(location: BlockLocation): boolean {
+    const { view, ctx, container, renderedSource } = location;
+    if (!view || view.embedded) return true;
+    const section = ctx.getSectionInfo(container);
+    if (!section) return true;
+    const text = view.tab.getViewData();
+    return section.text === text || relocateBlockSection(section, renderedSource, text) !== null;
   }
 
-  private show(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
-    const errors = structureErrors({ ...spec, state });
-    if (errors.length > 0) this.renderErrors(errors);
-    else this.mount(session, spec, state, data);
-  }
-
-  private restart(session: Component): void {
-    if (this.session !== session) return;
+  private release(modeChanged: boolean): void {
+    const session = this.session;
     this.session = null;
-    this.removeChild(session);
-    this.release();
-    this.containerEl.empty();
-    this.start();
-  }
-
-  private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
-    const live =
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
-      createLiveBlock(this.containerEl.doc, { ...spec, state });
-    live.owner = this;
-    this.live = live;
-    this.containerEl.appendChild(live.host);
-    data?.attach(live.store);
-    const targets: StateTarget[] = [
-      new InlineState(
-        this.app,
-        this.ctx,
-        this.containerEl,
-        this.source,
-        spec.state ?? {},
-        data?.keys ?? new Set(),
-        (written) =>
-          offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live),
-      ),
-      ...(data ? [data] : []),
-    ];
-    session.addChild(new StateWriter(this.containerEl, live.store, targets));
-  }
-
-  private release(): void {
-    const live = this.live;
-    this.live = null;
-    if (!live || live.owner !== this) return;
-    live.owner = null;
-    if (!isOffered(live)) live.destroy();
-  }
-
-  private renderErrors(errors: string[]): void {
-    const callout = this.containerEl.createDiv({
-      cls: 'callout json-render-error',
-      attr: { 'data-callout': 'error' },
-    });
-    const title = callout.createDiv({ cls: 'callout-title' });
-    setIcon(title.createDiv({ cls: 'callout-icon' }), 'zap');
-    title.createDiv({ cls: 'callout-title-inner', text: 'Invalid json-render block' });
-    const content = callout.createDiv({ cls: 'callout-content' });
-    for (const error of errors) content.createDiv({ cls: 'json-render-error-detail', text: error });
+    if (!session) return;
+    if (modeChanged) offerModeHandoff(session);
+    if (isOffered(session)) session.park();
+    else session.end();
   }
 }

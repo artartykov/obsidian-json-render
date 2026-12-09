@@ -1,69 +1,126 @@
-import type { LiveBlock } from './live-block';
+import type { MarkdownPostProcessorContext, MarkdownSectionInformation } from 'obsidian';
+import { isUniqueSpecBeforeWrite, relocateBlockSection } from '../state/block-section';
+import type { BlockSession } from './session';
+import type { BlockView } from './view-mode';
 
 const HANDOFF_TIMEOUT_MS = 2000;
 
+export interface BlockLocation {
+  readonly container: HTMLElement;
+  readonly ctx: MarkdownPostProcessorContext;
+  readonly renderedSource: string;
+  readonly view: BlockView | null;
+}
+
 interface Offer {
-  live: LiveBlock;
-  docId: string;
-  fromEditor: boolean;
-  timer: number;
+  readonly location: BlockLocation;
+  readonly section: MarkdownSectionInformation;
+  readonly writtenSource: string;
+  readonly modeChanged: boolean;
+  readonly timer: number;
 }
 
-const pending = new Map<string, Offer[]>();
-const readingDocIds = new Set<string>();
+const pending = new Map<BlockSession, Offer>();
 
-const keyOf = (sourcePath: string, source: string) => `${sourcePath}\n${source}`;
-
-function inReadingView(containerEl: HTMLElement): boolean {
-  return containerEl.isConnected && !!containerEl.closest('.markdown-reading-view');
+export function offerHandoff(session: BlockSession): void {
+  offer(session, pending.get(session)?.modeChanged ?? false);
 }
 
-export function rememberView(docId: string, containerEl: HTMLElement): void {
-  if (inReadingView(containerEl)) readingDocIds.add(docId);
+export function offerModeHandoff(session: BlockSession): void {
+  const view = session.location.view;
+  if (
+    !view ||
+    view.embedded ||
+    !isTabOpen(view) ||
+    view.tab.file?.path !== session.location.ctx.sourcePath
+  )
+    return;
+  offer(session, true);
 }
 
-export function offerHandoff(
-  sourcePath: string,
-  source: string,
-  docId: string,
-  containerEl: HTMLElement,
-  live: LiveBlock,
-): void {
-  if (live.destroyed) return;
-  const key = keyOf(sourcePath, source);
-  const offers = (pending.get(key) ?? []).filter((offer) => offer.live !== live);
-  const offer: Offer = {
-    live,
-    docId,
-    fromEditor: !inReadingView(containerEl),
-    timer: window.setTimeout(() => {
-      removeOffer(key, offer);
-      if (live.owner === null) live.destroy();
-    }, HANDOFF_TIMEOUT_MS),
-  };
-  pending.set(key, [...offers, offer]);
+export function closeTabHandoffs(view: BlockView): void {
+  if (isTabOpen(view)) return;
+  for (const [session, offer] of pending) {
+    const origin = offer.location.view;
+    if (origin?.tab === view.tab && origin.file === view.file) session.end();
+  }
 }
 
-export function takeHandoff(sourcePath: string, source: string, docId: string): LiveBlock | null {
-  const key = keyOf(sourcePath, source);
-  const offers = pending.get(key) ?? [];
-  const offer =
-    offers.find((candidate) => candidate.docId === docId) ??
-    (readingDocIds.has(docId) ? undefined : offers.find((candidate) => candidate.fromEditor));
-  if (!offer) return null;
+function isTabOpen(view: BlockView): boolean {
+  return view.tab.containerEl.isConnected && view.tab.file === view.file;
+}
+
+export function isOffered(session: BlockSession): boolean {
+  return pending.has(session);
+}
+
+export function cancelHandoff(session: BlockSession): void {
+  const offer = pending.get(session);
+  if (!offer) return;
   window.clearTimeout(offer.timer);
-  removeOffer(key, offer);
-  return offer.live.destroyed ? null : offer.live;
+  pending.delete(session);
 }
 
-export function isOffered(live: LiveBlock): boolean {
-  for (const offers of pending.values())
-    if (offers.some((offer) => offer.live === live)) return true;
-  return false;
+export function takeHandoff(location: BlockLocation): BlockSession | null {
+  if (pending.size === 0) return null;
+  const section = location.ctx.getSectionInfo(location.container);
+  if (!section) return null;
+  const view = location.view;
+  const text = view && !view.embedded ? view.tab.getViewData() : section.text;
+  for (const [session, offer] of pending) {
+    if (!matchesViewContext(offer, location)) continue;
+    const current = relocateBlockSection(offer.section, offer.writtenSource, text);
+    if (!current) {
+      if (offer.modeChanged && text === section.text) session.end();
+      continue;
+    }
+    if (!matchesCopy(offer, location, section, current)) continue;
+    cancelHandoff(session);
+    session.detachOwner();
+    return session;
+  }
+  return null;
 }
 
-function removeOffer(key: string, offer: Offer): void {
-  const rest = (pending.get(key) ?? []).filter((candidate) => candidate !== offer);
-  if (rest.length > 0) pending.set(key, rest);
-  else pending.delete(key);
+function matchesViewContext(offer: Offer, location: BlockLocation): boolean {
+  const from = offer.location;
+  if (
+    from.ctx.sourcePath !== location.ctx.sourcePath ||
+    from.container.doc !== location.container.doc ||
+    from.view?.tab !== location.view?.tab
+  )
+    return false;
+  if (from.ctx.docId === location.ctx.docId) return true;
+  if (!from.view || !location.view || from.view.embedded || location.view.embedded) return false;
+  return from.view.mode === location.view.mode || offer.modeChanged;
+}
+
+function matchesCopy(
+  offer: Offer,
+  location: BlockLocation,
+  rendered: MarkdownSectionInformation,
+  current: MarkdownSectionInformation,
+): boolean {
+  if (current.lineStart !== rendered.lineStart) return false;
+  if (current.text === rendered.text) return location.renderedSource === offer.writtenSource;
+  if (current.text !== offer.section.text) return false;
+  if (location.renderedSource === offer.writtenSource) {
+    const previous = relocateBlockSection(offer.section, offer.writtenSource, rendered.text);
+    return previous?.lineStart === rendered.lineStart;
+  }
+  return isUniqueSpecBeforeWrite(rendered, current);
+}
+
+function offer(session: BlockSession, modeChanged: boolean): void {
+  const section = session.section;
+  if (!section) return;
+  cancelHandoff(session);
+  const timer = window.setTimeout(() => void session.expireHandoff(), HANDOFF_TIMEOUT_MS);
+  pending.set(session, {
+    location: session.location,
+    section,
+    writtenSource: session.persistedSource,
+    modeChanged,
+    timer,
+  });
 }

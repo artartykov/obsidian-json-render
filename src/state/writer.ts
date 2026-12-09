@@ -7,12 +7,16 @@ export type StateSnapshot = Record<string, unknown>;
 
 export interface StateTarget {
   isDirty(snapshot: StateSnapshot): boolean;
-  write(snapshot: StateSnapshot): Promise<void>;
+  write(snapshot: StateSnapshot, canWrite: () => boolean): Promise<void>;
 }
 
 export class StateWriter extends Component {
   private timer: number | null = null;
   private dirty = false;
+  private paused = false;
+  private discarded = false;
+  private writing: Promise<void> | null = null;
+  private flushAgain = false;
 
   constructor(
     private readonly el: HTMLElement,
@@ -32,23 +36,52 @@ export class StateWriter extends Component {
     this.registerDomEvent(this.el, 'focusout', (event) => {
       if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
-    const snapshot = this.store.getSnapshot();
-    if (this.targets.some((target) => target.isDirty(snapshot))) {
+    if (this.hasPending) {
       this.dirty = true;
       this.schedule();
     }
   }
 
   onunload(): void {
+    this.resume();
+  }
+
+  get hasPending(): boolean {
+    const snapshot = this.store.getSnapshot();
+    return this.targets.some((target) => target.isDirty(snapshot));
+  }
+
+  get inFlight(): Promise<void> | null {
+    return this.writing;
+  }
+
+  pause(): void {
+    this.paused = true;
     this.cancel();
-    void this.flush();
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.flushPending();
+  }
+
+  discardPending(): void {
+    this.discarded = true;
+    this.cancel();
+  }
+
+  private flushPending(): void {
+    this.cancel();
+    if (this.hasPending) this.dirty = true;
+    this.flush();
   }
 
   private schedule(): void {
+    if (this.paused || this.discarded) return;
     this.cancel();
     this.timer = window.setTimeout(() => {
       this.timer = null;
-      if (!this.isTyping()) void this.flush();
+      if (!this.isTyping()) this.flush();
     }, WRITE_DELAY_MS);
   }
 
@@ -66,12 +99,27 @@ export class StateWriter extends Component {
     return isTextField(active);
   }
 
-  private async flush(): Promise<void> {
-    if (!this.dirty) return;
+  private flush(): void {
+    if (!this.dirty || this.discarded) return;
+    if (this.writing) {
+      this.flushAgain = true;
+      return;
+    }
+    this.writing = this.writePending().finally(() => {
+      this.writing = null;
+      if (this.flushAgain && !this.paused) this.flush();
+    });
+  }
+
+  private readonly canWrite = () => !this.paused && !this.discarded;
+
+  private async writePending(): Promise<void> {
+    this.flushAgain = false;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
     for (const target of this.targets) {
-      if (target.isDirty(snapshot)) await target.write(snapshot);
+      if (!this.canWrite()) return;
+      if (target.isDirty(snapshot)) await target.write(snapshot, this.canWrite);
     }
   }
 }

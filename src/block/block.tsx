@@ -95,6 +95,12 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       return;
     }
 
+    const live = takeHandoff(this.copyRef(this.source));
+    if (live !== null) {
+      live.owner = this;
+      this.live = live;
+    }
+
     const inline = result.spec.state ?? {};
     const names = [...property.names, ...result.stateFrom.map(linkPath)];
     if (names.length === 0) this.show(session, result.spec, inline, null);
@@ -127,14 +133,18 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     );
     const loaded = await data.loadState();
     if (this.session !== session) return;
-    if (!loaded.ok) this.renderErrors(loaded.errors);
-    else this.show(session, spec, { ...inline, ...loaded.values }, data);
+    if (!loaded.ok) {
+      this.drop();
+      this.renderErrors(loaded.errors);
+    } else this.show(session, spec, { ...inline, ...loaded.values }, data);
   }
 
   private show(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const errors = structureErrors({ ...spec, state });
-    if (errors.length > 0) this.renderErrors(errors);
-    else this.mount(session, spec, state, data);
+    if (errors.length > 0) {
+      this.drop();
+      this.renderErrors(errors);
+    } else this.mount(session, spec, state, data);
   }
 
   private restart(session: Component): void {
@@ -146,9 +156,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
-    const live =
-      takeHandoff(this.copyRef(this.source)) ??
-      createLiveBlock(this.containerEl.doc, { ...spec, state });
+    const live = this.live ?? createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     this.live = live;
     this.containerEl.appendChild(live.host);

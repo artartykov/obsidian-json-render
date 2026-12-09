@@ -5,10 +5,12 @@ import {
   setIcon,
   type App,
   type MarkdownPostProcessorContext,
+  type MarkdownViewModeType,
 } from 'obsidian';
 import { DataSync } from '../state/data-sync';
 import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
 import { InlineState } from '../state/inline';
+import { copyModeOf, isLiveCopy, shownModeOf } from './mode';
 import { createLiveBlock, type LiveBlock } from './live-block';
 import { parseSpec, structureErrors } from '../spec';
 import { linkPath, propertyStateFrom } from '../state/state-from';
@@ -17,6 +19,9 @@ import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writ
 export class JsonRenderBlock extends MarkdownRenderChild {
   private live: LiveBlock | null = null;
   private session: Component | null = null;
+  private active = false;
+  private loaded = false;
+  private mode: MarkdownViewModeType | null = null;
 
   constructor(
     private readonly app: App,
@@ -28,15 +33,41 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   onload(): void {
-    this.start();
+    this.loaded = true;
+    this.mode = copyModeOf(this.containerEl);
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.onLayoutChange()));
+    window.setTimeout(() => this.refresh(), 0);
   }
 
   onunload(): void {
-    this.session = null;
-    this.release();
+    this.loaded = false;
+    this.active = false;
+    this.unloadSession();
+    this.drop();
+  }
+
+  private onLayoutChange(): void {
+    if (this.active && !this.shown()) this.hide();
+    window.setTimeout(() => this.refresh(), 0);
+  }
+
+  private refresh(): void {
+    if (!this.loaded) return;
+    if (this.active) {
+      if (!this.shown()) this.hide();
+    } else if (this.shown()) {
+      this.start();
+    }
+  }
+
+  private shown(): boolean {
+    return isLiveCopy(this.mode, shownModeOf(this.app, this.containerEl));
   }
 
   private start(): void {
+    if (this.session !== null) return;
+    this.active = true;
+    this.containerEl.empty();
     const result = parseSpec(this.source);
     if (!result.ok) {
       this.renderErrors(result.errors);
@@ -63,6 +94,19 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const names = [...property.names, ...result.stateFrom.map(linkPath)];
     if (names.length === 0) this.show(session, result.spec, inline, null);
     else void this.mountWithData(session, result.spec, inline, names);
+  }
+
+  private hide(): void {
+    this.active = false;
+    this.unloadSession();
+    this.handOff();
+    this.containerEl.empty();
+  }
+
+  private unloadSession(): void {
+    const session = this.session;
+    this.session = null;
+    if (session !== null) this.removeChild(session);
   }
 
   private async mountWithData(
@@ -92,14 +136,14 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session !== session) return;
     this.session = null;
     this.removeChild(session);
-    this.release();
+    this.drop();
     this.containerEl.empty();
     this.start();
   }
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const live =
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
+      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, this.containerEl) ??
       createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     this.live = live;
@@ -121,10 +165,19 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     session.addChild(new StateWriter(this.containerEl, live.store, targets));
   }
 
-  private release(): void {
+  private handOff(): void {
     const live = this.live;
     this.live = null;
-    if (!live || live.owner !== this) return;
+    if (live === null || live.owner !== this) return;
+    live.owner = null;
+    if (!isOffered(live))
+      offerHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, this.containerEl, live);
+  }
+
+  private drop(): void {
+    const live = this.live;
+    this.live = null;
+    if (live === null || live.owner !== this) return;
     live.owner = null;
     if (!isOffered(live)) live.destroy();
   }

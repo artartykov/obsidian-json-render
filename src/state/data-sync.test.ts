@@ -1,25 +1,42 @@
 import { createStateStore } from '@json-render/core';
 import type { App } from 'obsidian';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  cachedRead: vi.fn(async () => '```json\n{ "count": 2 }\n```'),
+  cachedRead: vi.fn<(file: unknown) => Promise<string>>(),
   getFirstLinkpathDest: vi.fn(() => ({ path: 'data.md' })),
+  handlers: new Map<string, (...args: unknown[]) => void>(),
 }));
 
 vi.mock('obsidian', () => ({
-  Component: class {},
+  Component: class {
+    registerEvent(): void {}
+  },
 }));
 
 import { DataSync } from './data-sync';
 
+const note = '```json\n{ "count": 2 }\n```';
+
 const app = {
-  vault: { cachedRead: mocks.cachedRead },
+  vault: {
+    cachedRead: mocks.cachedRead,
+    on: (name: string, handler: (...args: unknown[]) => void) => {
+      mocks.handlers.set(name, handler);
+      return { name };
+    },
+  },
   metadataCache: { getFirstLinkpathDest: mocks.getFirstLinkpathDest },
 } as unknown as App;
 
+beforeEach(() => {
+  mocks.cachedRead.mockReset();
+  mocks.handlers.clear();
+});
+
 describe('DataSync.attach', () => {
   test('adopts freshly loaded values into a reused store', async () => {
+    mocks.cachedRead.mockResolvedValue(note);
     const store = createStateStore({ count: 1, draft: 'mine' });
     const data = new DataSync(app, 'note.md', ['data'], ['draft'], () => {});
 
@@ -32,5 +49,34 @@ describe('DataSync.attach', () => {
 
     expect(store.getSnapshot()).toMatchObject({ count: 2, draft: 'mine' });
     expect(data.isDirty(store.getSnapshot())).toBe(false);
+  });
+
+  test('keeps a claimed live block when a data note changes during load', async () => {
+    let finishRead: (text: string) => void = () => {};
+    mocks.cachedRead.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+    mocks.cachedRead.mockResolvedValue(note);
+    const restart = vi.fn();
+    const data = new DataSync(app, 'note.md', ['data'], [], restart);
+    data.onload();
+
+    const loading = data.loadState();
+    mocks.handlers.get('modify')?.({ path: 'data.md' });
+    finishRead(note);
+    const loaded = await loading;
+
+    expect(loaded).toEqual({ ok: true, values: { count: 2 } });
+    expect(restart).not.toHaveBeenCalled();
+
+    const store = createStateStore({ count: 1 });
+    data.attach(store);
+
+    await vi.waitFor(() => expect(mocks.cachedRead).toHaveBeenCalledTimes(2));
+    expect(store.getSnapshot()).toMatchObject({ count: 2 });
+    expect(restart).not.toHaveBeenCalled();
   });
 });

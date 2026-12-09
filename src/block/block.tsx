@@ -179,7 +179,9 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         this.source,
         spec.state ?? {},
         data?.keys ?? new Set(),
-        (written) => offerHandoff(this.copyRef(written), live),
+        (written) => {
+          if (live.owner === this) offerHandoff(this.copyRef(written), live);
+        },
       ),
       ...(data ? [data] : []),
     ];

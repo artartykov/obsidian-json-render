@@ -15,6 +15,8 @@ export class DataSync extends Component implements StateTarget {
   private owners: Record<string, string> = {};
   private readonly synced = new Map<string, string>();
   private values: StateSnapshot = {};
+  private loading = false;
+  private stale = false;
   private store: StateStore | null = null;
 
   constructor(
@@ -40,30 +42,39 @@ export class DataSync extends Component implements StateTarget {
   }
 
   async loadState(): Promise<DataLoad> {
-    const files = this.names.map((name) => this.resolve(name));
-    this.resolved = files.map((file) => file?.path ?? null);
-    const errors = this.names.flatMap((name, index) => {
-      const file = files[index];
-      if (!file) return [`Data note not found: ${name}`];
-      return file.path === this.sourcePath ? [`Data note is this note: ${name}`] : [];
-    });
-    if (errors.length > 0) return { ok: false, errors };
-    this.files = files.filter(
-      (file, index): file is TFile =>
-        file !== null && files.findIndex((other) => other?.path === file.path) === index,
-    );
-    const result = await this.read();
-    if (!result.ok) return result;
-    this.owners = result.owners;
-    this.values = result.values;
-    for (const [key, value] of Object.entries(result.values))
-      this.synced.set(key, JSON.stringify(value));
-    return { ok: true, values: result.values };
+    this.loading = true;
+    try {
+      const files = this.names.map((name) => this.resolve(name));
+      this.resolved = files.map((file) => file?.path ?? null);
+      const errors = this.names.flatMap((name, index) => {
+        const file = files[index];
+        if (!file) return [`Data note not found: ${name}`];
+        return file.path === this.sourcePath ? [`Data note is this note: ${name}`] : [];
+      });
+      if (errors.length > 0) return { ok: false, errors };
+      this.files = files.filter(
+        (file, index): file is TFile =>
+          file !== null && files.findIndex((other) => other?.path === file.path) === index,
+      );
+      const result = await this.read();
+      if (!result.ok) return result;
+      this.owners = result.owners;
+      this.values = result.values;
+      for (const [key, value] of Object.entries(result.values))
+        this.synced.set(key, JSON.stringify(value));
+      return { ok: true, values: result.values };
+    } finally {
+      this.loading = false;
+    }
   }
 
   attach(store: StateStore): void {
     this.store = store;
     this.apply(this.values);
+    if (this.stale) {
+      this.stale = false;
+      void this.refresh();
+    }
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -119,8 +130,9 @@ export class DataSync extends Component implements StateTarget {
 
   private async refresh(): Promise<void> {
     const store = this.store;
-    if (!store) {
-      this.restart();
+    if (store === null) {
+      if (this.loading) this.stale = true;
+      else this.restart();
       return;
     }
     const result = await this.read();

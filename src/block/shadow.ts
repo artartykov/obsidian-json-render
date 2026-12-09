@@ -4,6 +4,7 @@ export interface ShadowMount {
   host: HTMLElement;
   content: HTMLElement;
   portals: HTMLElement;
+  portalHost: HTMLElement;
   detachPortals: () => void;
 }
 
@@ -16,6 +17,7 @@ export function mountShadow(doc: Document): ShadowMount {
     host,
     content: createShadowRoot(host),
     portals: createShadowRoot(portalHost),
+    portalHost,
     detachPortals: () => portalHost.detach(),
   };
 }

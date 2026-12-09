@@ -8,6 +8,7 @@ import { mountShadow } from './shadow';
 
 export interface LiveBlock {
   readonly host: HTMLElement;
+  readonly portalHost: HTMLElement;
   readonly store: StateStore;
   owner: object | null;
   readonly destroyed: boolean;
@@ -16,7 +17,7 @@ export interface LiveBlock {
 
 export function createLiveBlock(doc: Document, spec: Spec): LiveBlock {
   const store = createStateStore(spec.state ?? {});
-  const { host, content, portals, detachPortals } = mountShadow(doc);
+  const { host, content, portals, portalHost, detachPortals } = mountShadow(doc);
   const root = createRoot(content);
   root.render(
     <StrictMode>
@@ -30,6 +31,7 @@ export function createLiveBlock(doc: Document, spec: Spec): LiveBlock {
   let destroyed = false;
   return {
     host,
+    portalHost,
     store,
     owner: null,
     get destroyed() {

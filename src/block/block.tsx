@@ -2,20 +2,37 @@ import type { Spec } from '@json-render/core';
 import {
   Component,
   MarkdownRenderChild,
+  MarkdownView,
   setIcon,
   type App,
   type MarkdownPostProcessorContext,
+  type MarkdownViewModeType,
+  type TFile,
 } from 'obsidian';
-import { DataSync } from '../state/data-sync';
-import { isOffered, offerHandoff, rememberView, takeHandoff } from './handoff';
+import { DataSync, sameOwners } from '../state/data-sync';
+import {
+  closeModeOffers,
+  isOffered,
+  offerHandoff,
+  offerMode,
+  rememberView,
+  takeHandoff,
+  takeMode,
+  type ModeHandoff,
+  type ModeKey,
+} from './handoff';
 import { InlineState } from '../state/inline';
-import { createLiveBlock, type LiveBlock } from './live-block';
+import { createLiveBlock } from './live-block';
+import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 import { parseSpec, structureErrors } from '../spec';
 import { linkPath, propertyStateFrom } from '../state/state-from';
 import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
-  private live: LiveBlock | null = null;
+  private static readonly copies = new Set<JsonRenderBlock>();
+  private view?: { tab: MarkdownView; mode: MarkdownViewModeType; file: TFile; direct: boolean };
+  private handoff?: ModeHandoff;
+  private writer?: StateWriter;
   private session: Component | null = null;
 
   constructor(
@@ -27,16 +44,72 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     super(containerEl);
   }
 
+  static reconcile(this: void): void {
+    closeModeOffers();
+    for (const copy of JsonRenderBlock.copies) if (!copy.isShown()) copy.stop();
+    for (const copy of JsonRenderBlock.copies) if (copy.isShown()) copy.start();
+  }
+
   onload(): void {
-    this.start();
+    if (this.containerEl.isConnected) this.connect();
+    else this.register(this.containerEl.onNodeInserted(() => this.connect(), true));
   }
 
   onunload(): void {
-    this.session = null;
-    this.release();
+    JsonRenderBlock.copies.delete(this);
+    this.stop();
+    closeModeOffers();
+  }
+
+  private connect(): void {
+    const root = this.containerEl.closest(
+      '.view-content > :is(.markdown-reading-view, .markdown-source-view)',
+    );
+    const tab = this.app.workspace
+      .getLeavesOfType('markdown')
+      .find(
+        ({ view }) => view instanceof MarkdownView && view.contentEl === root?.parentElement,
+      )?.view;
+    if (tab instanceof MarkdownView && tab.file && root) {
+      const sourceFile = this.app.vault.getFileByPath(this.ctx.sourcePath);
+      this.view = {
+        tab,
+        file: tab.file,
+        mode: root.hasClass('markdown-reading-view') ? 'preview' : 'source',
+        direct:
+          (sourceFile === null || sourceFile === tab.file) &&
+          !this.containerEl.closest('.internal-embed, .markdown-embed') &&
+          isTopLevelFence(this.ctx.getSectionInfo(this.containerEl)),
+      };
+    }
+    JsonRenderBlock.copies.add(this);
+    JsonRenderBlock.reconcile();
+  }
+
+  private get shownMode(): MarkdownViewModeType | null {
+    return this.view ? shownMode(this.view.tab, this.view.file) : null;
+  }
+
+  private isShown(): boolean {
+    return shouldMountBlock(this.view?.mode ?? null, this.shownMode);
+  }
+
+  private modeKey(requireFresh = true): ModeKey | undefined {
+    if (!this.view?.direct) return undefined;
+    const { tab, file } = this.view;
+    const section = this.ctx.getSectionInfo(this.containerEl);
+    if (!section || (requireFresh && !isFreshSection(section, tab.getViewData(), this.source)))
+      return undefined;
+    return { tab, file, line: section.lineStart, source: this.source };
   }
 
   private start(): void {
+    const key = this.modeKey();
+    if (this.session || (this.view?.direct && !key)) return;
+    const session = this.addChild(new Component());
+    this.session = session;
+    if (key) this.handoff = takeMode(key);
+    if (this.handoff) this.handoff.live.owner = this;
     const result = parseSpec(this.source);
     if (!result.ok) {
       this.renderErrors(result.errors);
@@ -44,8 +117,6 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     }
 
     rememberView(this.ctx.docId, this.containerEl);
-    const session = this.addChild(new Component());
-    this.session = session;
     const property = propertyStateFrom(this.app, this.ctx.sourcePath);
     session.registerEvent(
       this.app.metadataCache.on('changed', (file) => {
@@ -61,7 +132,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
     const inline = result.spec.state ?? {};
     const names = [...property.names, ...result.stateFrom.map(linkPath)];
-    if (names.length === 0) this.show(session, result.spec, inline, null);
+    if (names.length === 0 && !this.handoff?.drain) this.show(session, result.spec, inline, null);
     else void this.mountWithData(session, result.spec, inline, names);
   }
 
@@ -71,13 +142,24 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     inline: StateSnapshot,
     names: string[],
   ): Promise<void> {
+    if (this.handoff?.drain) await this.handoff.drain;
+    if (this.session !== session || (this.view?.direct && !this.modeKey())) return;
+    if (names.length === 0) {
+      this.show(session, spec, inline, null);
+      return;
+    }
     const data = session.addChild(
-      new DataSync(this.app, this.ctx.sourcePath, names, Object.keys(inline), () =>
-        this.restart(session),
+      new DataSync(
+        this.app,
+        this.ctx.sourcePath,
+        names,
+        Object.keys(inline),
+        () => this.restart(session),
+        () => this.session === session,
       ),
     );
     const loaded = await data.loadState();
-    if (this.session !== session) return;
+    if (!loaded || this.session !== session || (this.view?.direct && !this.modeKey())) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.show(session, spec, { ...inline, ...loaded.values }, data);
   }
@@ -90,21 +172,24 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private restart(session: Component): void {
     if (this.session !== session) return;
-    this.session = null;
-    this.removeChild(session);
-    this.release();
-    this.containerEl.empty();
-    this.start();
+    this.stop();
+    if (this.isShown()) this.start();
   }
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
+    const owners = data?.ownership ?? {};
+    if (this.handoff && !sameOwners(this.handoff.owners, owners)) this.release(true);
+    const carried = this.handoff;
     const live =
+      carried?.live ??
       takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
       createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
-    this.live = live;
+    const handoff = carried ?? { live, owners, source: this.source };
+    this.handoff = handoff;
     this.containerEl.appendChild(live.host);
-    data?.attach(live.store);
+    if (!live.portalHost.isConnected) this.containerEl.doc.body.appendChild(live.portalHost);
+    data?.attach(live.store, carried ? state : undefined);
     const targets: StateTarget[] = [
       new InlineState(
         this.app,
@@ -113,23 +198,45 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         this.source,
         spec.state ?? {},
         data?.keys ?? new Set(),
-        (written) =>
-          offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live),
+        (written) => {
+          handoff.source = written;
+          const owner = live.owner;
+          const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
+          if (key) offerMode(key, handoff);
+          else offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live);
+        },
       ),
       ...(data ? [data] : []),
     ];
-    session.addChild(new StateWriter(this.containerEl, live.store, targets));
+    this.writer = session.addChild(new StateWriter(this.containerEl, live.store, targets));
   }
 
-  private release(): void {
-    const live = this.live;
-    this.live = null;
+  private stop(): void {
+    const session = this.session;
+    if (!session) return;
+    const mode = this.shownMode;
+    const key = mode !== null && mode !== this.view?.mode ? this.modeKey(false) : undefined;
+    this.session = null;
+    this.removeChild(session);
+    if (this.handoff && key && this.handoff.live.owner === this) {
+      this.handoff.drain = this.writer?.drained ?? this.handoff.drain;
+      offerMode(key, this.handoff);
+    }
+    this.writer = undefined;
+    this.release(!!this.view && mode === null);
+    this.containerEl.empty();
+  }
+
+  private release(terminal: boolean): void {
+    const live = this.handoff?.live;
+    this.handoff = undefined;
     if (!live || live.owner !== this) return;
     live.owner = null;
-    if (!isOffered(live)) live.destroy();
+    if (terminal || !isOffered(live)) live.destroy();
   }
 
   private renderErrors(errors: string[]): void {
+    this.release(true);
     const callout = this.containerEl.createDiv({
       cls: 'callout json-render-error',
       attr: { 'data-callout': 'error' },

@@ -22,8 +22,13 @@ export class DataSync extends Component implements StateTarget {
     private readonly names: string[],
     private readonly inlineKeys: string[],
     private readonly restart: () => void,
+    private readonly isCurrent: () => boolean,
   ) {
     super();
+  }
+
+  get ownership(): Readonly<Record<string, string>> {
+    return this.owners;
   }
 
   get keys(): ReadonlySet<string> {
@@ -38,7 +43,7 @@ export class DataSync extends Component implements StateTarget {
     this.registerEvent(vault.on('rename', () => this.onResolutionChange()));
   }
 
-  async loadState(): Promise<DataLoad> {
+  async loadState(): Promise<DataLoad | null> {
     const files = this.names.map((name) => this.resolve(name));
     this.resolved = files.map((file) => file?.path ?? null);
     const errors = this.names.flatMap((name, index) => {
@@ -52,15 +57,19 @@ export class DataSync extends Component implements StateTarget {
         file !== null && files.findIndex((other) => other?.path === file.path) === index,
     );
     const result = await this.read();
-    if (!result.ok) return result;
+    if (!result || !result.ok) return result;
     this.owners = result.owners;
     for (const [key, value] of Object.entries(result.values))
       this.synced.set(key, JSON.stringify(value));
     return { ok: true, values: result.values };
   }
 
-  attach(store: StateStore): void {
+  attach(store: StateStore, fresh?: StateSnapshot): void {
     this.store = store;
+    if (fresh)
+      store.update(
+        Object.fromEntries(Object.keys(this.owners).map((key) => [pointer(key), fresh[key]])),
+      );
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -89,11 +98,13 @@ export class DataSync extends Component implements StateTarget {
     return JSON.stringify(value) !== this.synced.get(key);
   }
 
-  private async read(): Promise<DataRead> {
+  private async read(): Promise<DataRead | null> {
     const sources: DataSource[] = [];
     const errors: string[] = [];
     for (const file of this.files) {
-      const note = readDataNote(await this.app.vault.cachedRead(file));
+      const text = await this.app.vault.cachedRead(file);
+      if (!this.isCurrent()) return null;
+      const note = readDataNote(text);
       if (note.ok) sources.push({ path: file.path, blocks: note.blocks });
       else errors.push(...note.errors.map((error) => `${file.path}: ${error}`));
     }
@@ -121,6 +132,7 @@ export class DataSync extends Component implements StateTarget {
       return;
     }
     const result = await this.read();
+    if (!result || !this.isCurrent()) return;
     if (!result.ok || !sameOwners(result.owners, this.owners)) {
       this.restart();
       return;
@@ -136,7 +148,10 @@ export class DataSync extends Component implements StateTarget {
   }
 }
 
-function sameOwners(a: Record<string, string>, b: Record<string, string>): boolean {
+export function sameOwners(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }

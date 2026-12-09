@@ -13,6 +13,7 @@ export interface StateTarget {
 export class StateWriter extends Component {
   private timer: number | null = null;
   private dirty = false;
+  private pending?: Promise<void>;
 
   constructor(
     private readonly el: HTMLElement,
@@ -39,16 +40,20 @@ export class StateWriter extends Component {
     }
   }
 
+  get drained(): Promise<void> | undefined {
+    return this.pending;
+  }
+
   onunload(): void {
     this.cancel();
-    void this.flush();
+    this.flush();
   }
 
   private schedule(): void {
     this.cancel();
     this.timer = window.setTimeout(() => {
       this.timer = null;
-      if (!this.isTyping()) void this.flush();
+      if (!this.isTyping()) this.flush();
     }, WRITE_DELAY_MS);
   }
 
@@ -66,13 +71,19 @@ export class StateWriter extends Component {
     return isTextField(active);
   }
 
-  private async flush(): Promise<void> {
+  private flush(): void {
     if (!this.dirty) return;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
-    for (const target of this.targets) {
-      if (target.isDirty(snapshot)) await target.write(snapshot);
-    }
+    const write = async () => {
+      for (const target of this.targets) {
+        if (target.isDirty(snapshot)) await target.write(snapshot);
+      }
+    };
+    const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
+      if (this.pending === pending) this.pending = undefined;
+    });
+    this.pending = pending;
   }
 }
 

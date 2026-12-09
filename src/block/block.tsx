@@ -6,7 +6,7 @@ import {
   type App,
   type MarkdownPostProcessorContext,
 } from 'obsidian';
-import { DataSync } from '../state/data-sync';
+import { DataSync, canReuse } from '../state/data-sync';
 import {
   isOffered,
   offerHandoff,
@@ -170,6 +170,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
+    const keys = data?.keys ?? new Set<string>();
+    if (this.live !== null && !canReuse(this.live.store, keys)) this.drop();
     const live = this.live ?? createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     this.live = live;
@@ -182,7 +184,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         this.containerEl,
         this.source,
         spec.state ?? {},
-        data?.keys ?? new Set(),
+        keys,
         (written) => {
           if (live.owner !== null && live.owner.hasSource(written)) return;
           offerHandoff(this.copyRef(written), live);

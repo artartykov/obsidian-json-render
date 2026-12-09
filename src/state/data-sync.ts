@@ -9,6 +9,13 @@ type DataRead =
   | { ok: true; values: StateSnapshot; owners: Record<string, string> }
   | { ok: false; errors: string[] };
 
+const attachedKeys = new WeakMap<StateStore, ReadonlySet<string>>();
+
+export function canReuse(store: StateStore, keys: ReadonlySet<string>): boolean {
+  const previous = attachedKeys.get(store);
+  return previous === undefined || [...previous].every((key) => keys.has(key));
+}
+
 export class DataSync extends Component implements StateTarget {
   private files: TFile[] = [];
   private resolved: (string | null)[] = [];
@@ -70,6 +77,7 @@ export class DataSync extends Component implements StateTarget {
 
   attach(store: StateStore): void {
     this.store = store;
+    attachedKeys.set(store, this.keys);
     this.apply(this.values);
     if (this.stale) {
       this.stale = false;

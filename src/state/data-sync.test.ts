@@ -14,7 +14,7 @@ vi.mock('obsidian', () => ({
   },
 }));
 
-import { DataSync } from './data-sync';
+import { DataSync, canReuse } from './data-sync';
 
 const note = '```json\n{ "count": 2 }\n```';
 
@@ -49,6 +49,23 @@ describe('DataSync.attach', () => {
 
     expect(store.getSnapshot()).toMatchObject({ count: 2, draft: 'mine' });
     expect(data.isDirty(store.getSnapshot())).toBe(false);
+  });
+
+  test('refuses a store whose removed external key would become local state', async () => {
+    mocks.cachedRead.mockResolvedValue(note);
+    const store = createStateStore({ count: 1, draft: 'mine' });
+    const first = new DataSync(app, 'note.md', ['data'], ['draft'], () => {});
+    await first.loadState();
+    first.attach(store);
+
+    expect(canReuse(store, new Set(['count']))).toBe(true);
+
+    mocks.cachedRead.mockResolvedValue('```json\n{ "other": 1 }\n```');
+    const second = new DataSync(app, 'note.md', ['data'], ['draft'], () => {});
+    await second.loadState();
+
+    expect(canReuse(store, second.keys)).toBe(false);
+    expect(canReuse(createStateStore({ draft: 'mine' }), second.keys)).toBe(true);
   });
 
   test('keeps a claimed live block when a data note changes during load', async () => {

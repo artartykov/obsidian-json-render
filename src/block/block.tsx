@@ -145,7 +145,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         this.restart(session),
       ),
     );
-    const loaded = await data.loadState();
+    const loaded = await data.loadState(this.live?.store);
     if (this.session !== session) return;
     if (!loaded.ok) {
       this.drop();

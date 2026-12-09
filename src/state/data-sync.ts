@@ -10,6 +10,7 @@ type DataRead =
   | { ok: false; errors: string[] };
 
 const attachedKeys = new WeakMap<StateStore, ReadonlySet<string>>();
+const pendingWrites = new WeakMap<StateStore, Promise<void>>();
 
 export function canReuse(store: StateStore, keys: ReadonlySet<string>): boolean {
   const previous = attachedKeys.get(store);
@@ -48,9 +49,10 @@ export class DataSync extends Component implements StateTarget {
     this.registerEvent(vault.on('rename', () => this.onResolutionChange()));
   }
 
-  async loadState(): Promise<DataLoad> {
+  async loadState(store?: StateStore): Promise<DataLoad> {
     this.loading = true;
     try {
+      if (store !== undefined) await pendingWrites.get(store)?.catch(() => {});
       const files = this.names.map((name) => this.resolve(name));
       this.resolved = files.map((file) => file?.path ?? null);
       const errors = this.names.flatMap((name, index) => {
@@ -91,7 +93,24 @@ export class DataSync extends Component implements StateTarget {
     );
   }
 
-  async write(snapshot: StateSnapshot): Promise<void> {
+  write(snapshot: StateSnapshot): Promise<void> {
+    const pending = this.writeChanges(snapshot);
+    const store = this.store;
+    if (store !== null) {
+      pendingWrites.set(store, pending);
+      void pending.then(
+        () => this.releasePending(store, pending),
+        () => this.releasePending(store, pending),
+      );
+    }
+    return pending;
+  }
+
+  private releasePending(store: StateStore, pending: Promise<void>): void {
+    if (pendingWrites.get(store) === pending) pendingWrites.delete(store);
+  }
+
+  private async writeChanges(snapshot: StateSnapshot): Promise<void> {
     for (const file of this.files) {
       const changes = Object.fromEntries(
         Object.entries(this.owners)

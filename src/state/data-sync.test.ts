@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   cachedRead: vi.fn<(file: unknown) => Promise<string>>(),
+  process: vi.fn<(file: unknown, change: (text: string) => string) => Promise<string>>(),
   getFirstLinkpathDest: vi.fn(() => ({ path: 'data.md' })),
   handlers: new Map<string, (...args: unknown[]) => void>(),
 }));
@@ -21,6 +22,7 @@ const note = '```json\n{ "count": 2 }\n```';
 const app = {
   vault: {
     cachedRead: mocks.cachedRead,
+    process: mocks.process,
     on: (name: string, handler: (...args: unknown[]) => void) => {
       mocks.handlers.set(name, handler);
       return { name };
@@ -31,6 +33,7 @@ const app = {
 
 beforeEach(() => {
   mocks.cachedRead.mockReset();
+  mocks.process.mockReset();
   mocks.handlers.clear();
 });
 
@@ -66,6 +69,40 @@ describe('DataSync.attach', () => {
 
     expect(canReuse(store, second.keys)).toBe(false);
     expect(canReuse(createStateStore({ draft: 'mine' }), second.keys)).toBe(true);
+  });
+
+  test('waits for a pending write before loading a reused store', async () => {
+    let text = note;
+    mocks.cachedRead.mockImplementation(async () => text);
+    const store = createStateStore();
+    const first = new DataSync(app, 'note.md', ['data'], [], () => {});
+    await first.loadState();
+    first.attach(store);
+    store.set('/count', 3);
+
+    let finishWrite = () => {};
+    mocks.process.mockImplementationOnce(
+      (_file, change) =>
+        new Promise<string>((resolve) => {
+          finishWrite = () => {
+            text = change(text);
+            resolve(text);
+          };
+        }),
+    );
+    const writing = first.write(store.getSnapshot());
+    const second = new DataSync(app, 'note.md', ['data'], [], () => {});
+    const loading = second.loadState(store);
+
+    expect(mocks.cachedRead).toHaveBeenCalledTimes(1);
+
+    finishWrite();
+    await writing;
+
+    expect(await loading).toEqual({ ok: true, values: { count: 3 } });
+    second.attach(store);
+    expect(store.getSnapshot()).toMatchObject({ count: 3 });
+    expect(second.isDirty(store.getSnapshot())).toBe(false);
   });
 
   test('keeps a claimed live block when a data note changes during load', async () => {

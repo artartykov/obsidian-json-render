@@ -64,7 +64,9 @@ export function takeHandoff(copy: CopyRef): LiveBlock | null {
   const key = keyOf(copy.sourcePath, copy.source);
   const offers = pending.get(key) ?? [];
   const modeOffers = offers.filter((candidate) => takesOverMode(candidate, copy.placement));
-  const editorOffers = offers.filter((candidate) => candidate.fromEditor);
+  const editorOffers = offers.filter(
+    (candidate) => candidate.fromEditor && candidate.view === copy.placement.view,
+  );
   const sectionOffers = offers.filter(
     (candidate) =>
       copy.section !== null &&

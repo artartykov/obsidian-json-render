@@ -17,9 +17,11 @@ export function copyModeOf(containerEl: HTMLElement): MarkdownViewModeType | nul
 }
 
 export function shownModeOf(app: App, containerEl: HTMLElement): MarkdownViewModeType | null {
-  for (const leaf of app.workspace.getLeavesOfType('markdown')) {
-    if (!leaf.view.containerEl.contains(containerEl)) continue;
-    return (leaf.view as MarkdownView).getMode();
-  }
-  return null;
+  let mode: MarkdownViewModeType | null = null;
+  app.workspace.iterateAllLeaves((leaf) => {
+    if (leaf.view.getViewType() !== 'markdown') return;
+    if (!leaf.view.containerEl.contains(containerEl)) return;
+    mode = (leaf.view as MarkdownView).getMode();
+  });
+  return mode;
 }

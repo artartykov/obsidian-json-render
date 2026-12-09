@@ -1,11 +1,35 @@
+import type { App, MarkdownViewModeType } from 'obsidian';
 import { describe, expect, test } from 'vitest';
-import { copyModeOf, isLiveCopy } from './mode';
+import { copyModeOf, isLiveCopy, shownModeOf } from './mode';
 
 function element(classes: string[], parent: HTMLElement | null): HTMLElement {
   return {
     parentElement: parent,
     classList: { contains: (name: string) => classes.includes(name) },
   } as unknown as HTMLElement;
+}
+
+interface FakeLeaf {
+  type?: string;
+  mode?: MarkdownViewModeType;
+  contains: (el: HTMLElement) => boolean;
+}
+
+function appWith(leaves: FakeLeaf[]): App {
+  return {
+    workspace: {
+      iterateAllLeaves: (callback: (leaf: unknown) => void) => {
+        for (const leaf of leaves)
+          callback({
+            view: {
+              containerEl: { contains: leaf.contains },
+              getMode: () => leaf.mode ?? 'source',
+              getViewType: () => leaf.type ?? 'markdown',
+            },
+          });
+      },
+    },
+  } as unknown as App;
 }
 
 describe('isLiveCopy', () => {
@@ -23,6 +47,24 @@ describe('isLiveCopy', () => {
     expect(isLiveCopy(null, 'preview')).toBe(true);
     expect(isLiveCopy('preview', null)).toBe(true);
     expect(isLiveCopy(null, null)).toBe(true);
+  });
+});
+
+describe('shownModeOf', () => {
+  test('finds the mode through every leaf', () => {
+    const copy = {} as HTMLElement;
+    const app = appWith([
+      { type: 'file-explorer', contains: () => true },
+      { mode: 'preview', contains: (el) => el === copy },
+    ]);
+
+    expect(shownModeOf(app, copy)).toBe('preview');
+  });
+
+  test('returns null when no markdown leaf contains the copy', () => {
+    const app = appWith([{ mode: 'preview', contains: () => false }]);
+
+    expect(shownModeOf(app, {} as HTMLElement)).toBeNull();
   });
 });
 

@@ -1,6 +1,31 @@
+import type { MarkdownView } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 import { matchesModeKey, type ModeKey } from './handoff';
-import { isFreshSection, shouldMountBlock } from './mode';
+import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
+
+const testFile = (path: string) => ({ path }) as ModeKey['file'];
+
+describe('isTopLevelFence', () => {
+  it.each([
+    ['```json-render', true],
+    ['~~~json-render', true],
+    ['> ```json-render', false],
+    ['  ```json-render', false],
+    ['- ~~~json-render', false],
+    ['> [!note]', false],
+  ])('checks the opener at the section line for %j', (opener, expected) => {
+    const section = {
+      text: ['```json-render', '```', opener].join('\n'),
+      lineStart: 2,
+      lineEnd: 4,
+    };
+    expect(isTopLevelFence(section)).toBe(expected);
+  });
+
+  it('requires section information to establish a top-level fence', () => {
+    expect(isTopLevelFence(null)).toBe(false);
+  });
+});
 
 describe('isFreshSection', () => {
   const body = ['{', '  "root": "text"', '}'].join('\n');
@@ -27,7 +52,7 @@ describe('isFreshSection', () => {
 
 describe('matchesModeKey', () => {
   const tab = {} as ModeKey['tab'];
-  const key = { tab, path: 'Note.md', line: 2, source: '{"root":"text"}' };
+  const key = { tab, file: testFile('Note.md'), line: 2, source: '{"root":"text"}' };
 
   it('matches copies of the same fence in the same tab and note', () => {
     expect(matchesModeKey(key, { ...key })).toBe(true);
@@ -35,11 +60,28 @@ describe('matchesModeKey', () => {
 
   it.each([
     ['a different tab', { tab: {} as ModeKey['tab'] }],
-    ['a different note in the same tab', { path: 'Other.md' }],
+    ['a different file at the same path', { file: testFile('Note.md') }],
     ['an identical fence at a different line', { line: 8 }],
     ['a different source at the same line', { source: '{"root":"updated"}' }],
   ] as const)('rejects %s', (_name, change) => {
     expect(matchesModeKey(key, { ...key, ...change })).toBe(false);
+  });
+});
+
+describe('shownMode', () => {
+  it('keeps the mode after a rename and clears it after navigation', () => {
+    const file = testFile('Note.md');
+    const tab = {
+      file,
+      containerEl: { isConnected: true },
+      getMode: () => 'preview',
+    } as unknown as MarkdownView;
+
+    file.path = 'Folder/Renamed.md';
+    expect(shownMode(tab, file)).toBe('preview');
+
+    tab.file = testFile('Folder/Renamed.md');
+    expect(shownMode(tab, file)).toBeNull();
   });
 });
 

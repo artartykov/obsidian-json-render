@@ -1,4 +1,4 @@
-import type { MarkdownView } from 'obsidian';
+import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
 
@@ -73,7 +73,7 @@ function removeOffer(key: string, offer: Offer): void {
 
 export interface ModeKey {
   tab: MarkdownView;
-  path: string;
+  file: TFile;
   line: number;
   source: string;
 }
@@ -91,7 +91,7 @@ const modeOffers = new Map<
 >();
 
 export function matchesModeKey(a: ModeKey, b: ModeKey): boolean {
-  return a.tab === b.tab && a.path === b.path && a.line === b.line && a.source === b.source;
+  return a.tab === b.tab && a.file === b.file && a.line === b.line && a.source === b.source;
 }
 
 export function offerMode(key: ModeKey, handoff: ModeHandoff): void {
@@ -123,7 +123,7 @@ export function takeMode(key: ModeKey): ModeHandoff | undefined {
 
 export function closeModeOffers(): void {
   for (const [live, { key }] of modeOffers) {
-    if (shownMode(key.tab, key.path) !== null) continue;
+    if (shownMode(key.tab, key.file) !== null) continue;
     cancelModeOffer(live);
     live.destroy();
   }

@@ -7,6 +7,7 @@ import {
   type App,
   type MarkdownPostProcessorContext,
   type MarkdownViewModeType,
+  type TFile,
 } from 'obsidian';
 import { DataSync, sameOwners } from '../state/data-sync';
 import {
@@ -22,14 +23,14 @@ import {
 } from './handoff';
 import { InlineState } from '../state/inline';
 import { createLiveBlock } from './live-block';
-import { isFreshSection, shouldMountBlock, shownMode } from './mode';
+import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 import { parseSpec, structureErrors } from '../spec';
 import { linkPath, propertyStateFrom } from '../state/state-from';
 import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private static readonly copies = new Set<JsonRenderBlock>();
-  private view?: { tab: MarkdownView; mode: MarkdownViewModeType; path: string; direct: boolean };
+  private view?: { tab: MarkdownView; mode: MarkdownViewModeType; file: TFile; direct: boolean };
   private handoff?: ModeHandoff;
   private writer?: StateWriter;
   private session: Component | null = null;
@@ -69,21 +70,24 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       .find(
         ({ view }) => view instanceof MarkdownView && view.contentEl === root?.parentElement,
       )?.view;
-    if (tab instanceof MarkdownView && tab.file && root)
+    if (tab instanceof MarkdownView && tab.file && root) {
+      const sourceFile = this.app.vault.getFileByPath(this.ctx.sourcePath);
       this.view = {
         tab,
-        path: tab.file.path,
+        file: tab.file,
         mode: root.hasClass('markdown-reading-view') ? 'preview' : 'source',
         direct:
-          this.ctx.sourcePath === tab.file.path &&
-          !this.containerEl.closest('.internal-embed, .markdown-embed'),
+          (sourceFile === null || sourceFile === tab.file) &&
+          !this.containerEl.closest('.internal-embed, .markdown-embed') &&
+          isTopLevelFence(this.ctx.getSectionInfo(this.containerEl)),
       };
+    }
     JsonRenderBlock.copies.add(this);
     JsonRenderBlock.reconcile();
   }
 
   private get shownMode(): MarkdownViewModeType | null {
-    return this.view ? shownMode(this.view.tab, this.view.path) : null;
+    return this.view ? shownMode(this.view.tab, this.view.file) : null;
   }
 
   private isShown(): boolean {
@@ -92,11 +96,11 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private modeKey(requireFresh = true): ModeKey | undefined {
     if (!this.view?.direct) return undefined;
-    const { tab, path } = this.view;
+    const { tab, file } = this.view;
     const section = this.ctx.getSectionInfo(this.containerEl);
     if (!section || (requireFresh && !isFreshSection(section, tab.getViewData(), this.source)))
       return undefined;
-    return { tab, path, line: section.lineStart, source: this.source };
+    return { tab, file, line: section.lineStart, source: this.source };
   }
 
   private start(): void {

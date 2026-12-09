@@ -7,7 +7,15 @@ import {
   type MarkdownPostProcessorContext,
 } from 'obsidian';
 import { DataSync } from '../state/data-sync';
-import { isOffered, offerHandoff, rememberView, takeHandoff, type CopyRef } from './handoff';
+import {
+  isOffered,
+  offerHandoff,
+  placementOf,
+  rememberView,
+  takeHandoff,
+  type CopyRef,
+  type Placement,
+} from './handoff';
 import { InlineState } from '../state/inline';
 import { copyModeOf, isLiveCopy, shownModeOf } from './mode';
 import { createLiveBlock, type LiveBlock } from './live-block';
@@ -20,6 +28,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   private session: Component | null = null;
   private active = false;
   private loaded = false;
+  private placement: Placement | null = null;
   private section: number | null = null;
 
   constructor(
@@ -72,6 +81,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session !== null) return;
     this.active = true;
     this.containerEl.empty();
+    const placement = placementOf(this.containerEl);
+    this.placement = placement;
     this.section = this.ctx.getSectionInfo(this.containerEl)?.lineStart ?? null;
     const result = parseSpec(this.source);
     if (!result.ok) {
@@ -79,7 +90,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       return;
     }
 
-    rememberView(this.ctx.docId, this.containerEl);
+    rememberView(this.ctx.docId, placement);
     const session = this.addChild(new Component());
     this.session = session;
     const property = propertyStateFrom(this.app, this.ctx.sourcePath);
@@ -199,8 +210,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       sourcePath: this.ctx.sourcePath,
       source,
       docId: this.ctx.docId,
-      containerEl: this.containerEl,
       section: this.section,
+      placement: this.placement ?? placementOf(this.containerEl),
     };
   }
 

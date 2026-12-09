@@ -4,18 +4,18 @@ import { copyModeOf } from './mode';
 
 const HANDOFF_TIMEOUT_MS = 2000;
 
+export interface Placement {
+  view: HTMLElement | null;
+  mode: MarkdownViewModeType | null;
+  fromEditor: boolean;
+}
+
 export interface CopyRef {
   sourcePath: string;
   source: string;
   docId: string;
-  containerEl: HTMLElement;
   section: number | null;
-}
-
-interface Placement {
-  view: HTMLElement | null;
-  mode: MarkdownViewModeType | null;
-  fromEditor: boolean;
+  placement: Placement;
 }
 
 interface Offer extends Placement {
@@ -30,7 +30,7 @@ const readingDocIds = new Set<string>();
 
 const keyOf = (sourcePath: string, source: string) => `${sourcePath}\n${source}`;
 
-function placementOf(containerEl: HTMLElement): Placement {
+export function placementOf(containerEl: HTMLElement): Placement {
   const mode = copyModeOf(containerEl);
   return {
     view: containerEl.closest('.workspace-leaf-content'),
@@ -39,8 +39,8 @@ function placementOf(containerEl: HTMLElement): Placement {
   };
 }
 
-export function rememberView(docId: string, containerEl: HTMLElement): void {
-  if (!placementOf(containerEl).fromEditor) readingDocIds.add(docId);
+export function rememberView(docId: string, placement: Placement): void {
+  if (!placement.fromEditor) readingDocIds.add(docId);
 }
 
 export function offerHandoff(copy: CopyRef, live: LiveBlock): void {
@@ -48,7 +48,7 @@ export function offerHandoff(copy: CopyRef, live: LiveBlock): void {
   discardOffers(live);
   const key = keyOf(copy.sourcePath, copy.source);
   const offer: Offer = {
-    ...placementOf(copy.containerEl),
+    ...copy.placement,
     live,
     docId: copy.docId,
     section: copy.section,
@@ -63,12 +63,19 @@ export function offerHandoff(copy: CopyRef, live: LiveBlock): void {
 export function takeHandoff(copy: CopyRef): LiveBlock | null {
   const key = keyOf(copy.sourcePath, copy.source);
   const offers = pending.get(key) ?? [];
-  const placement = placementOf(copy.containerEl);
-  const modeOffers = offers.filter((candidate) => takesOverMode(candidate, placement));
+  const modeOffers = offers.filter((candidate) => takesOverMode(candidate, copy.placement));
   const editorOffers = offers.filter((candidate) => candidate.fromEditor);
+  const sectionOffers = offers.filter(
+    (candidate) =>
+      copy.section !== null &&
+      candidate.section === copy.section &&
+      candidate.view !== null &&
+      candidate.view === copy.placement.view,
+  );
   const offer =
+    sectionOffers.find((candidate) => candidate.docId === copy.docId) ??
+    sectionOffers[0] ??
     offers.find((candidate) => candidate.docId === copy.docId) ??
-    pickBySection(modeOffers, copy.section) ??
     modeOffers[0] ??
     (readingDocIds.has(copy.docId)
       ? undefined

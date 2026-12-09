@@ -14,6 +14,7 @@ export class DataSync extends Component implements StateTarget {
   private resolved: (string | null)[] = [];
   private owners: Record<string, string> = {};
   private readonly synced = new Map<string, string>();
+  private values: StateSnapshot = {};
   private store: StateStore | null = null;
 
   constructor(
@@ -54,6 +55,7 @@ export class DataSync extends Component implements StateTarget {
     const result = await this.read();
     if (!result.ok) return result;
     this.owners = result.owners;
+    this.values = result.values;
     for (const [key, value] of Object.entries(result.values))
       this.synced.set(key, JSON.stringify(value));
     return { ok: true, values: result.values };
@@ -61,6 +63,7 @@ export class DataSync extends Component implements StateTarget {
 
   attach(store: StateStore): void {
     this.store = store;
+    this.apply(this.values);
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -125,12 +128,23 @@ export class DataSync extends Component implements StateTarget {
       this.restart();
       return;
     }
-    const updates: StateSnapshot = {};
+    const changes: StateSnapshot = {};
     for (const [key, value] of Object.entries(result.values)) {
       const json = JSON.stringify(value);
       if (json === this.synced.get(key)) continue;
       this.synced.set(key, json);
-      if (json !== JSON.stringify(store.get(pointer(key)))) updates[pointer(key)] = value;
+      changes[key] = value;
+    }
+    this.apply(changes);
+  }
+
+  private apply(values: StateSnapshot): void {
+    const store = this.store;
+    if (store === null) return;
+    const updates: StateSnapshot = {};
+    for (const [key, value] of Object.entries(values)) {
+      if (JSON.stringify(store.get(pointer(key))) !== JSON.stringify(value))
+        updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);
   }

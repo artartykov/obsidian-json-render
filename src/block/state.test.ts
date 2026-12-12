@@ -171,6 +171,7 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
   const el = {
     isConnected: true,
     hasSection: true,
+    sectionText: undefined as string | undefined,
     closest: (selector: string) =>
       inTab && selector.startsWith('.view-content')
         ? { parentElement: contentEl, hasClass: () => true }
@@ -189,7 +190,11 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     sourcePath: 'Source',
     getSectionInfo: () =>
       el.isConnected && el.hasSection
-        ? { text: notes.Source, lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 }
+        ? {
+            text: el.sectionText ?? notes.Source,
+            lineStart: frontmatter ? 3 : 0,
+            lineEnd: frontmatter ? 5 : 2,
+          }
         : null,
   } as unknown as MarkdownPostProcessorContext;
   block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
@@ -218,11 +223,11 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     delayNextWrite,
     afterWrite,
     emit,
-    changeAt: async (phase: (typeof phases)[number], change: () => void) => {
+    changeAt: async (phase: (typeof phases)[number], change: () => void, path = 'A') => {
       if (phase === 'commit') beforeWrite.mockImplementationOnce(async () => change());
       else {
         change();
-        if (phase === 'refresh') await emit();
+        if (phase === 'refresh') await emit('modify', path);
       }
     },
   };
@@ -266,6 +271,7 @@ test.each(['A', 'Source'])(
 
 test.each([
   initial + '\n' + fence('{bad}'),
+  [initial, fence('{"__proto__":1}'), fence('{"__proto__":2}')].join('\n'),
   initial + '\n' + initial,
   fence('{}'),
   fence('{"local":1}'),
@@ -314,6 +320,38 @@ test.each(['ambiguous', 'moved'])('detached unload rejects a %s source', async (
   block.unload();
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
+});
+
+test.each(phases)(
+  'a stale section cannot select one of two identical forms during %s',
+  async (phase) => {
+    const { notes, el, changeAt } = await mount(undefined, ['A', 'B'], true);
+    el.sectionText = notes.Source;
+    const ambiguous = notes.Source + '\n# Previous block\n' + notes.Source;
+    const expected = { ...notes, Source: ambiguous };
+    store.update({ '/local': true, '/done': true });
+    await changeAt(
+      phase,
+      () => {
+        notes.Source = ambiguous;
+      },
+      'Source',
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test('a delayed inline-only write rejects an identical copy inserted before the source', async () => {
+  const { notes, el, beforeWrite } = await mount(undefined, [], true);
+  el.sectionText = notes.Source;
+  const ambiguous = notes.Source + '\n# Previous block\n' + notes.Source;
+  beforeWrite.mockImplementationOnce(async () => {
+    notes.Source = ambiguous;
+  });
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes.Source).toBe(ambiguous);
 });
 
 test('detached inline edits cannot follow a replacement file at the same path', async () => {

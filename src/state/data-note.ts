@@ -1,4 +1,4 @@
-import { parse, type ParseError } from 'jsonc-parser';
+import { getNodeValue, parseTree, type ParseError } from 'jsonc-parser';
 import { formatSyntaxError } from '../spec';
 import { isRecord } from '../utils/is-record';
 import { setValueInSource } from './source';
@@ -60,11 +60,12 @@ export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
 
 function parseDataBlock({ open, body }: JsonBlock) {
   const syntaxErrors: ParseError[] = [];
-  const value: unknown = parse(body, syntaxErrors, { disallowComments: true });
+  const tree = parseTree(body, syntaxErrors, { disallowComments: true });
   if (syntaxErrors.length) {
     const errors = syntaxErrors.map((error) => formatSyntaxError(body, error, open + 2));
     return { ok: false as const, errors: [...new Set(errors)] };
   }
+  const value: unknown = tree && getNodeValue(tree);
   if (!isRecord(value))
     return { ok: false as const, errors: [`json block at line ${open + 1} is not an object`] };
   return { ok: true as const, values: value };
@@ -83,8 +84,8 @@ export function readDataNote(text: string): NoteData {
 
 export function collectState(sources: DataSource[], inlineKeys: string[]): CollectedState {
   const places = new Map<string, string[]>(inlineKeys.map((key) => [key, ["this block's state"]]));
-  const values: Record<string, unknown> = {};
-  const owners: Record<string, string> = {};
+  const values = Object.create(null) as Record<string, unknown>;
+  const owners = Object.create(null) as Record<string, string>;
   for (const { path, blocks } of sources) {
     for (const { line, values: blockValues } of blocks) {
       for (const [key, value] of Object.entries(blockValues)) {

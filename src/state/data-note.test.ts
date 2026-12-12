@@ -98,6 +98,15 @@ describe('collectState', () => {
     });
   });
 
+  test('records JSON keys that share names with inherited properties', () => {
+    const data = readDataNote('~~~json\n{"__proto__":1,"constructor":2}\n~~~');
+    expect(data.ok).toBe(true);
+    if (!data.ok) return;
+    const state = collectState([{ path: 'A.md', blocks: data.blocks }], []);
+    expect(state.ok && Object.keys(state.owners)).toEqual(['__proto__', 'constructor']);
+    expect(state.ok && state.values['__proto__']).toBe(1);
+  });
+
   test('rejects a key defined in two blocks of one note', () => {
     const result = collectState(
       [

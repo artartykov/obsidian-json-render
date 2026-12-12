@@ -5,7 +5,7 @@ import { setStateInSource } from './source';
 import type { StateSnapshot, WriteResult } from './writer';
 
 export class InlineSource {
-  private lastLine?: number;
+  private lastKnownStartLine?: number;
 
   constructor(
     private readonly ctx: MarkdownPostProcessorContext,
@@ -15,13 +15,13 @@ export class InlineSource {
 
   section() {
     const section = this.ctx.getSectionInfo(this.el);
-    if (section) this.lastLine = section.lineStart;
+    if (section) this.lastKnownStartLine = section.lineStart;
     return section;
   }
 
   capture() {
     const section = this.section();
-    const line = this.lastLine;
+    const line = this.lastKnownStartLine;
     return (text: string) => {
       if (line === undefined) return;
       const current = this.el.isConnected ? this.ctx.getSectionInfo(this.el) : null;
@@ -29,7 +29,7 @@ export class InlineSource {
       const matches = findJsonBlocks(text, 'json-render').filter(
         (block) => block.body === this.body,
       );
-      if ((!section || !current) && matches.length !== 1) return;
+      if (matches.length > 1 && (section?.text !== text || current?.text !== text)) return;
       return matches.find((block) => block.open === line);
     };
   }

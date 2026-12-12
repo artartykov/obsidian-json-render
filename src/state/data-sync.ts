@@ -2,6 +2,7 @@ import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
   canonicalJson,
+  dataBaseline,
   collectState,
   readDataNote,
   writeDataNote,
@@ -23,7 +24,7 @@ export class DataSync extends Component {
   readonly errors: string[];
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
-  private readonly synced = new Map<string, { store: string; file: string }>();
+  private readonly synced = new Map<string, DataEdit['baseline']>();
   private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
@@ -84,8 +85,7 @@ export class DataSync extends Component {
     if (!result.ok) return result;
     this.owners = result.owners;
     for (const [key, value] of Object.entries(result.values)) {
-      const json = canonicalJson(value);
-      this.synced.set(key, { store: json, file: result.preciseValues.get(key) ?? json });
+      this.synced.set(key, dataBaseline(value, result.preciseValues.get(key)));
     }
     return result;
   }
@@ -119,7 +119,7 @@ export class DataSync extends Component {
       const value = snapshot[key];
       const baseline = this.synced.get(key);
       if (baseline === undefined || canonicalJson(value) === baseline.store) continue;
-      edits.set(key, { baseline: baseline.file, value });
+      edits.set(key, { baseline, value });
     }
     return edits;
   }
@@ -249,9 +249,8 @@ export class DataSync extends Component {
         return {
           text: updated.text,
           confirm: () => {
-            for (const [key, { value }] of changes) {
-              const json = canonicalJson(value);
-              this.synced.set(key, { store: json, file: json });
+            for (const [key, baseline] of updated.confirmed) {
+              this.synced.set(key, baseline);
               this.deferred.delete(key);
               edits.delete(key);
             }
@@ -329,16 +328,15 @@ export class DataSync extends Component {
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(result.values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
-      const json = canonicalJson(value);
+      const next = dataBaseline(value, result.preciseValues.get(key));
       const baseline = this.synced.get(key);
-      const file = result.preciseValues.get(key) ?? json;
       this.deferred.delete(key);
       if (canonicalJson(store.get(pointer(key))) !== baseline?.store) {
-        if (file !== baseline?.file) this.deferred.add(key);
+        if (next.file !== baseline?.file) this.deferred.add(key);
         continue;
       }
-      this.synced.set(key, { store: json, file });
-      if (json === baseline?.store) continue;
+      this.synced.set(key, next);
+      if (next.store === baseline?.store) continue;
       updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);

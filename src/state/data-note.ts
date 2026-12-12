@@ -1,4 +1,13 @@
-import { getNodeValue, parseTree, type Node, type ParseError } from 'jsonc-parser';
+import {
+  applyEdits,
+  findNodeAtLocation,
+  getNodePath,
+  type JSONPath,
+  getNodeValue,
+  parseTree,
+  type Node,
+  type ParseError,
+} from 'jsonc-parser';
 import { formatSyntaxError } from '../spec';
 import { isRecord } from '../utils/is-record';
 import { setValueInSource } from './source';
@@ -11,7 +20,7 @@ export interface JsonBlock {
 
 export interface DataBlock {
   line: number;
-  preciseValues?: Map<string, string>;
+  preciseValues?: Map<string, NumericLiteral[]>;
   values: Record<string, unknown>;
 }
 
@@ -29,7 +38,7 @@ export type CollectedState =
       ok: true;
       values: Record<string, unknown>;
       owners: Owners;
-      preciseValues: Map<string, string>;
+      preciseValues: Map<string, NumericLiteral[]>;
     }
   | { ok: false; errors: string[] };
 
@@ -77,31 +86,23 @@ function normalizedDecimal(text: string): string {
   return (text.startsWith('-') ? '-' : '') + significant + 'e' + String(scale);
 }
 
-function preciseJson(node: Node, body: string): string {
-  const children = node.children ?? [];
-  if (node.type === 'array')
-    return '[' + children.map((child) => preciseJson(child, body)).join(',') + ']';
-  if (node.type === 'object') {
-    const members = children.map((property) => {
-      const [key, value] = property.children!;
-      return JSON.stringify(key!.value) + ':' + preciseJson(value!, body);
-    });
-    return '{' + members.sort().join(',') + '}';
-  }
-  if (node.type === 'number')
-    return normalizedDecimal(body.slice(node.offset, node.offset + node.length));
-  return JSON.stringify(node.value);
+interface NumericLiteral {
+  path: JSONPath;
+  raw: string;
 }
 
-function hasRoundedNumber(node: Node, body: string): boolean {
-  if (node.type !== 'number')
-    return node.children?.some((child) => hasRoundedNumber(child, body)) ?? false;
+function collectLiterals(node: Node, body: string, literals: NumericLiteral[]): void {
+  if (node.type !== 'number') {
+    for (const child of node.children ?? []) collectLiterals(child, body, literals);
+    return;
+  }
   const raw = body.slice(node.offset, node.offset + node.length);
   const serialized = JSON.stringify(node.value);
-  return (
+  if (
     raw !== serialized &&
     (serialized === 'null' || normalizedDecimal(raw) !== normalizedDecimal(serialized))
-  );
+  )
+    literals.push({ path: getNodePath(node).slice(1), raw });
 }
 
 function parseDataBlock({ open, body }: JsonBlock) {
@@ -114,11 +115,14 @@ function parseDataBlock({ open, body }: JsonBlock) {
   const value: unknown = tree && getNodeValue(tree);
   if (!isRecord(value))
     return { ok: false as const, errors: [`json block at line ${open + 1} is not an object`] };
-  const preciseValues = new Map<string, string>();
+  const preciseValues = new Map<string, NumericLiteral[]>();
   for (const property of tree?.children ?? []) {
     const [key, child] = property.children ?? [];
-    if (key && child && hasRoundedNumber(child, body))
-      preciseValues.set(String(key.value), 'exact:' + preciseJson(child, body));
+    if (!key || !child) continue;
+    const literals: NumericLiteral[] = [];
+    collectLiterals(child, body, literals);
+    if (literals.length) preciseValues.set(String(key.value), literals);
+    else preciseValues.delete(String(key.value));
   }
   return { ok: true as const, values: value, preciseValues };
 }
@@ -140,7 +144,7 @@ export function readDataNote(text: string): NoteData {
 }
 
 export function collectState(sources: DataSource[], inlineKeys: string[]): CollectedState {
-  const preciseValues = new Map<string, string>();
+  const preciseValues = new Map<string, NumericLiteral[]>();
   const places = new Map<string, string[]>(inlineKeys.map((key) => [key, ["this block's state"]]));
   const values = Object.create(null) as Record<string, unknown>;
   const owners = Object.create(null) as Record<string, string>;
@@ -177,17 +181,59 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+export function dataBaseline(value: unknown, literals: NumericLiteral[] = []) {
+  const store = canonicalJson(value);
+  const numbers = literals
+    .map(({ path, raw }) => JSON.stringify([path, normalizedDecimal(raw)]))
+    .sort();
+  return { store, file: JSON.stringify([store, numbers]), literals };
+}
+
 export interface DataEdit {
-  baseline: string;
+  baseline: ReturnType<typeof dataBaseline>;
   value: unknown;
+}
+
+function unchangedNumbers({ baseline, value }: DataEdit): NumericLiteral[] {
+  return baseline.literals.filter(({ path, raw }) => {
+    let current = value;
+    for (const part of path) {
+      if (typeof part === 'number' && Array.isArray(current)) current = current[part];
+      else if (typeof part === 'string' && isRecord(current)) current = current[part];
+      else return false;
+    }
+    return current === Number(raw);
+  });
+}
+
+function replaceValue(
+  body: string,
+  key: string,
+  value: unknown,
+  literals: NumericLiteral[],
+): string {
+  const updated = setValueInSource(body, [key], value);
+  if (!literals.length) return updated;
+  const tree = parseTree(updated);
+  return applyEdits(
+    updated,
+    literals.map(({ path, raw }) => {
+      const node = tree && findNodeAtLocation(tree, [key, ...path]);
+      if (!node) throw new Error('Cannot preserve numeric value for ' + key);
+      return { offset: node.offset, length: node.length, content: raw };
+    }),
+  );
 }
 
 export function writeDataNote(
   text: string,
   changes: ReadonlyMap<string, DataEdit>,
   expectedKeys: readonly string[],
-): { accepted: boolean; text: string } {
-  const rejected = { accepted: false, text };
+):
+  | { accepted: false; text: string }
+  | { accepted: true; text: string; confirmed: Map<string, DataEdit['baseline']> } {
+  const confirmed = new Map<string, DataEdit['baseline']>();
+  const rejected = { accepted: false as const, text };
   const remaining = new Set(expectedKeys);
   for (const key of changes.keys()) if (!remaining.has(key)) return rejected;
   let conflict: string | undefined;
@@ -200,15 +246,35 @@ export function writeDataNote(
       if (!remaining.delete(key)) return rejected;
       const edit = changes.get(key);
       if (!edit) continue;
-      const current = result.preciseValues.get(key) ?? canonicalJson(result.values[key]);
-      if (current === canonicalJson(edit.value)) continue;
-      if (current !== edit.baseline) conflict = key;
-      else body = setValueInSource(body, [key], edit.value);
+      const current = dataBaseline(result.values[key], result.preciseValues.get(key));
+      const literals = unchangedNumbers(edit);
+      const proposal = dataBaseline(edit.value, literals);
+      if (current.file === proposal.file) {
+        confirmed.set(key, current);
+        continue;
+      }
+      if (current.file !== edit.baseline.file) {
+        conflict = key;
+        continue;
+      }
+      body = replaceValue(body, key, edit.value, literals);
+      confirmed.set(key, proposal);
     }
-    if (body !== block.body) lines.splice(block.open + 1, block.close - block.open - 1, body);
+    if (body !== block.body) {
+      const saved = parseDataBlock({ ...block, body });
+      if (!saved.ok) return rejected;
+      for (const key of Object.keys(result.values)) {
+        const expected = confirmed.get(key);
+        if (!expected) continue;
+        const actual = dataBaseline(saved.values[key], saved.preciseValues.get(key));
+        if (actual.file !== expected.file)
+          throw new Error('Cannot save key ' + key + ' without losing data');
+      }
+      lines.splice(block.open + 1, block.close - block.open - 1, body);
+    }
   }
   if (remaining.size) return rejected;
   if (conflict !== undefined)
     throw new Error(`Conflict on key "${conflict}": the file value could not be safely matched.`);
-  return { accepted: true, text: lines.join('\n') };
+  return { accepted: true, confirmed, text: lines.join('\n') };
 }

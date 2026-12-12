@@ -1522,3 +1522,20 @@ test('saves null over an unchanged overflowing number', async () => {
   await remountAfterHandoffExpires(remount);
   expect(store.get('/done')).toBeNull();
 });
+
+test.each(['9007199254740993', '1e400'])(
+  'two sibling edits preserve the exact nested ID %s without a refresh',
+  async (id) => {
+    const { notes, emit, remount } = await mount();
+    notes.A = fence('{"done":[{"id":' + id + ',"count":0}]}');
+    await emit();
+    for (const count of [1, 2]) {
+      store.update({ '/done': [{ id: Number(id), count }] });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(notices).toHaveLength(0);
+      expect(notes.A).toContain(id);
+    }
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toEqual([{ id: Number(id), count: 2 }]);
+  },
+);

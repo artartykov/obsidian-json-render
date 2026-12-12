@@ -1,10 +1,11 @@
-import { type Preview, satoriClasses, text, options } from '../preview';
+import { type Preview, satoriClasses, options } from '../preview';
 import { tabsListVariants } from '../ui/tabs';
 import type { Tabs } from './tabs';
 
 export const TabsSatori: Preview<typeof Tabs.definition> = (props, children, { bindings }) => {
   const tabs = options(props.tabs);
-  const active = (bindings.value ? text(props.value) : text(props.defaultValue)) || tabs[0]?.value;
+  const boundValue = bindings.value ? props.value : undefined;
+  const active = boundValue ?? props.defaultValue ?? tabs[0]?.value;
   return (
     <div style={{ gap: 8 }} tw="flex flex-col w-full">
       <div tw={satoriClasses(tabsListVariants(), 'h-9')}>

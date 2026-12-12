@@ -74,20 +74,31 @@ export class InlineState {
       if (!file) return 'rejected';
       const state = this.local(snapshot);
       let outcome: WriteResult = 'rejected';
-      await this.app.vault.process(file, (data) => {
-        const block = currentBlock(data);
-        if (!block) return data;
-        outcome = check(file);
-        if (outcome !== 'accepted') return data;
-        const lines = data.split('\n');
-        const body = block.body;
-        const updated = setStateInSource(body, state);
-        if (updated === body) return data;
-        this.persisted = state;
-        this.source.body = updated;
-        this.onWrite(updated);
-        return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join('\n');
-      });
+      let written: string | undefined;
+      await this.data.process(
+        file,
+        (data) => {
+          const block = currentBlock(data);
+          if (!block) return data;
+          outcome = check(file);
+          if (outcome !== 'accepted') return data;
+          const lines = data.split('\n');
+          const body = block.body;
+          const updated = setStateInSource(body, state);
+          if (updated === body) return data;
+          written = updated;
+          return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join(
+            '\n',
+          );
+        },
+        () => {
+          if (written !== undefined) {
+            this.persisted = state;
+            this.source.body = written;
+            this.onWrite(written);
+          }
+        },
+      );
       return outcome;
     };
     return { validate, save };

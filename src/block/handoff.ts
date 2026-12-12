@@ -97,7 +97,7 @@ export interface ModeHandoff {
   live: LiveBlock;
   source: string;
   owners: Owners;
-  drain?: Promise<void>;
+  drain?: Promise<boolean>;
   invalid?: boolean;
 }
 

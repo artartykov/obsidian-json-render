@@ -20,10 +20,11 @@ export class DataSync extends Component {
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, string>();
-  private readonly planned = new Map<string, string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
   private invalid = false;
+  private committing?: TFile;
+  private modifiedDuringCommit = false;
   private eventRevision = 0;
   private readonly refreshing = new Set<Promise<void>>();
 
@@ -78,7 +79,7 @@ export class DataSync extends Component {
     this.owners = result.owners;
     for (const [key, value] of Object.entries(result.values)) {
       const json = JSON.stringify(value);
-      this.remember(key, json);
+      this.synced.set(key, json);
     }
     return result;
   }
@@ -92,14 +93,9 @@ export class DataSync extends Component {
       );
   }
 
-  private remember(key: string, json: string): void {
-    this.synced.set(key, json);
-    this.planned.set(key, json);
-  }
-
   isDirty(snapshot: StateSnapshot): boolean {
     return Object.keys(this.owners).some(
-      (key) => JSON.stringify(snapshot[key]) !== this.planned.get(key),
+      (key) => JSON.stringify(snapshot[key]) !== this.synced.get(key),
     );
   }
 
@@ -108,8 +104,7 @@ export class DataSync extends Component {
     for (const key of Object.keys(this.owners)) {
       const value = snapshot[key];
       const json = JSON.stringify(value);
-      if (json === this.planned.get(key)) continue;
-      this.planned.set(key, json);
+      if (json === this.synced.get(key)) continue;
       edits.set(key, value);
     }
     return edits;
@@ -185,6 +180,29 @@ export class DataSync extends Component {
     return false;
   }
 
+  async process(
+    file: TFile,
+    transform: (text: string) => string,
+    confirm: () => void,
+  ): Promise<void> {
+    try {
+      await this.app.vault.process(file, (text) => {
+        const updated = transform(text);
+        this.committing = file;
+        return updated;
+      });
+      confirm();
+    } catch (error) {
+      throw new Error(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      this.committing = undefined;
+      if (this.modifiedDuringCommit) {
+        this.modifiedDuringCommit = false;
+        this.onModify(file);
+      }
+    }
+  }
+
   private async writeExternal(
     edits: Map<string, unknown>,
     check: (file: TFile) => WriteResult,
@@ -196,16 +214,22 @@ export class DataSync extends Component {
       const keys = Object.keys(this.owners).filter((key) => this.owners[key] === path);
       let outcome = check(file);
       if (outcome !== 'accepted') return outcome;
-      await this.app.vault.process(file, (text) => {
-        const updated = writeDataNote(text, changes, keys);
-        outcome = updated.accepted ? check(file) : 'rejected';
-        if (outcome !== 'accepted') return text;
-        for (const [key, value] of changes) {
-          this.synced.set(key, JSON.stringify(value));
-          edits.delete(key);
-        }
-        return updated.text;
-      });
+      await this.process(
+        file,
+        (text) => {
+          const updated = writeDataNote(text, changes, keys);
+          outcome = updated.accepted ? check(file) : 'rejected';
+          if (outcome !== 'accepted') return text;
+          return updated.text;
+        },
+        () => {
+          if (outcome !== 'accepted') return;
+          for (const [key, value] of changes) {
+            this.synced.set(key, JSON.stringify(value));
+            edits.delete(key);
+          }
+        },
+      );
       if (outcome !== 'accepted') return outcome;
     }
     return 'accepted';
@@ -236,6 +260,10 @@ export class DataSync extends Component {
   private onModify(file: TAbstractFile): void {
     const sourceChanged = file.path === this.sourcePath;
     if (this.invalid || (!sourceChanged && !this.files.has(file.path))) return;
+    if (this.committing?.path === file.path) {
+      this.modifiedDuringCommit = true;
+      return;
+    }
     this.eventRevision++;
     const pending = this.refresh(sourceChanged)
       .catch((error: unknown) => {
@@ -262,7 +290,7 @@ export class DataSync extends Component {
     for (const [key, value] of Object.entries(values)) {
       const json = JSON.stringify(value);
       if (json === this.synced.get(key)) continue;
-      this.remember(key, json);
+      this.synced.set(key, json);
       if (json !== JSON.stringify(store.get(pointer(key)))) updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);

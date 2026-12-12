@@ -1,5 +1,5 @@
 import type { StateStore } from '@json-render/core';
-import { Component } from 'obsidian';
+import { Component, Notice } from 'obsidian';
 import type { DataSync } from './data-sync';
 import type { InlineState } from './inline';
 
@@ -12,7 +12,9 @@ export class StateWriter extends Component {
   private timer: number | null = null;
   private dirty = false;
   private invalid = false;
-  private pending?: Promise<void>;
+  private pending?: Promise<boolean>;
+  private notice?: Notice;
+  private stopped = false;
 
   constructor(
     private readonly el: HTMLElement,
@@ -41,17 +43,20 @@ export class StateWriter extends Component {
     }
   }
 
-  get drained(): Promise<void> | undefined {
+  get drained(): Promise<boolean> | undefined {
     return this.pending;
   }
 
   invalidate(): void {
+    if (!this.invalid && this.isDirty(this.store.getSnapshot()))
+      this.report('The block or its data notes could not be verified.', false);
     this.invalid = true;
     this.data.cancel();
     this.cancel();
   }
 
   onunload(): void {
+    this.stopped = true;
     this.cancel();
     this.flush();
   }
@@ -82,20 +87,64 @@ export class StateWriter extends Component {
     return this.inline.isDirty(snapshot) || this.data.isDirty(snapshot);
   }
 
+  private report(reason: string, retry: boolean): void {
+    this.notice?.hide();
+    const values = JSON.stringify(this.store.getSnapshot());
+    const notice = new Notice(
+      `JSON Render could not save ${this.data.source?.path ?? 'the block'}. ${reason} Copy the current values for recovery.`,
+      0,
+    );
+    this.notice = notice;
+    const recovery = notice.messageEl.createEl('textarea', {
+      text: values,
+      attr: { 'aria-label': 'Current block values', readonly: '' },
+    });
+    recovery.onclick = (event) => {
+      event.stopPropagation();
+      recovery.select();
+    };
+    if (retry && !this.stopped)
+      notice.messageEl.createEl('button', { text: 'Retry save' }).addEventListener('click', () => {
+        if (this.invalid || this.stopped || this.notice !== notice) return;
+        this.cancel();
+        this.flush();
+      });
+  }
+
   private flush(): void {
     if (this.invalid || !this.dirty) return;
     this.dirty = false;
-    const snapshot = this.store.getSnapshot();
-    const edits = this.data.capture(snapshot);
-    const inline = this.inline.prepare(snapshot);
     const write = async () => {
-      if (this.invalid || (!edits.size && !this.inline.isDirty(snapshot))) return;
-      if (!(await this.data.write(edits, inline)) && !this.invalid) {
-        this.invalidate();
-        this.onRejected();
+      if (this.invalid) return false;
+      const snapshot = this.store.getSnapshot();
+      try {
+        if (
+          this.isDirty(snapshot) &&
+          !(await this.data.write(this.data.capture(snapshot), this.inline.prepare(snapshot)))
+        ) {
+          if (!this.invalid) {
+            this.invalidate();
+            this.onRejected();
+          }
+          return false;
+        }
+        this.notice?.hide();
+        this.notice = undefined;
+        return true;
+      } catch (error) {
+        if (this.invalid) return false;
+        if (this.isDirty(this.store.getSnapshot())) {
+          this.dirty = true;
+          this.report(error instanceof Error ? error.message : String(error), true);
+        } else {
+          this.notice?.hide();
+          this.notice = undefined;
+        }
+        if (this.stopped) this.onRejected();
+        return false;
       }
     };
-    const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
+    const pending = (this.pending?.then((ok) => ok && write()) ?? write()).finally(() => {
       if (this.pending === pending) this.pending = undefined;
     });
     this.pending = pending;

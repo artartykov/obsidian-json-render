@@ -66,8 +66,9 @@ vi.mock('@json-render/core', async (importOriginal) => {
 const fence = (body: string) => '~~~json\n' + body + '\n~~~';
 const initial = fence('{"done":false}');
 let block: JsonRenderBlock;
-afterEach(() => {
+afterEach(async () => {
   block.unload();
+  await vi.runAllTimersAsync();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -422,12 +423,17 @@ test.each(['/local', '/done'])(
 );
 
 test('checks source frontmatter even before metadata refresh', async () => {
-  const { notes } = await mount([]);
+  const { notes, errors, emit } = await mount([]);
   store.update({ '/done': true, '/local': true });
   notes.Source = notes.Source!.replace('stateFrom: []', 'stateFrom: ["[[Missing]]"]');
   const expected = { ...notes };
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
+  expect(errors.join(' ')).toContain('Missing');
+  notes.Source = notes.Source.replace('["[[Missing]]"]', '[]');
+  await emit('modify', 'Source');
+  expect(errors).toEqual([]);
+  expect(store.get('/done')).toBe(false);
 });
 
 test.each(['/local', '/done'])(
@@ -487,7 +493,7 @@ test('saves external edits after an inline save changes the section length on th
 async function saveWithDuplicate(
   key: string,
   delay: number,
-  eventMode: 'silent' | 'modify' | 'unload' = 'silent',
+  eventMode: 'silent' | 'modify' | 'changed' | 'unload' = 'silent',
 ) {
   const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
   notes.B = fence('{"test":false}');
@@ -500,7 +506,8 @@ async function saveWithDuplicate(
   await vi.advanceTimersByTimeAsync(delay);
   notes.B = initial;
   const expected = { ...notes };
-  const event = eventMode !== 'silent' ? emit('modify', 'B') : undefined;
+  const event =
+    eventMode !== 'silent' ? emit(eventMode === 'changed' ? 'changed' : 'modify', 'B') : undefined;
   resume();
   await event;
   await vi.advanceTimersByTimeAsync(1000);
@@ -756,7 +763,7 @@ test.each([true, false])(
   },
 );
 
-test.each(['rename', 'duplicate'])(
+test.each(['rename', 'duplicate', 'source duplicate'])(
   'a temporary %s during unload cancels the delayed edit even after correction',
   async (kind) => {
     const { notes, files, emit, delayNextWrite } = await mount();
@@ -775,6 +782,11 @@ test.each(['rename', 'duplicate'])(
       file.path = 'B';
       files.set('B', file);
       await emit('rename', 'B');
+    } else if (kind === 'source duplicate') {
+      notes.Source = notes.Source!.replace('"local":false', '"done":false');
+      await emit('modify', 'Source');
+      notes.Source = expected.Source!;
+      await emit('modify', 'Source');
     } else {
       notes.B = initial;
       await emit('modify', 'B');
@@ -810,4 +822,87 @@ test('the queue preserves a second toggle and releases observers after unload', 
   expect(afterWrite).toHaveBeenCalledTimes(2);
   expect(notes.A).toBe(initial);
   for (const listeners of events.values()) expect(listeners.size).toBe(0);
+});
+
+test('a change in Markdown fences cannot mask a move between JSON fences', async () => {
+  const { notes, emit } = await mount();
+  notes.A = '~~~text\nunrelated\n~~~\n# Primary\n' + initial + '\n# Secondary\n' + fence('{}');
+  await emit();
+  store.update({ '/done': true, '/local': true });
+  notes.A = '# Primary\n' + fence('{}') + '\n# Secondary\n' + initial;
+  const expected = { ...notes };
+  await emit();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test.each(['text', 'empty JSON'])(
+  'unrelated %s fences keep the session and pending edits',
+  async (kind) => {
+    const { notes, emit } = await mount();
+    const original = store;
+    store.update({ '/done': true, '/local': true });
+    notes.A = kind === 'text' ? '~~~text\nprose\n~~~\n' + initial : initial + '\n' + fence('{}');
+    await emit();
+    expect(store).toBe(original);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes.A).toContain('"done":true');
+    expect(notes.Source).toContain('"local": true');
+  },
+);
+
+test('metadata events trigger validation of the affected data note', async () => {
+  const { notes, expected, errors } = await saveWithDuplicate('/done', 100, 'changed');
+  expect(notes).toEqual(expected);
+  expect(errors.join(' ')).toContain('more than one place');
+});
+
+test('an invalidated inline-only save does not survive a handoff', async () => {
+  const { notes, metadata, emit, delayNextWrite, remount } = await mount(undefined, []);
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const expected = { ...notes };
+  const resume = delayNextWrite();
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  notes.Source = '---\nstateFrom: ["[[Missing]]"]\n---\n' + notes.Source;
+  metadata.stateFrom = ['[[Missing]]'];
+  await emit('changed', 'Source');
+  metadata.stateFrom = undefined;
+  notes.Source = expected.Source!;
+  await emit('changed', 'Source');
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  await remount();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(store.get('/local')).toBe(true);
+});
+
+test('switching fence languages cannot transfer ownership at the same JSON index', async () => {
+  const { notes, emit } = await mount();
+  const plain = initial.replace('~~~json', '~~~text');
+  notes.A = initial + '\n' + plain;
+  await emit();
+  store.update({ '/done': true, '/local': true });
+  notes.A = plain + '\n' + initial;
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('a source duplicate reported by a change event shows an error and recovers', async () => {
+  const { notes, emit, errors } = await mount();
+  const expected = { ...notes };
+  store.update({ '/done': true });
+  notes.Source = notes.Source!.replace('"local":false', '"done":false');
+  await emit('modify', 'Source');
+  expect(errors.length).toBeGreaterThan(0);
+  notes.Source = expected.Source!;
+  await emit('modify', 'Source');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(errors).toEqual([]);
+  expect(notes).toEqual(expected);
+  expect(store.get('/done')).toBe(false);
 });

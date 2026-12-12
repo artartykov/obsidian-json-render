@@ -1,8 +1,8 @@
-import type { App, MarkdownPostProcessorContext } from 'obsidian';
+import type { App, MarkdownPostProcessorContext, TFile } from 'obsidian';
 import { findJsonBlocks } from './data-note';
 import type { DataSync } from './data-sync';
 import { setStateInSource } from './source';
-import type { StateSnapshot } from './writer';
+import type { StateSnapshot, WriteResult } from './writer';
 
 export class InlineState {
   private lastLine: number | undefined;
@@ -25,13 +25,13 @@ export class InlineState {
     return JSON.stringify(this.local(snapshot)) !== JSON.stringify(this.persisted);
   }
 
-  prepare(snapshot: StateSnapshot) {
+  private destination() {
     const section = this.ctx.getSectionInfo(this.el);
     if (section) this.lastLine = section.lineStart;
     const line = this.lastLine;
     const file = this.data.source;
     const currentBlock = (text: string) => {
-      if (!this.data.matchesSource(text)) return;
+      if (this.data.sourceErrors(text).length) return;
       const matches = findJsonBlocks(text, 'json-render').filter(
         (block) => block.body === this.source,
       );
@@ -41,18 +41,25 @@ export class InlineState {
       return matches.find((block) => block.open === line);
     };
     const validate = async () => !!file && !!currentBlock(await this.app.vault.read(file));
-    const save = async (canWrite: () => boolean) => {
-      if (!this.isDirty(snapshot)) return true;
-      if (line === undefined || !file) return false;
+    return { file, currentBlock, validate };
+  }
+
+  validate() {
+    return this.destination().validate();
+  }
+
+  prepare(snapshot: StateSnapshot) {
+    const { file, currentBlock, validate } = this.destination();
+    const save = async (check: (file: TFile) => WriteResult): Promise<WriteResult> => {
+      if (!this.isDirty(snapshot)) return 'accepted';
+      if (!file) return 'rejected';
       const state = this.local(snapshot);
-      let rejected = false;
+      let outcome: WriteResult = 'rejected';
       await this.app.vault.process(file, (data) => {
         const block = currentBlock(data);
-        if (!block) {
-          rejected = true;
-          return data;
-        }
-        if (!canWrite()) return data;
+        if (!block) return data;
+        outcome = check(file);
+        if (outcome !== 'accepted') return data;
         const lines = data.split('\n');
         const body = this.source;
         const updated = setStateInSource(body, state);
@@ -62,7 +69,7 @@ export class InlineState {
         this.onWrite(updated);
         return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join('\n');
       });
-      return !rejected;
+      return outcome;
     };
     return { validate, save };
   }

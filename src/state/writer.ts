@@ -5,6 +5,7 @@ import type { InlineState } from './inline';
 
 const WRITE_DELAY_MS = 500;
 
+export type WriteResult = 'accepted' | 'retry' | 'rejected';
 export type StateSnapshot = Record<string, unknown>;
 
 export class StateWriter extends Component {

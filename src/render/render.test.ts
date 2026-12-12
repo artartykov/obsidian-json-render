@@ -34,6 +34,11 @@ describe('renderNote', () => {
 
   const png =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const bmp =
+    'data:image/bmp;base64,Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+  const svg = (content: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">${content}</svg>`;
+  const square = svg('<rect width="1" height="1"/>');
 
   test.each([
     ['fallback', 'remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
@@ -41,11 +46,17 @@ describe('renderNote', () => {
     ['fallback', 'missing', undefined],
     ['fallback', 'null', null],
     ['fallback', 'empty', ''],
-    ['fallback', 'unsupported', 'data:image/bmp;base64,Qk0='],
+    ['fallback', 'unsupported BMP', bmp],
     ['fallback', 'empty payload', 'data:image/png;base64,'],
-    ['fallback', 'mismatched', 'data:image/png;base64,Qk0='],
+    ['fallback', 'BMP declared as PNG', bmp.replace('image/bmp', 'image/png')],
     ['fallback', 'malformed', 'data:image/png;base64,not-valid'],
     ['fallback', 'dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
+    [
+      'fallback',
+      'SVG with an external image',
+      'data:image/svg+xml,' +
+        encodeURIComponent(svg('<image href="https://example.org/icon.png"/>')),
+    ],
     [
       'fallback',
       'unclosed SVG',
@@ -54,8 +65,20 @@ describe('renderNote', () => {
     ['fallback', 'truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
     ['fallback', 'truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
     ['fallback', 'truncated PNG', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'],
+    [
+      'fallback',
+      'PNG with missing image data',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVQAAAAASUVORK5CYII=',
+    ],
     ['fallback', 'truncated GIF', 'data:image/gif;base64,R0lGODlhAQABAA=='],
     ['embedded', 'PNG', png],
+    ['embedded', 'mixed-case type and encoding', png.replace('png;base64', 'PNG;Base64')],
+    [
+      'embedded',
+      'SVG',
+      'data:image/svg+xml,' + encodeURIComponent(square),
+      'data:image/svg+xml;base64,' + Buffer.from(square).toString('base64'),
+    ],
   ] as const)(
     'renders the %s snapshot for %s sources without DNS or fetch',
     async (expected, _caseName, avatar, photo?: string) => {
@@ -79,7 +102,8 @@ describe('renderNote', () => {
       expect(block?.errors).toEqual([]);
       expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
       const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
-      expect(block?.png).toEqual(new Uint8Array(await readFile(snapshot)));
+      const expectedPng = await readFile(snapshot);
+      expect(block?.png && expectedPng.equals(block.png), snapshot.pathname).toBe(true);
     },
   );
 

@@ -1,4 +1,4 @@
-import { EmbeddedImage } from '../embedded-image';
+import { EmbeddedImage } from '../../render/embedded-image';
 import { type Preview, text } from '../preview';
 import type { Avatar } from './avatar';
 

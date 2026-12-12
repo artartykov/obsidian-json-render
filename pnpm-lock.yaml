@@ -181,6 +181,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: ^21.3.0
         version: 21.3.0
+      '@earendil-works/pi-images':
+        specifier: 0.1.1
+        version: 0.1.1
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.5
@@ -256,6 +259,9 @@ importers:
       lucide-react:
         specifier: 0.564.0
         version: 0.564.0(react@19.3.1)
+      magic-bytes.js:
+        specifier: 1.13.1
+        version: 1.13.1
       obsidian:
         specifier: latest
         version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
@@ -414,6 +420,10 @@ packages:
 
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
+
+  '@earendil-works/pi-images@0.1.1':
+    resolution: {integrity: sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw==}
+    engines: {node: '>=22.19.0'}
 
   '@esbuild/aix-ppc64@0.25.5':
     resolution: {integrity: sha512-9o3TMmpmftaCMepOdA5k/yDw8SfInyzWWTjYTFCX3kPSDJMROQTb8jg+h9Cnwnmm1vOzvxN7gIfB5V2ewpjtGA==}
@@ -2784,6 +2794,9 @@ packages:
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
+  magic-bytes.js@1.13.1:
+    resolution: {integrity: sha512-x5sn4UX2k5gCWlcfmoFwG4TPie8+dctESyqOBdhB5p6MsgWXdBKGmt9nXPObj/JI50TTL928lc5Yt1WntMn1bw==}
+
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
@@ -3669,6 +3682,8 @@ snapshots:
   '@conventional-changelog/template@1.4.1': {}
 
   '@date-fns/tz@1.5.0': {}
+
+  '@earendil-works/pi-images@0.1.1': {}
 
   '@esbuild/aix-ppc64@0.25.5':
     optional: true
@@ -6178,6 +6193,8 @@ snapshots:
   lucide-react@0.564.0(react@19.3.1):
     dependencies:
       react: 19.3.1
+
+  magic-bytes.js@1.13.1: {}
 
   magic-string@1.4.5:
     dependencies:

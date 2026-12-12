@@ -15,8 +15,9 @@ guide      Prints the guide for writing json-render blocks.
 validate   Checks every json-render block in the given notes the same way the plugin does.
            Exits with 1 if a block is invalid or a note has no json-render blocks.
 render     Saves a PNG preview of every json-render block as <note>-<line>.png and prints its path.
+           Adds _2, _3, etc. for repeated names in the same run.
            Writes to the system temp folder unless --out is given.
-           Exits with 1 if a block cannot be rendered or a note has no json-render blocks.`;
+           Exits with 1 if a read, render or write fails or a note has no json-render blocks.`;
 
 const EXIT = { valid: 0, invalid: 1, usage: 2 } as const;
 
@@ -50,7 +51,21 @@ async function validateFile(path: string): Promise<boolean> {
   return invalid.length === 0;
 }
 
-async function renderFile(path: string, outDir: string): Promise<boolean> {
+function outputPaths(outDir: string) {
+  const counts = new Map<string, number>();
+  return (path: string, line: number) => {
+    const stem = `${basename(path, '.md')}-${line}`;
+    const key = stem.normalize().toLowerCase();
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return join(outDir, count === 1 ? `${stem}.png` : `${stem}_${count}.png`);
+  };
+}
+
+async function renderFile(
+  path: string,
+  outputPath: (path: string, line: number) => string,
+): Promise<boolean> {
   const text = await readNote(path);
   if (text === null) return false;
   const blocks = await renderNote(path, text);
@@ -58,14 +73,24 @@ async function renderFile(path: string, outDir: string): Promise<boolean> {
     printError(`${path}: no json-render blocks found`);
     return false;
   }
+  let success = true;
   for (const { line, errors, png } of blocks) {
     for (const error of errors) printError(`${path}:${line}: ${error}`);
-    if (!png) continue;
-    const out = join(outDir, `${basename(path, '.md')}-${line}.png`);
-    await writeFile(out, png);
+    if (!png) {
+      success = false;
+      continue;
+    }
+    const out = outputPath(path, line);
+    try {
+      await writeFile(out, png);
+    } catch (error) {
+      printError(`${path}:${line}: cannot write ${out}: ${String(error)}`);
+      success = false;
+      continue;
+    }
     print(`${path}:${line}: ${out}`);
   }
-  return blocks.every((block) => block.png !== null);
+  return success;
 }
 
 function parseRenderArgs(args: string[]): { paths: string[]; outDir: string } | null {
@@ -88,13 +113,28 @@ async function render(args: string[]): Promise<number> {
     printError(USAGE);
     return EXIT.usage;
   }
-  await mkdir(parsed.outDir, { recursive: true });
+  try {
+    await mkdir(parsed.outDir, { recursive: true });
+  } catch (error) {
+    printError(
+      `${parsed.paths.join(', ')}: cannot create output directory ${parsed.outDir}: ${String(error)}`,
+    );
+    return EXIT.invalid;
+  }
   const results = [];
-  for (const path of parsed.paths) results.push(await renderFile(path, parsed.outDir));
+  const outputPath = outputPaths(parsed.outDir);
+  for (const path of parsed.paths) {
+    try {
+      results.push(await renderFile(path, outputPath));
+    } catch (error) {
+      printError(`${path}: ${String(error)}`);
+      results.push(false);
+    }
+  }
   return results.every(Boolean) ? EXIT.valid : EXIT.invalid;
 }
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
   const [command, ...paths] = args;
   if (args.includes('--help') || args.includes('-h')) {
     print(USAGE);
@@ -113,5 +153,3 @@ async function main(args: string[]): Promise<number> {
   for (const path of paths) results.push(await validateFile(path));
   return results.every(Boolean) ? EXIT.valid : EXIT.invalid;
 }
-
-process.exitCode = await main(process.argv.slice(2));

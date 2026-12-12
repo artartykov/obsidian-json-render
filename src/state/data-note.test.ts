@@ -25,14 +25,8 @@ const note = [
 describe('findJsonBlocks', () => {
   test('finds only json fences, with backticks or tildes', () => {
     expect(findJsonBlocks(note)).toEqual([
-      { before: 0, after: 2, open: 4, close: 6, body: '{ "todos": [] }' },
-      {
-        before: 2,
-        after: 0,
-        open: 12,
-        close: 17,
-        body: '{\n  "habits": ["read"],\n  "streak": 3\n}',
-      },
+      { open: 4, close: 6, body: '{ "todos": [] }' },
+      { open: 12, close: 17, body: '{\n  "habits": ["read"],\n  "streak": 3\n}' },
     ]);
   });
 
@@ -51,14 +45,12 @@ describe('findJsonBlocks', () => {
 
   test('needs a closing fence at least as long as the opening one', () => {
     const text = ['````json', '{ "a": "```" }', '```', '````'].join('\n');
-    expect(findJsonBlocks(text)).toEqual([
-      { before: 0, after: 0, open: 0, close: 3, body: '{ "a": "```" }\n```' },
-    ]);
+    expect(findJsonBlocks(text)).toEqual([{ open: 0, close: 3, body: '{ "a": "```" }\n```' }]);
   });
 
   test('handles CRLF line endings', () => {
     expect(findJsonBlocks('```json\r\n{ "a": 1 }\r\n```\r\n')).toEqual([
-      { before: 0, after: 0, open: 0, close: 2, body: '{ "a": 1 }\r' },
+      { open: 0, close: 2, body: '{ "a": 1 }\r' },
     ]);
   });
 });
@@ -68,8 +60,8 @@ describe('readDataNote', () => {
     expect(readDataNote(note)).toEqual({
       ok: true,
       blocks: [
-        { before: 0, after: 2, line: 5, values: { todos: [] } },
-        { before: 2, after: 0, line: 13, values: { habits: ['read'], streak: 3 } },
+        { line: 5, values: { todos: [] } },
+        { line: 13, values: { habits: ['read'], streak: 3 } },
       ],
     });
   });
@@ -94,22 +86,15 @@ describe('collectState', () => {
   test('merges keys from all blocks and notes and remembers their owners', () => {
     const result = collectState(
       [
-        { path: 'A.md', blocks: [{ before: 0, after: 0, line: 1, values: { todos: [] } }] },
-        {
-          path: 'B.md',
-          blocks: [{ before: 0, after: 0, line: 3, values: { habits: [], streak: 1 } }],
-        },
+        { path: 'A.md', blocks: [{ line: 1, values: { todos: [] } }] },
+        { path: 'B.md', blocks: [{ line: 3, values: { habits: [], streak: 1 } }] },
       ],
       ['draft'],
     );
     expect(result).toEqual({
       ok: true,
       values: { todos: [], habits: [], streak: 1 },
-      owners: {
-        todos: { path: 'A.md', block: 0, line: 1, before: 0, after: 0, blockCount: 1 },
-        habits: { path: 'B.md', block: 0, line: 3, before: 0, after: 0, blockCount: 1 },
-        streak: { path: 'B.md', block: 0, line: 3, before: 0, after: 0, blockCount: 1 },
-      },
+      owners: { todos: 'A.md', habits: 'B.md', streak: 'B.md' },
     });
   });
 
@@ -119,8 +104,8 @@ describe('collectState', () => {
         {
           path: 'A.md',
           blocks: [
-            { before: 0, after: 0, line: 1, values: { habits: [] } },
-            { before: 1, after: 0, line: 7, values: { habits: [] } },
+            { line: 1, values: { habits: [] } },
+            { line: 7, values: { habits: [] } },
           ],
         },
       ],
@@ -135,8 +120,8 @@ describe('collectState', () => {
   test('rejects a key defined in two notes', () => {
     const result = collectState(
       [
-        { path: 'A.md', blocks: [{ before: 0, after: 0, line: 1, values: { todos: [] } }] },
-        { path: 'B.md', blocks: [{ before: 0, after: 0, line: 2, values: { todos: [] } }] },
+        { path: 'A.md', blocks: [{ line: 1, values: { todos: [] } }] },
+        { path: 'B.md', blocks: [{ line: 2, values: { todos: [] } }] },
       ],
       [],
     );
@@ -145,7 +130,7 @@ describe('collectState', () => {
 
   test("rejects a key defined both in a note and in the block's own state", () => {
     const result = collectState(
-      [{ path: 'A.md', blocks: [{ before: 0, after: 0, line: 1, values: { todos: [] } }] }],
+      [{ path: 'A.md', blocks: [{ line: 1, values: { todos: [] } }] }],
       ['todos'],
     );
     expect(result).toEqual({
@@ -156,39 +141,39 @@ describe('collectState', () => {
 });
 
 describe('writeDataNote', () => {
-  const destination = {
-    path: 'Data.md',
-    owners: {
-      todos: { path: 'Data.md', before: 0, after: 2, blockCount: 2, block: 0, line: 5 },
-      habits: { path: 'Data.md', before: 2, after: 0, blockCount: 2, block: 1, line: 13 },
-      streak: { path: 'Data.md', before: 2, after: 0, blockCount: 2, block: 1, line: 13 },
-    },
-  };
-  test('rejects the whole edit beside malformed JSON', () => {
-    const text = note + '\n~~~json\n{bad}\n~~~';
-    expect(writeDataNote(text, { streak: 4 }, destination)).toEqual({ accepted: false, text });
-  });
-  test('writes each key into its own block and leaves the rest of the note untouched', () => {
-    const { text: result } = writeDataNote(note, { todos: [{ id: '1' }], streak: 4 }, destination);
-    const read = readDataNote(result);
+  const keys = ['todos', 'habits', 'streak'];
+
+  test('writes each key into its current block and leaves the rest of the note untouched', () => {
+    const changes = new Map<string, unknown>([
+      ['todos', [{ id: '1' }]],
+      ['streak', 4],
+    ]);
+    const result = writeDataNote(note, changes, keys);
+    expect(result.accepted).toBe(true);
+    const read = readDataNote(result.text);
     expect(read.ok && read.blocks.map((block) => block.values)).toEqual([
       { todos: [{ id: '1' }] },
       { habits: ['read'], streak: 4 },
     ]);
-    expect(result.startsWith('# Data\n\nSome text.\n\n```json\n')).toBe(true);
-    expect(result).toContain('```js\nconst x = 1;\n```');
-    expect(result).toContain('  "habits": ["read"],\n  "streak": 4\n}\n~~~');
+    expect(result.text.startsWith('# Data\n\nSome text.\n\n```json\n')).toBe(true);
+    expect(result.text).toContain('```js\nconst x = 1;\n```');
+    expect(result.text).toContain('  "habits": ["read"],\n  "streak": 4\n}\n~~~');
   });
 
-  test('ignores keys that no block owns', () => {
-    expect(writeDataNote(note, { missing: 1 }, destination)).toEqual({
+  test('rejects a change to a key the note does not own', () => {
+    expect(writeDataNote(note, new Map([['missing', 1]]), keys)).toEqual({
       accepted: false,
       text: note,
     });
   });
 
-  test('leaves invalid blocks untouched', () => {
-    const text = '```json\n{ "a": 1,, }\n```';
-    expect(writeDataNote(text, { a: 2 }, destination)).toEqual({ accepted: false, text });
+  test.each([
+    note + '\n~~~json\n{bad}\n~~~',
+    note + '\n~~~json\n{"todos":[]}\n~~~',
+    note + '\n~~~json\n{"new":3}\n~~~',
+    note.replace('{ "todos": [] }', '{}'),
+    '```json\n{ "a": 1,, }\n```',
+  ])('rejects the entire edit for invalid JSON or changed keys in %s', (text) => {
+    expect(writeDataNote(text, new Map([['streak', 4]]), keys)).toEqual({ accepted: false, text });
   });
 });

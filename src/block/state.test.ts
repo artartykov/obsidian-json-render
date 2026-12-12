@@ -161,6 +161,7 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
   };
   const el = {
     isConnected: true,
+    hasSection: true,
     closest: () => null,
     doc,
     appendChild: vi.fn(),
@@ -175,7 +176,9 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
   const ctx = {
     sourcePath: 'Source',
     getSectionInfo: () =>
-      el.isConnected ? { lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 } : null,
+      el.isConnected && el.hasSection
+        ? { lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 }
+        : null,
   } as unknown as MarkdownPostProcessorContext;
   block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
   block.load();
@@ -374,18 +377,66 @@ test('refreshes values in place and reloads moved keys without replaying edits',
   expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: false });
 });
 
-test('does not follow a key to a different fence in the same note', async () => {
-  const { notes, emit, beforeWrite } = await mount();
-  notes.A = initial + '\n' + fence('{}');
+test.each(['refresh', 'preflight', 'commit'])(
+  'saves a key in its current JSON block in the same note during %s',
+  async (phase) => {
+    const { notes, emit, beforeWrite } = await mount();
+    notes.A = initial + '\n' + fence('{}');
+    await emit();
+    const original = store;
+    store.update({ '/done': true, '/local': true });
+    const moved = fence('{}') + '\n' + initial;
+    if (phase === 'commit') {
+      beforeWrite.mockImplementationOnce(async () => {
+        notes.A = moved;
+      });
+    } else {
+      notes.A = moved;
+      if (phase === 'refresh') await emit();
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store).toBe(original);
+    expect(notes.A).toBe(fence('{}') + '\n' + fence('{"done":true}'));
+    expect(notes.Source).toContain('"local": true');
+  },
+);
+
+test.each(['refresh', 'preflight', 'commit'])(
+  'cancels both edits when the same key moves to another note during %s',
+  async (phase) => {
+    const { notes, emit, beforeWrite } = await mount();
+    const expected = { ...notes, A: fence('{}'), B: initial };
+    const move = () => {
+      notes.A = expected.A;
+      notes.B = expected.B;
+    };
+    store.update({ '/done': true, '/local': true });
+    if (phase === 'commit') {
+      beforeWrite.mockImplementationOnce(async () => {
+        move();
+      });
+    } else {
+      move();
+      if (phase === 'refresh') await emit();
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+    expect(store.getSnapshot()).toEqual({ local: false, done: false });
+  },
+);
+
+test('a delayed save locates multiple edited keys after a data note is reorganized', async () => {
+  const { notes, emit, delayNextWrite } = await mount();
+  notes.A = initial + '\n' + fence('{"volume":10,"name":"Music"}');
   await emit();
-  store.update({ '/done': true });
-  const moved = fence('{}') + '\n' + initial;
-  beforeWrite.mockImplementationOnce(async () => {
-    notes.A = moved;
-  });
+  const resume = delayNextWrite();
+  store.update({ '/done': true, '/volume': 13 });
+  await vi.advanceTimersByTimeAsync(500);
+  const title = '# Settings\n' + fence('{"name":"Music"}') + '\n';
+  notes.A = title + fence('{"volume":10,"done":false}');
+  resume();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(notes.A).toBe(moved);
-  expect(store.get('/done')).toBe(false);
+  expect(notes.A).toBe(title + fence('{"volume":13,"done":true}'));
 });
 
 test('rejects external edits if the source now also owns the key', async () => {
@@ -726,26 +777,6 @@ test.each([
   expect(notes.Source).toContain('"local": true');
 });
 
-test.each(['refresh', 'preflight', 'commit'])(
-  'does not follow a key to another fence with the same JSON index during %s',
-  async (phase) => {
-    const { notes, emit, beforeWrite } = await mount();
-    notes.A = initial + '\n' + fence('{}');
-    await emit();
-    store.update({ '/done': true, '/local': true });
-    const moved = initial.replace('~~~json', '~~~text') + '\n' + initial;
-    const expected = { ...notes, A: moved };
-    if (phase === 'commit')
-      beforeWrite.mockImplementationOnce(async () => {
-        notes.A = moved;
-      });
-    else notes.A = moved;
-    if (phase === 'refresh') await emit();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(notes).toEqual(expected);
-  },
-);
-
 test.each([true, false])(
   'rejects an ambiguous destination detached during process with external state %s',
   async (external) => {
@@ -799,17 +830,6 @@ test.each(['rename', 'duplicate', 'source duplicate'])(
   },
 );
 
-test('a surviving fence cannot inherit an edit from a deleted fence', async () => {
-  const { notes, emit } = await mount();
-  notes.A = initial + '\n' + fence('{}');
-  await emit();
-  store.update({ '/done': true });
-  notes.A = 'Old entry removed\n' + initial;
-  const expected = { ...notes };
-  await vi.advanceTimersByTimeAsync(500);
-  expect(notes).toEqual(expected);
-});
-
 test('the queue preserves a second toggle and releases observers after unload', async () => {
   const { notes, delayNextWrite, events, afterWrite } = await mount();
   const resume = delayNextWrite();
@@ -824,32 +844,39 @@ test('the queue preserves a second toggle and releases observers after unload', 
   for (const listeners of events.values()) expect(listeners.size).toBe(0);
 });
 
-test('a change in Markdown fences cannot mask a move between JSON fences', async () => {
+const plain = initial.replace('~~~json', '~~~text');
+const prose = '~~~text\nprose\n~~~';
+const empty = fence('{}');
+
+test.each([
+  { change: 'surrounding text fences', before: [initial], after: [prose, initial, prose] },
+  { change: 'an empty JSON fence before the key', before: [initial], after: [empty, initial] },
+  { change: 'an empty JSON fence after the key', before: [initial], after: [initial, empty] },
+  { change: 'a deleted fence', before: [initial, empty], after: ['Old entry removed', initial] },
+  { change: 'different fence languages', before: [initial, plain], after: [plain, initial] },
+  {
+    change: 'a language switch and insertion',
+    before: [initial, plain],
+    after: [plain, initial, prose],
+  },
+  {
+    change: 'reordered sections',
+    before: [prose, '# Primary', initial, '# Secondary', empty],
+    after: ['# Primary', empty, '# Secondary', initial],
+  },
+])('keeps pending edits and the live block after $change', async ({ before, after }) => {
   const { notes, emit } = await mount();
-  notes.A = '~~~text\nunrelated\n~~~\n# Primary\n' + initial + '\n# Secondary\n' + fence('{}');
+  notes.A = before.join('\n');
   await emit();
+  const original = store;
   store.update({ '/done': true, '/local': true });
-  notes.A = '# Primary\n' + fence('{}') + '\n# Secondary\n' + initial;
-  const expected = { ...notes };
+  notes.A = after.join('\n');
   await emit();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(notes).toEqual(expected);
+  expect(store).toBe(original);
+  expect(notes.A).toBe(after.join('\n').replace(initial, fence('{"done":true}')));
+  expect(notes.Source).toContain('"local": true');
 });
-
-test.each(['text', 'empty JSON'])(
-  'unrelated %s fences keep the session and pending edits',
-  async (kind) => {
-    const { notes, emit } = await mount();
-    const original = store;
-    store.update({ '/done': true, '/local': true });
-    notes.A = kind === 'text' ? '~~~text\nprose\n~~~\n' + initial : initial + '\n' + fence('{}');
-    await emit();
-    expect(store).toBe(original);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(notes.A).toContain('"done":true');
-    expect(notes.Source).toContain('"local": true');
-  },
-);
 
 test('metadata events trigger validation of the affected data note', async () => {
   const { notes, expected, errors } = await saveWithDuplicate('/done', 100, 'changed');
@@ -880,29 +907,21 @@ test('an invalidated inline-only save does not survive a handoff', async () => {
   expect(store.get('/local')).toBe(true);
 });
 
-test('switching fence languages cannot transfer ownership at the same JSON index', async () => {
-  const { notes, emit } = await mount();
-  const plain = initial.replace('~~~json', '~~~text');
-  notes.A = initial + '\n' + plain;
-  await emit();
-  store.update({ '/done': true, '/local': true });
-  notes.A = plain + '\n' + initial;
-  const expected = { ...notes };
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(notes).toEqual(expected);
-});
-
-test('a source duplicate reported by a change event shows an error and recovers', async () => {
-  const { notes, emit, errors } = await mount();
-  const expected = { ...notes };
-  store.update({ '/done': true });
-  notes.Source = notes.Source!.replace('"local":false', '"done":false');
-  await emit('modify', 'Source');
-  expect(errors.length).toBeGreaterThan(0);
-  notes.Source = expected.Source!;
-  await emit('modify', 'Source');
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(errors).toEqual([]);
-  expect(notes).toEqual(expected);
-  expect(store.get('/done')).toBe(false);
-});
+test.each([true, false])(
+  'a source duplicate shows an error and recovers with section info %s',
+  async (hasSection) => {
+    const { notes, emit, errors, el } = await mount();
+    el.hasSection = hasSection;
+    const expected = { ...notes };
+    store.update({ '/done': true });
+    notes.Source = notes.Source!.replace('"local":false', '"done":false');
+    await emit('modify', 'Source');
+    expect(errors.length).toBeGreaterThan(0);
+    notes.Source = expected.Source!;
+    await emit('modify', 'Source');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(errors).toEqual([]);
+    expect(notes).toEqual(expected);
+    expect(store.get('/done')).toBe(false);
+  },
+);

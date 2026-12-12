@@ -4,6 +4,12 @@ import type { DataSync } from './data-sync';
 import { setStateInSource } from './source';
 import type { StateSnapshot, WriteResult } from './writer';
 
+export function findSourceBlock(text: string, source: string, line?: number) {
+  const matches = findJsonBlocks(text, 'json-render').filter((block) => block.body === source);
+  if (line === undefined) return matches.length === 1 ? matches[0] : undefined;
+  return matches.find((block) => block.open === line);
+}
+
 export class InlineState {
   private lastLine: number | undefined;
   private readonly externalKeys: ReadonlySet<string>;
@@ -32,13 +38,10 @@ export class InlineState {
     const file = this.data.source;
     const currentBlock = (text: string) => {
       if (this.data.sourceErrors(text).length) return;
-      const matches = findJsonBlocks(text, 'json-render').filter(
-        (block) => block.body === this.source,
-      );
       const current = this.el.isConnected ? this.ctx.getSectionInfo(this.el) : null;
       if (current && current.lineStart !== line) return;
-      if ((!section || !current) && matches.length !== 1) return;
-      return matches.find((block) => block.open === line);
+      const block = findSourceBlock(text, this.source, section && current ? line : undefined);
+      return block?.open === line ? block : undefined;
     };
     const validate = async () => !!file && !!currentBlock(await this.app.vault.read(file));
     return { file, currentBlock, validate };

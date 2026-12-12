@@ -24,7 +24,7 @@ export class DataSync extends Component {
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
   private invalid = false;
-  private revision = 0;
+  private eventRevision = 0;
   private readonly refreshing = new Set<Promise<void>>();
 
   constructor(
@@ -157,8 +157,8 @@ export class DataSync extends Component {
     while (!this.invalid) {
       while (this.refreshing.size) await Promise.all(this.refreshing);
       if (this.invalid || !this.source || !this.resolutionMatches()) return false;
-      const revision = this.revision;
-      const revisions = [this.source, ...this.files.values()].map((file) => ({
+      const revision = this.eventRevision;
+      const fileStats = [this.source, ...this.files.values()].map((file) => ({
         file,
         mtime: file.stat.mtime,
         size: file.stat.size,
@@ -171,8 +171,8 @@ export class DataSync extends Component {
       const deadline = Date.now() + validityMs;
       const check = (destination: TFile): WriteResult => {
         if (this.invalid || !this.resolutionMatches()) return 'rejected';
-        if (this.revision !== revision || Date.now() >= deadline) return 'retry';
-        for (const { file, mtime, size } of revisions) {
+        if (this.eventRevision !== revision || Date.now() >= deadline) return 'retry';
+        for (const { file, mtime, size } of fileStats) {
           if (file !== destination && (file.stat.mtime !== mtime || file.stat.size !== size))
             return 'retry';
         }
@@ -191,18 +191,17 @@ export class DataSync extends Component {
     check: (file: TFile) => WriteResult,
   ): Promise<WriteResult> {
     for (const [path, file] of this.files) {
-      const owned = Object.entries(this.owners).filter(([, owner]) => owner.path === path);
-      const changes = Object.fromEntries(
-        owned.filter(([key]) => edits.has(key)).map(([key]) => [key, edits.get(key)]),
-      );
-      if (!Object.keys(changes).length) continue;
+      if (!edits.size) break;
+      const changes = new Map([...edits].filter(([key]) => this.owners[key] === path));
+      if (!changes.size) continue;
+      const keys = Object.keys(this.owners).filter((key) => this.owners[key] === path);
       let outcome = check(file);
       if (outcome !== 'accepted') return outcome;
       await this.app.vault.process(file, (text) => {
-        const updated = writeDataNote(text, changes, { path, owners: Object.fromEntries(owned) });
+        const updated = writeDataNote(text, changes, keys);
         outcome = updated.accepted ? check(file) : 'rejected';
         if (outcome !== 'accepted') return text;
-        for (const [key, value] of Object.entries(changes)) {
+        for (const [key, value] of changes) {
           this.synced.set(key, JSON.stringify(value));
           edits.delete(key);
         }
@@ -233,7 +232,7 @@ export class DataSync extends Component {
   private onModify(file: TAbstractFile): void {
     const sourceChanged = file.path === this.sourcePath;
     if (this.invalid || (!sourceChanged && !this.files.has(file.path))) return;
-    this.revision++;
+    this.eventRevision++;
     const pending = this.refresh(sourceChanged)
       .catch((error: unknown) => {
         console.error(error);
@@ -259,7 +258,6 @@ export class DataSync extends Component {
       return;
     }
     if (!this.isCurrent() || this.invalid) return;
-    this.owners = result.owners;
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(result.values)) {
       const json = JSON.stringify(value);

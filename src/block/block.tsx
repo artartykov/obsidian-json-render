@@ -9,7 +9,7 @@ import {
   type MarkdownViewModeType,
   type TFile,
 } from 'obsidian';
-import { findJsonBlocks, sameOwners } from '../state/data-note';
+import { sameOwners } from '../state/data-note';
 import { DataSync } from '../state/data-sync';
 import {
   closeModeOffers,
@@ -22,7 +22,7 @@ import {
   type ModeHandoff,
   type ModeKey,
 } from './handoff';
-import { InlineState } from '../state/inline';
+import { findSourceBlock, InlineState } from '../state/inline';
 import { createLiveBlock } from './live-block';
 import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 import { parseSpec, structureErrors } from '../spec';
@@ -153,12 +153,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
       const section = this.ctx.getSectionInfo(this.containerEl);
-      if (
-        section &&
-        !findJsonBlocks(text, 'json-render').some(
-          (block) => block.open === section.lineStart && block.body === this.source,
-        )
-      )
+      if (!findSourceBlock(text, this.source, section?.lineStart))
         return this.renderErrors(['The source block changed']);
     }
     const loaded = await data.loadState();

@@ -1,6 +1,7 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
+  canonicalJson,
   collectState,
   readDataNote,
   writeDataNote,
@@ -23,6 +24,7 @@ export class DataSync extends Component {
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, string>();
+  private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
   private invalid = false;
@@ -82,7 +84,7 @@ export class DataSync extends Component {
     if (!result.ok) return result;
     this.owners = result.owners;
     for (const [key, value] of Object.entries(result.values)) {
-      const json = JSON.stringify(value);
+      const json = canonicalJson(value);
       this.synced.set(key, json);
     }
     return result;
@@ -99,8 +101,16 @@ export class DataSync extends Component {
 
   isDirty(snapshot: StateSnapshot): boolean {
     return Object.keys(this.owners).some(
-      (key) => JSON.stringify(snapshot[key]) !== this.synced.get(key),
+      (key) => canonicalJson(snapshot[key]) !== this.synced.get(key),
     );
+  }
+
+  refreshRevertedKeys(snapshot: StateSnapshot): void {
+    for (const key of this.deferred) {
+      if (canonicalJson(snapshot[key]) !== this.synced.get(key)) continue;
+      this.startRefresh(false);
+      return;
+    }
   }
 
   capture(snapshot: StateSnapshot) {
@@ -108,7 +118,7 @@ export class DataSync extends Component {
     for (const key of Object.keys(this.owners)) {
       const value = snapshot[key];
       const baseline = this.synced.get(key);
-      if (baseline === undefined || JSON.stringify(value) === baseline) continue;
+      if (baseline === undefined || canonicalJson(value) === baseline) continue;
       edits.set(key, { baseline, value });
     }
     return edits;
@@ -157,6 +167,7 @@ export class DataSync extends Component {
       return await this.save(edits, inline);
     } finally {
       this.pendingEdits = undefined;
+      for (const key of edits.keys()) this.deferred.add(key);
     }
   }
 
@@ -239,7 +250,8 @@ export class DataSync extends Component {
           text: updated.text,
           confirm: () => {
             for (const [key, { value }] of changes) {
-              this.synced.set(key, JSON.stringify(value));
+              this.synced.set(key, canonicalJson(value));
+              this.deferred.delete(key);
               edits.delete(key);
             }
           },
@@ -279,6 +291,10 @@ export class DataSync extends Component {
       this.modifiedDuringCommit = true;
       return;
     }
+    this.startRefresh(sourceChanged);
+  }
+
+  private startRefresh(sourceChanged: boolean): void {
     this.eventRevision++;
     const scope = sourceChanged ? 'source' : 'data';
     const current = (): boolean => this.refreshing.get(scope) === pending && !this.invalid;
@@ -312,9 +328,14 @@ export class DataSync extends Component {
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
-      const json = JSON.stringify(value);
+      const json = canonicalJson(value);
       const baseline = this.synced.get(key);
-      if (json === baseline || JSON.stringify(store.get(pointer(key))) !== baseline) continue;
+      this.deferred.delete(key);
+      if (json === baseline) continue;
+      if (canonicalJson(store.get(pointer(key))) !== baseline) {
+        this.deferred.add(key);
+        continue;
+      }
       this.synced.set(key, json);
       updates[pointer(key)] = value;
     }

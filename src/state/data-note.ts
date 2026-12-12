@@ -106,6 +106,18 @@ export function sameOwners(a: Owners, b: Owners): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    isRecord(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]]),
+        )
+      : item,
+  );
+}
+
 export interface DataEdit {
   baseline: string;
   value: unknown;
@@ -129,8 +141,8 @@ export function writeDataNote(
       if (!remaining.delete(key)) return rejected;
       const edit = changes.get(key);
       if (!edit) continue;
-      const current = JSON.stringify(result.values[key]);
-      if (current === JSON.stringify(edit.value)) continue;
+      const current = canonicalJson(result.values[key]);
+      if (current === canonicalJson(edit.value)) continue;
       if (current !== edit.baseline) conflict = key;
       else body = setValueInSource(body, [key], edit.value);
     }

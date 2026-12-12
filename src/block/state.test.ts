@@ -1409,3 +1409,46 @@ test('a read spanning the debounce cannot replace a revert while the save waits'
   await remountAfterHandoffExpires(remount);
   expect(store.get('/done')).toBe(false);
 });
+
+test('undoing a dirty edit before debounce applies the skipped refresh', async () => {
+  const { notes, emit, remount } = await mount();
+  store.update({ '/done': 2 });
+  notes.A = fence('{"done":3}');
+  await emit();
+  expect(store.get('/done')).toBe(2);
+  store.update({ '/done': false });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(3);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(3);
+});
+
+test('object member order does not change the proposal or baseline', async () => {
+  const { notes, remount } = await mount();
+  store.update({ '/done': [{ a: 1, b: 2 }] });
+  const manual = fence('{"done":[{ "b":2, "a":1 }]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices).toHaveLength(0);
+  store.update({ '/done': 4 });
+  await vi.advanceTimersByTimeAsync(500);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(4);
+});
+
+test('undoing an edit during a conflicting save picks up the manual value', async () => {
+  const { notes, delayNextWrite, emit, remount } = await mount();
+  const resume = delayNextWrite();
+  store.update({ '/done': 2 });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.A = fence('{"done":3}');
+  await emit();
+  store.update({ '/done': false });
+  resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(3);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(3);
+});

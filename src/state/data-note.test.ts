@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { collectState, findJsonBlocks, readDataNote, writeDataNote } from './data-note';
+import {
+  type DataEdit,
+  collectState,
+  findJsonBlocks,
+  readDataNote,
+  writeDataNote,
+} from './data-note';
 
 const note = [
   '# Data',
@@ -153,7 +159,7 @@ describe('writeDataNote', () => {
   const keys = ['todos', 'habits', 'streak'];
 
   test('writes each key into its current block and leaves the rest of the note untouched', () => {
-    const changes = new Map<string, { baseline: string; value: unknown }>([
+    const changes = new Map<string, DataEdit>([
       ['todos', { baseline: '[]', value: [{ id: '1' }] }],
       ['streak', { baseline: '3', value: 4 }],
     ]);

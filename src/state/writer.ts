@@ -145,6 +145,8 @@ export class StateWriter extends Component {
         }
         if (this.stopped) this.onRejected();
         return false;
+      } finally {
+        if (!this.invalid && !this.stopped) this.data.refreshRevertedKeys(this.store.getSnapshot());
       }
     };
     const pending = (this.pending?.then((ok) => ok && write()) ?? write()).finally(() => {

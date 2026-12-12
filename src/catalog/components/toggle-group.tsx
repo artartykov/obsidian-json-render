@@ -25,8 +25,12 @@ export const ToggleGroup = defineComponent({
       props.value ?? undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState<string | string[]>(() =>
-      type === 'multiple' ? items.slice(0, 1).map((item) => item.value) : (items[0]?.value ?? ''),
+    const [localValue, setLocalValue] = useState<string | string[]>(
+      () =>
+        props.value ??
+        (type === 'multiple'
+          ? items.slice(0, 1).map((item) => item.value)
+          : (items[0]?.value ?? '')),
     );
     const isBound = !!bindings?.value;
     const value = isBound ? boundValue : localValue;
@@ -51,7 +55,7 @@ export const ToggleGroup = defineComponent({
       );
     }
 
-    const prefix = isBound ? 'item:' : '';
+    const prefix = 'item:';
     return (
       <ToggleGroupPrimitive
         type="single"

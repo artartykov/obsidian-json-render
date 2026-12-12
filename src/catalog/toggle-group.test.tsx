@@ -15,7 +15,12 @@ const other = { label: 'Other', value: 'other' };
 const empty = { label: 'Empty', value: '' };
 const singleItems = [other, empty];
 
-function mount(type: string, state?: Record<string, unknown>, options = items) {
+function mount(
+  type: string,
+  state?: Record<string, unknown>,
+  options = items,
+  value: unknown = state ? { $bindState: '/selection' } : undefined,
+) {
   const window = new Window();
   vi.stubGlobal('window', window);
   vi.stubGlobal('document', window.document);
@@ -24,7 +29,7 @@ function mount(type: string, state?: Record<string, unknown>, options = items) {
   const root = createRoot(container);
   const store = createStateStore(state ?? {});
   const change = vi.fn();
-  const props = { items: options, type, value: state ? { $bindState: '/selection' } : null };
+  const props = { items: options, type, ...(value !== undefined && { value }) };
   const spec: Spec = {
     root: 'group',
     elements: {
@@ -178,3 +183,47 @@ test.each(singleItems)(
     loaded.unmount();
   },
 );
+
+test.each([
+  { type: 'single', initial: '', labels: ['Empty'] },
+  { type: 'single', initial: 'y', labels: ['y'] },
+  { type: 'single', initial: null, labels: ['x,y'] },
+  { type: 'single', initial: undefined, labels: ['x,y'] },
+  { type: 'multiple', initial: ['x,y', 'y'], labels: ['x,y', 'y'] },
+  { type: 'multiple', initial: [], labels: [] },
+  { type: 'multiple', initial: null, labels: ['x,y'] },
+  { type: 'multiple', initial: undefined, labels: ['x,y'] },
+])('unbound $type starts with $initial', ({ type, initial, labels }) => {
+  const group = mount(type, undefined, items, initial);
+  expect(group.pressed()).toEqual(labels);
+  expect(group.highlighted()).toEqual(labels);
+  expect(group.change).not.toHaveBeenCalled();
+  group.unmount();
+});
+
+test('unbound single selection keeps an empty string edit', async () => {
+  const group = mount('single', undefined, singleItems, 'other');
+  await group.click('Empty');
+  group.render();
+  expect(group.pressed()).toEqual(['Empty']);
+  expect(group.store.getSnapshot()).toEqual({});
+  group.unmount();
+});
+
+test.each(['single', 'multiple'])('%s has no selection without items', (type) => {
+  const group = mount(type, undefined, []);
+  expect(group.pressed()).toEqual([]);
+  expect(group.highlighted()).toEqual([]);
+  group.unmount();
+});
+
+test('multiple selection keeps edits local after starting from state', async () => {
+  const group = mount('multiple', { selection: ['y'] }, items, { $state: '/selection' });
+  expect(group.pressed()).toEqual(['y']);
+  expect(group.highlighted()).toEqual(['y']);
+  await group.click('x,y');
+  group.render();
+  expect(group.pressed()).toEqual(['x,y', 'y']);
+  expect(group.store.get('/selection')).toEqual(['y']);
+  group.unmount();
+});

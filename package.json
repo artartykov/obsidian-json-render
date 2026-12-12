@@ -23,6 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -noEmit -skipLibCheck",
+    "codex": "bash scripts/codex.sh",
     "lsp-ts": "node scripts/ts-query.mjs",
     "test": "pnpm build:css && vitest run --passWithNoTests",
     "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify",

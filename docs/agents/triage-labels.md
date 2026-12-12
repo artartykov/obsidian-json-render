@@ -1,15 +1,23 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+Track three independent groups on each triaged issue. Preserve labels outside these groups.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+| Group        | Labels                                                          | Rule                                             |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------------ |
+| Category     | `bug`, `enhancement`                                            | Choose one for a defect or a new capability.     |
+| State        | `needs-triage`, `ready-for-agent`, `ready-for-human`, `wontfix` | Choose one for the current stage or disposition. |
+| Pause reason | `needs-info`, `agent-blocked`                                   | Use at most one while work is paused.            |
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+| Outcome                                         | State             | Pause reason    |
+| ----------------------------------------------- | ----------------- | --------------- |
+| Triage in progress                              | `needs-triage`    | None            |
+| Missing details, grilling or a product decision | `needs-triage`    | `needs-info`    |
+| Technical failure during triage                 | `needs-triage`    | `agent-blocked` |
+| Fully specified for autonomous implementation   | `ready-for-agent` | None            |
+| Autonomous implementation stopped               | `ready-for-agent` | `agent-blocked` |
+| Requires human implementation                   | `ready-for-human` | None            |
+| Will not be actioned                            | `wontfix`         | None            |
 
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+Apply each transition in one `gh issue edit`, removing superseded labels. Clear both pause reasons when triage succeeds. Close a confirmed duplicate with `duplicate` in place of a state and remove any pause reason.
+
+Rerun triage after answers arrive or a technical problem is fixed. To resume implementation, the maintainer removes `agent-blocked` and reruns `pnpm codex implement <NUMBER>`. An open dependency also prevents implementation, even without a pause label.

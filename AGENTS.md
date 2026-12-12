@@ -9,13 +9,18 @@
 
 ## Agent skills
 
+Keep upstream skills unchanged. Put repository-specific overrides in this file or in separate local skills.
+
 ### Issue tracker
 
 Issues are tracked in GitHub Issues for `artartykov/obsidian-json-render` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-The default triage labels are used: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The [local triage rules](docs/agents/triage-labels.md) take precedence over conflicting label and transition rules in all skills, including `$triage`. Track category, state and an optional pause reason separately. Treat `needs-info` and `agent-blocked` as pause reasons. Include paused issues when listing work that needs attention and exclude them from work ready for agents.
+
+- `pnpm codex triage <NUMBER>` invokes [`$triage-auto`](.agents/skills/triage-auto/SKILL.md) to investigate and classify one issue.
+- `pnpm codex implement <NUMBER>` invokes [`$implement-auto`](.agents/skills/implement-auto/SKILL.md) to implement an unblocked `ready-for-agent` issue and publish a PR.
 
 ### Domain docs
 

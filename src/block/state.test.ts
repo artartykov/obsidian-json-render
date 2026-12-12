@@ -1,4 +1,4 @@
-import { createStateStore, type Spec, type StateStore } from '@json-render/core';
+import type { StateStore } from '@json-render/core';
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { afterEach, expect, test, vi } from 'vitest';
 import { JsonRenderBlock } from './block';
@@ -49,12 +49,19 @@ vi.mock('obsidian', async () => {
   };
 });
 let store: StateStore;
-vi.mock('./live-block', () => ({
-  createLiveBlock: (_: Document, spec: Spec) => {
-    store = createStateStore(spec.state ?? {});
-    return { store, portalHost: { isConnected: true }, destroy: vi.fn() };
-  },
+vi.mock('react-dom/client', () => ({
+  createRoot: () => ({ render: vi.fn(), unmount: vi.fn() }),
 }));
+vi.mock('@json-render/core', async (importOriginal) => {
+  const core = await importOriginal<typeof import('@json-render/core')>();
+  return {
+    ...core,
+    createStateStore: (...args: Parameters<typeof core.createStateStore>) => {
+      store = core.createStateStore(...args);
+      return store;
+    },
+  };
+});
 
 const fence = (body: string) => '~~~json\n' + body + '\n~~~';
 const initial = fence('{"done":false}');
@@ -130,10 +137,26 @@ async function mount(frontmatter = '') {
     },
   } as unknown as App;
   const errors: string[] = [];
+  const doc = {
+    activeElement: null,
+    defaultView: {
+      CSSStyleSheet: class {
+        replaceSync() {}
+      },
+    },
+    body: {
+      createDiv: () => ({
+        doc,
+        isConnected: true,
+        detach: vi.fn(),
+        attachShadow: () => ({ createDiv: () => ({}) }),
+      }),
+    },
+  };
   const el = {
     isConnected: true,
     closest: () => null,
-    doc: { activeElement: null },
+    doc,
     appendChild: vi.fn(),
     empty: () => {
       errors.length = 0;
@@ -383,24 +406,31 @@ test('saves external edits after an inline save changes the section length on th
   expect(notes).toEqual({ Source: saved, A: fence('{"done":true}'), B: fence('{}') });
 });
 
+async function saveWithSilentDuplicate(key: string, delay: number) {
+  const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
+  notes.B = fence('{"test":false}');
+  await emit('modify', 'B');
+  const resume = delayNextWrite();
+  store.update({ [key]: true });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(beforeWrite).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(delay);
+  notes.B = initial;
+  const expected = { ...notes };
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(errors.join(' ')).toContain('more than one place');
+}
+
 test.each(['/local', '/done'])(
   'rejects a delayed %s save when a sibling gains a duplicate without a timestamp or event',
-  async (key) => {
-    const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
-    notes.B = fence('{"test":false}');
-    await emit('modify', 'B');
-    const resume = delayNextWrite();
-    store.update({ [key]: true });
-    await vi.advanceTimersByTimeAsync(500);
-    expect(beforeWrite).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(500);
-    notes.B = initial;
-    const expected = { ...notes };
-    resume();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(notes).toEqual(expected);
-    expect(errors.join(' ')).toContain('more than one place');
-  },
+  async (key) => saveWithSilentDuplicate(key, 500),
+);
+
+test.fails.each(['/local', '/done'])(
+  'rejects a %s save when an equal-size duplicate appears within the validation window',
+  async (key) => saveWithSilentDuplicate(key, 100),
 );
 
 test('a rejected later destination leaves the first save intact and skips inline state', async () => {

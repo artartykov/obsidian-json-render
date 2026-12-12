@@ -1,18 +1,23 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
-import { collectState, readDataNote, writeDataNote, type DataSource } from './data-note';
-import type { StateSnapshot, StateTarget } from './writer';
+import {
+  collectState,
+  readDataNote,
+  writeDataNote,
+  sameOwners,
+  type Owners,
+  type CollectedState,
+  type DataSource,
+} from './data-note';
+import type { StateSnapshot } from './writer';
 
 export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors: string[] };
 
-type DataRead =
-  | { ok: true; values: StateSnapshot; owners: Record<string, string> }
-  | { ok: false; errors: string[] };
-
-export class DataSync extends Component implements StateTarget {
+export class DataSync extends Component {
+  private invalid = false;
   private files: TFile[] = [];
   private resolved: (string | null)[] = [];
-  private owners: Record<string, string> = {};
+  private owners: Owners = {};
   private readonly synced = new Map<string, string>();
   private store: StateStore | null = null;
 
@@ -27,7 +32,7 @@ export class DataSync extends Component implements StateTarget {
     super();
   }
 
-  get ownership(): Readonly<Record<string, string>> {
+  get ownership(): Owners {
     return this.owners;
   }
 
@@ -78,32 +83,62 @@ export class DataSync extends Component implements StateTarget {
     );
   }
 
-  async write(snapshot: StateSnapshot): Promise<void> {
+  cancel(): void {
+    this.invalid = true;
+  }
+
+  private invalidate(): false {
+    if (!this.invalid) {
+      this.invalid = true;
+      this.restart();
+    }
+    return false;
+  }
+
+  canWrite(): boolean {
+    return !this.invalid && (this.resolutionMatches() || this.invalidate());
+  }
+
+  async write(snapshot: StateSnapshot): Promise<boolean> {
+    if (!this.canWrite()) return false;
+    const result = await this.read(true);
+    if (!result?.ok || !sameOwners(result.owners, this.owners)) return this.invalidate();
     for (const file of this.files) {
+      const owned = Object.entries(this.owners).filter(([, owner]) => owner.path === file.path);
       const changes = Object.fromEntries(
-        Object.entries(this.owners)
-          .filter(([key, path]) => path === file.path && this.changed(key, snapshot[key]))
+        owned
+          .filter(([key]) => this.changed(key, snapshot[key]))
           .map(([key]) => [key, snapshot[key]]),
       );
       if (Object.keys(changes).length === 0) continue;
+      if (!this.canWrite()) return false;
+      let accepted = false;
       await this.app.vault.process(file, (text) => {
+        if (!this.canWrite()) return text;
+        const updated = writeDataNote(text, changes, file.path, Object.fromEntries(owned));
+        if (updated === text) return text;
+        accepted = true;
         for (const [key, value] of Object.entries(changes))
           this.synced.set(key, JSON.stringify(value));
-        return writeDataNote(text, changes);
+        return updated;
       });
+      if (!accepted) return this.invalidate();
     }
+    return true;
   }
 
   private changed(key: string, value: unknown): boolean {
     return JSON.stringify(value) !== this.synced.get(key);
   }
 
-  private async read(): Promise<DataRead | null> {
+  private async read(forWrite = false): Promise<CollectedState | null> {
     const sources: DataSource[] = [];
     const errors: string[] = [];
     for (const file of this.files) {
-      const text = await this.app.vault.cachedRead(file);
-      if (!this.isCurrent()) return null;
+      const text = forWrite
+        ? await this.app.vault.read(file)
+        : await this.app.vault.cachedRead(file);
+      if (!forWrite && !this.isCurrent()) return null;
       const note = readDataNote(text);
       if (note.ok) sources.push({ path: file.path, blocks: note.blocks });
       else errors.push(...note.errors.map((error) => `${file.path}: ${error}`));
@@ -120,21 +155,25 @@ export class DataSync extends Component implements StateTarget {
     if (this.resolved.includes(file.path)) void this.refresh();
   }
 
-  private onResolutionChange(): void {
+  private resolutionMatches(): boolean {
     const current = this.names.map((name) => this.resolve(name)?.path ?? null);
-    if (current.some((path, index) => path !== this.resolved[index])) this.restart();
+    return current.every((path, index) => path === this.resolved[index]);
+  }
+
+  private onResolutionChange(): void {
+    if (!this.resolutionMatches()) this.invalidate();
   }
 
   private async refresh(): Promise<void> {
     const store = this.store;
     if (!store) {
-      this.restart();
+      this.invalidate();
       return;
     }
     const result = await this.read();
     if (!result || !this.isCurrent()) return;
     if (!result.ok || !sameOwners(result.owners, this.owners)) {
-      this.restart();
+      this.invalidate();
       return;
     }
     const updates: StateSnapshot = {};
@@ -146,14 +185,6 @@ export class DataSync extends Component implements StateTarget {
     }
     if (Object.keys(updates).length > 0) store.update(updates);
   }
-}
-
-export function sameOwners(
-  a: Readonly<Record<string, string>>,
-  b: Readonly<Record<string, string>>,
-): boolean {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 function pointer(key: string): string {

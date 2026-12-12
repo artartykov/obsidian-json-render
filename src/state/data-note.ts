@@ -21,9 +21,15 @@ export interface DataSource {
   blocks: DataBlock[];
 }
 
+interface Owner {
+  path: string;
+  block: number;
+}
+
+export type Owners = Readonly<Record<string, Owner>>;
+
 export type CollectedState =
-  | { ok: true; values: Record<string, unknown>; owners: Record<string, string> }
-  | { ok: false; errors: string[] };
+  { ok: true; values: Record<string, unknown>; owners: Owners } | { ok: false; errors: string[] };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*?)\r?$/;
 
@@ -80,13 +86,13 @@ export function readDataNote(text: string): NoteData {
 export function collectState(sources: DataSource[], inlineKeys: string[]): CollectedState {
   const places = new Map<string, string[]>(inlineKeys.map((key) => [key, ["this block's state"]]));
   const values: Record<string, unknown> = {};
-  const owners: Record<string, string> = {};
+  const owners: Record<string, Owner> = {};
   for (const { path, blocks } of sources) {
-    for (const { line, values: blockValues } of blocks) {
+    for (const [block, { line, values: blockValues }] of blocks.entries()) {
       for (const [key, value] of Object.entries(blockValues)) {
         places.set(key, [...(places.get(key) ?? []), `${path} line ${line}`]);
         values[key] = value;
-        owners[key] = path;
+        owners[key] = { path, block };
       }
     }
   }
@@ -96,16 +102,35 @@ export function collectState(sources: DataSource[], inlineKeys: string[]): Colle
   return errors.length > 0 ? { ok: false, errors } : { ok: true, values, owners };
 }
 
-export function writeDataNote(text: string, changes: Record<string, unknown>): string {
+export function sameOwners(a: Owners, b: Owners): boolean {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(
+      ([key, owner]) => owner.path === b[key]?.path && owner.block === b[key]?.block,
+    )
+  );
+}
+
+export function writeDataNote(
+  text: string,
+  changes: Record<string, unknown>,
+  path = '',
+  expected?: Owners,
+): string {
+  const note = readDataNote(text);
+  if (!note.ok) return text;
+  const state = collectState([{ path, blocks: note.blocks }], []);
+  if (
+    !state.ok ||
+    (expected && !sameOwners(state.owners, expected)) ||
+    Object.keys(changes).some((key) => !Object.prototype.hasOwnProperty.call(state.owners, key))
+  )
+    return text;
   const lines = text.split('\n');
-  for (const block of findJsonBlocks(text).reverse()) {
-    const syntaxErrors: ParseError[] = [];
-    const value: unknown = parse(block.body, syntaxErrors, { disallowComments: true });
-    if (syntaxErrors.length > 0 || !isRecord(value)) continue;
+  for (const [index, block] of [...findJsonBlocks(text).entries()].reverse()) {
     let body = block.body;
     for (const [key, change] of Object.entries(changes)) {
-      if (Object.prototype.hasOwnProperty.call(value, key))
-        body = setValueInSource(body, [key], change);
+      if (state.owners[key]?.block === index) body = setValueInSource(body, [key], change);
     }
     if (body !== block.body) lines.splice(block.open + 1, block.close - block.open - 1, body);
   }

@@ -1,3 +1,4 @@
+import type { Owners } from '../state/data-note';
 import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
@@ -81,7 +82,7 @@ export interface ModeKey {
 export interface ModeHandoff {
   live: LiveBlock;
   source: string;
-  owners: Readonly<Record<string, string>>;
+  owners: Owners;
   drain?: Promise<void>;
 }
 

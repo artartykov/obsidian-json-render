@@ -1,8 +1,8 @@
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { setStateInSource } from './source';
-import type { StateSnapshot, StateTarget } from './writer';
+import type { StateSnapshot } from './writer';
 
-export class InlineState implements StateTarget {
+export class InlineState {
   constructor(
     private readonly app: App,
     private readonly ctx: MarkdownPostProcessorContext,
@@ -17,25 +17,28 @@ export class InlineState implements StateTarget {
     return JSON.stringify(this.local(snapshot)) !== JSON.stringify(this.persisted);
   }
 
-  async write(snapshot: StateSnapshot): Promise<void> {
+  prepare(snapshot: StateSnapshot, canWrite: () => boolean) {
     const section = this.ctx.getSectionInfo(this.el);
     const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
-    if (!section || !file) return;
-    const state = this.local(snapshot);
-    await this.app.vault.process(file, (data) => {
-      const lines = data.split('\n');
-      const body = lines.slice(section.lineStart + 1, section.lineEnd).join('\n');
-      if (body !== this.source) return data;
-      const updated = setStateInSource(body, state);
-      if (updated === body) return data;
-      this.persisted = state;
-      this.onWrite(updated);
-      return [
-        ...lines.slice(0, section.lineStart + 1),
-        updated,
-        ...lines.slice(section.lineEnd),
-      ].join('\n');
-    });
+    return async () => {
+      if (!section || !file) return;
+      const state = this.local(snapshot);
+      await this.app.vault.process(file, (data) => {
+        if (!canWrite()) return data;
+        const lines = data.split('\n');
+        const body = lines.slice(section.lineStart + 1, section.lineEnd).join('\n');
+        if (body !== this.source) return data;
+        const updated = setStateInSource(body, state);
+        if (updated === body) return data;
+        this.persisted = state;
+        this.onWrite(updated);
+        return [
+          ...lines.slice(0, section.lineStart + 1),
+          updated,
+          ...lines.slice(section.lineEnd),
+        ].join('\n');
+      });
+    };
   }
 
   private local(snapshot: StateSnapshot): StateSnapshot {

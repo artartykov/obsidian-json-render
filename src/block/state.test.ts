@@ -1,0 +1,261 @@
+import { createStateStore, type Spec, type StateStore } from '@json-render/core';
+import type { App, MarkdownPostProcessorContext } from 'obsidian';
+import { afterEach, expect, test, vi } from 'vitest';
+import { JsonRenderBlock } from './block';
+
+vi.mock('obsidian', () => {
+  class Component {
+    private cleanup: (() => void)[] = [];
+    load() {
+      this.onload();
+    }
+    onload() {}
+    onunload() {}
+    register(fn: () => void) {
+      this.cleanup.push(fn);
+    }
+    registerEvent(fn: () => void) {
+      this.register(fn);
+    }
+    registerDomEvent() {}
+    addChild(child: Component) {
+      this.register(() => child.unload());
+      child.onload();
+      return child;
+    }
+    removeChild(child: Component) {
+      child.unload();
+    }
+    unload() {
+      this.onunload();
+      for (const fn of this.cleanup.splice(0)) fn();
+    }
+  }
+  return {
+    MarkdownView: class {},
+    Component,
+    MarkdownRenderChild: class extends Component {
+      constructor(readonly containerEl: HTMLElement) {
+        super();
+      }
+    },
+    parseLinktext: (path: string) => ({ path }),
+    setIcon: vi.fn(),
+  };
+});
+let store: StateStore;
+vi.mock('./live-block', () => ({
+  createLiveBlock: (_: Document, spec: Spec) => {
+    store = createStateStore(spec.state ?? {});
+    return { store, portalHost: { isConnected: true }, destroy: vi.fn() };
+  },
+}));
+
+const fence = (body: string) => '~~~json\n' + body + '\n~~~';
+const initial = fence('{"done":false}');
+let block: JsonRenderBlock;
+afterEach(() => {
+  block.unload();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function mount() {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  const source = JSON.stringify({
+    root: 'a',
+    elements: { a: { type: 'Text', props: { text: 'Hello' } } },
+    state: { local: false },
+    stateFrom: ['A', 'B'],
+  });
+  const notes: Record<string, string> = {
+    Source: '~~~json-render\n' + source + '\n~~~',
+    A: initial,
+    B: fence('{}'),
+  };
+  const files = new Map(Object.keys(notes).map((path) => [path, { path }]));
+  const events = new Map<string, (file: { path: string }) => void>();
+  const on = (name: string, fn: (file: { path: string }) => void) => {
+    events.set(name, fn);
+    return () => events.delete(name);
+  };
+  const read = ({ path }: { path: string }) => notes[path] ?? '';
+  const beforeWrite = vi.fn(async (_path: string) => {});
+  const vault = {
+    on,
+    read,
+    cachedRead: read,
+    getFileByPath: (path: string) => files.get(path),
+    process: async (file: { path: string }, edit: (text: string) => string) => {
+      await beforeWrite(file.path);
+      notes[file.path] = edit(read(file));
+    },
+  };
+  const app = {
+    vault,
+    workspace: { getLeavesOfType: () => [] },
+    metadataCache: {
+      on,
+      getFileCache: () => null,
+      getFirstLinkpathDest: (name: string) => files.get(name) ?? null,
+    },
+  } as unknown as App;
+  const errors: string[] = [];
+  const el = {
+    isConnected: true,
+    closest: () => null,
+    doc: { activeElement: null },
+    appendChild: vi.fn(),
+    empty: () => {
+      errors.length = 0;
+    },
+    createDiv: ({ text }: { text?: string }) => {
+      if (text) errors.push(text);
+      return el;
+    },
+  };
+  const ctx = {
+    sourcePath: 'Source',
+    getSectionInfo: () => (el.isConnected ? { lineStart: 0, lineEnd: 2 } : null),
+  } as unknown as MarkdownPostProcessorContext;
+  block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
+  block.load();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.get('/done')).toBe(false);
+  return {
+    notes,
+    el,
+    files,
+    errors,
+    beforeWrite,
+    emit: async (name = 'modify', path = 'A') => {
+      events.get(name)?.({ path });
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
+}
+
+test('a duplicate fence cancels both saves and correction recovers the block', async () => {
+  const { notes, errors, emit } = await mount();
+  store.update({ '/done': true, '/local': true });
+  notes.A = initial + '\n' + initial;
+  const expected = { ...notes };
+  await emit();
+  expect(notes).toEqual(expected);
+  expect(errors.join(' ')).toContain('more than one place');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  notes.A = initial;
+  await emit();
+  expect(errors).toEqual([]);
+  expect(store.getSnapshot()).toEqual({ done: false, local: false });
+});
+
+test.each(['A', 'Source'])(
+  'invalidation cancels a delayed %s write and the next queued save',
+  async (path) => {
+    const { notes, beforeWrite, emit } = await mount();
+    let resume!: () => void;
+    beforeWrite.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resume = resolve;
+        }),
+    );
+    store.update(path === 'A' ? { '/done': true } : { '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(beforeWrite).toHaveBeenCalledWith(path);
+    store.update({ '/done': true, '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    notes.B = initial;
+    const expected = { ...notes };
+    await emit('modify', 'B');
+    expect(notes).toEqual(expected);
+    resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test.each([
+  initial + '\n' + fence('{bad}'),
+  initial + '\n' + initial,
+  fence('{}'),
+  fence('{"local":1}'),
+])('rejects a change in process to %s', async (text) => {
+  const { notes, beforeWrite } = await mount();
+  const expected = { ...notes, A: text };
+  beforeWrite.mockImplementation(async (path) => {
+    if (path === 'A') notes.A = text;
+  });
+  store.update({ '/done': true, '/local': true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('checks the other note before saving even without an event', async () => {
+  const { notes, errors } = await mount();
+  store.update({ '/local': true });
+  notes.B = fence('{"local":true}');
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(errors.join(' ')).toContain('more than one place');
+});
+
+test('normal unload saves both edits', async () => {
+  const { notes, el } = await mount();
+  store.update({ '/done': true, '/local': true });
+  block.unload();
+  el.isConnected = false;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.A).toContain('true');
+  expect(notes.Source).toContain('true');
+});
+
+test.each(['missing', 'self'])('rejects a %s note and recovers on resolution', async (kind) => {
+  const { notes, files, errors, emit } = await mount();
+  store.update({ '/done': true, '/local': true });
+  const expected = { ...notes };
+  if (kind === 'missing') files.delete('B');
+  else files.set('B', { path: 'Source' });
+  await emit('rename');
+  expect(errors.join(' ')).toContain(kind === 'missing' ? 'not found' : 'this note');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  files.set('B', { path: 'B' });
+  await emit('create');
+  expect(errors).toEqual([]);
+  expect(store.get('/done')).toBe(false);
+});
+
+test('refreshes values in place and reloads moved keys without replaying edits', async () => {
+  const { notes, emit } = await mount();
+  const original = store;
+  notes.A = fence('{"done":true}');
+  await emit();
+  expect(store).toBe(original);
+  expect(store.get('/done')).toBe(true);
+  store.update({ '/done': false, '/local': true });
+  notes.A = fence('{"count":2}');
+  notes.B = fence('{"done":true}');
+  const expected = { ...notes };
+  await emit();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: false });
+});
+test('does not follow a key to a different fence in the same note', async () => {
+  const { notes, emit, beforeWrite } = await mount();
+  notes.A = initial + '\n' + fence('{}');
+  await emit();
+  store.update({ '/done': true });
+  const moved = fence('{}') + '\n' + initial;
+  beforeWrite.mockImplementationOnce(async () => {
+    notes.A = moved;
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes.A).toBe(moved);
+  expect(store.get('/done')).toBe(false);
+});

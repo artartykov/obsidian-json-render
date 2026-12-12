@@ -9,7 +9,8 @@ import {
   type MarkdownViewModeType,
   type TFile,
 } from 'obsidian';
-import { DataSync, sameOwners } from '../state/data-sync';
+import { sameOwners } from '../state/data-note';
+import { DataSync } from '../state/data-sync';
 import {
   closeModeOffers,
   isOffered,
@@ -26,7 +27,7 @@ import { createLiveBlock } from './live-block';
 import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 import { parseSpec, structureErrors } from '../spec';
 import { linkPath, propertyStateFrom } from '../state/state-from';
-import { StateWriter, type StateSnapshot, type StateTarget } from '../state/writer';
+import { StateWriter, type StateSnapshot } from '../state/writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private static readonly copies = new Set<JsonRenderBlock>();
@@ -172,6 +173,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private restart(session: Component): void {
     if (this.session !== session) return;
+    this.writer?.invalidate();
+    this.release(true);
     this.stop();
     if (this.isShown()) this.start();
   }
@@ -190,25 +193,22 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.containerEl.appendChild(live.host);
     if (!live.portalHost.isConnected) this.containerEl.doc.body.appendChild(live.portalHost);
     data?.attach(live.store, carried ? state : undefined);
-    const targets: StateTarget[] = [
-      new InlineState(
-        this.app,
-        this.ctx,
-        this.containerEl,
-        this.source,
-        spec.state ?? {},
-        data?.keys ?? new Set(),
-        (written) => {
-          handoff.source = written;
-          const owner = live.owner;
-          const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
-          if (key) offerMode(key, handoff);
-          else offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live);
-        },
-      ),
-      ...(data ? [data] : []),
-    ];
-    this.writer = session.addChild(new StateWriter(this.containerEl, live.store, targets));
+    const inline = new InlineState(
+      this.app,
+      this.ctx,
+      this.containerEl,
+      this.source,
+      spec.state ?? {},
+      data?.keys ?? new Set(),
+      (written) => {
+        handoff.source = written;
+        const owner = live.owner;
+        const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
+        if (key) offerMode(key, handoff);
+        else offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live);
+      },
+    );
+    this.writer = session.addChild(new StateWriter(this.containerEl, live.store, inline, data));
   }
 
   private stop(): void {

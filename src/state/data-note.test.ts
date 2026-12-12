@@ -94,7 +94,11 @@ describe('collectState', () => {
     expect(result).toEqual({
       ok: true,
       values: { todos: [], habits: [], streak: 1 },
-      owners: { todos: 'A.md', habits: 'B.md', streak: 'B.md' },
+      owners: {
+        todos: { path: 'A.md', block: 0 },
+        habits: { path: 'B.md', block: 0 },
+        streak: { path: 'B.md', block: 0 },
+      },
     });
   });
 
@@ -141,6 +145,10 @@ describe('collectState', () => {
 });
 
 describe('writeDataNote', () => {
+  test('rejects the whole edit beside malformed JSON', () => {
+    const text = note + '\n~~~json\n{bad}\n~~~';
+    expect(writeDataNote(text, { streak: 4 })).toBe(text);
+  });
   test('writes each key into its own block and leaves the rest of the note untouched', () => {
     const result = writeDataNote(note, { todos: [{ id: '1' }], streak: 4 });
     const read = readDataNote(result);

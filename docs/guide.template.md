@@ -63,7 +63,9 @@ npx -y obsidian-json-render@{{version}} render path/to/note.md
 
 It prints one line per block, `path/to/note.md:<line>: <image path>`. Images go to the system temp folder; pass `--out <dir>` to choose another folder, but keep them out of the vault. Render also reads the data notes, so it reports the errors that validate cannot. Check the image for layout problems: empty areas, cut or crowded text, wrong order, missing items.
 
-The image is an approximation of the plugin in the default light theme, 720px wide. It shows the initial state only: popovers, tooltips and dropdown menus are closed, accordions are collapsed, and a carousel shows its first slides. Dialogs and drawers appear inline when their `openPath` state is `true`. Images from URLs or vault files show as a placeholder with their `alt` text.
+The image is an approximation of the plugin in the default light theme, 720px wide. It shows the initial state only: popovers, tooltips and dropdown menus are closed, accordions are collapsed, and a carousel shows its first slides. Dialogs and drawers appear inline when their `openPath` state is `true`.
+
+PNG previews use only embedded image data. For remote URLs, vault paths or missing images, `Avatar` shows initials and `Image` shows its `alt` text. To preview an embedded `Image`, set both `width` and `height`.
 
 ## State
 

@@ -39,6 +39,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@earendil-works/pi-images": "0.1.1",
     "@eslint/js": "^9.39.4",
     "@fontsource/inter": "5.3.0",
     "@iconify-json/fluent-emoji-flat": "1.2.6",
@@ -64,6 +65,7 @@
     "jsonc-parser": "^3.3.1",
     "lint-staged": "^17.6.3",
     "lucide-react": "0.564.0",
+    "magic-bytes.js": "1.13.1",
     "obsidian": "latest",
     "playwright-core": "1.66.0",
     "prettier": "^3.10.1",

@@ -4,7 +4,7 @@ declare module '*.woff' {
 }
 
 declare module '*.wasm' {
-  const data: Uint8Array;
+  const data: Uint8Array<ArrayBuffer>;
   export default data;
 }
 

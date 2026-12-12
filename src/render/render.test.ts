@@ -1,4 +1,6 @@
+import dns from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { components } from '../catalog';
 import { renderNote } from '../cli/render-note';
@@ -14,6 +16,8 @@ const note = (body: object) => ['```json-render', JSON.stringify(body), '```'].j
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  syncBuiltinESMExports();
 });
 
 describe('renderNote', () => {
@@ -27,6 +31,81 @@ describe('renderNote', () => {
     expect(block?.png && pngSize(block.png).width).toBe(1440);
     expect(warn).not.toHaveBeenCalled();
   }, 30_000);
+
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const bmp =
+    'data:image/bmp;base64,Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+  const svg = (content: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">${content}</svg>`;
+  const square = svg('<rect width="1" height="1"/>');
+
+  test.each([
+    ['fallback', 'remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
+    ['fallback', 'vault', 'vault/avatar.png', 'vault/photo.png'],
+    ['fallback', 'missing', undefined],
+    ['fallback', 'null', null],
+    ['fallback', 'empty', ''],
+    ['fallback', 'unsupported BMP', bmp],
+    ['fallback', 'empty payload', 'data:image/png;base64,'],
+    ['fallback', 'BMP declared as PNG', bmp.replace('image/bmp', 'image/png')],
+    ['fallback', 'malformed', 'data:image/png;base64,not-valid'],
+    ['fallback', 'dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
+    [
+      'fallback',
+      'SVG with an external image',
+      'data:image/svg+xml,' +
+        encodeURIComponent(svg('<image href="https://example.org/icon.png"/>')),
+    ],
+    [
+      'fallback',
+      'unclosed SVG',
+      'data:image/svg+xml,%3Csvg%20width%3D%221%22%20height%3D%221%22%3E',
+    ],
+    ['fallback', 'truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
+    ['fallback', 'truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
+    ['fallback', 'truncated PNG', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'],
+    [
+      'fallback',
+      'PNG with missing image data',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVQAAAAASUVORK5CYII=',
+    ],
+    ['fallback', 'truncated GIF', 'data:image/gif;base64,R0lGODlhAQABAA=='],
+    ['embedded', 'PNG', png],
+    ['embedded', 'mixed-case type and encoding', png.replace('png;base64', 'PNG;Base64')],
+    [
+      'embedded',
+      'SVG',
+      'data:image/svg+xml,' + encodeURIComponent(square),
+      'data:image/svg+xml;base64,' + Buffer.from(square).toString('base64'),
+    ],
+  ] as const)(
+    'renders the %s snapshot for %s sources without DNS or fetch',
+    async (expected, _caseName, avatar, photo?: string) => {
+      const image = photo ?? avatar;
+      const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
+      syncBuiltinESMExports();
+      const fetch = vi.fn().mockRejectedValue(new Error('Unexpected fetch'));
+      vi.stubGlobal('fetch', fetch);
+      const spec = {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', props: {}, children: ['avatar', 'image', 'unsized'] },
+          avatar: { type: 'Avatar', props: { name: 'Jane Doe', size: 'lg', src: avatar } },
+          image: { type: 'Image', props: { alt: 'Photo', width: 80, height: 60, src: image } },
+          unsized: { type: 'Image', props: { alt: 'Unsized', src: image } },
+        },
+      };
+      const [block] = await renderNote('note.md', note(spec));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(block?.errors).toEqual([]);
+      expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+      const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
+      const expectedPng = await readFile(snapshot);
+      expect(block?.png && expectedPng.equals(block.png), snapshot.pathname).toBe(true);
+    },
+  );
 
   test('reports invalid blocks without an image', async () => {
     const [block] = await renderNote(

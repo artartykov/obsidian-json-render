@@ -38,7 +38,7 @@ export class InlineState {
     const validate = async () =>
       !!file && propertyMatches() && !!currentBlock(await this.app.vault.read(file));
     const save = async (reject: () => void) => {
-      if (!section || !file) return;
+      if (!section || !file || !this.isDirty(snapshot)) return;
       const state = this.local(snapshot);
       await this.app.vault.process(file, (data) => {
         const block = currentBlock(data);

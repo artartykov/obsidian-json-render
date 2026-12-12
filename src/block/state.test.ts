@@ -100,10 +100,12 @@ async function mount(frontmatter = '') {
       },
     ]),
   );
-  const events = new Map<string, (file: { path: string }) => void>();
+  const events = new Map<string, Set<(file: { path: string }) => void>>();
   const on = (name: string, fn: (file: { path: string }) => void) => {
-    events.set(name, fn);
-    return () => events.delete(name);
+    const listeners = events.get(name) ?? new Set();
+    listeners.add(fn);
+    events.set(name, listeners);
+    return () => listeners.delete(fn);
   };
   const read = ({ path }: { path: string }) => notes[path] ?? '';
   const beforeWrite = vi.fn(async (_path: string) => {});
@@ -120,6 +122,7 @@ async function mount(frontmatter = '') {
     on,
     read,
     cachedRead: read,
+    offref: (off: () => void) => off(),
     getFileByPath: (path: string) => files.get(path),
     process: async (file: { path: string }, edit: (text: string) => string) => {
       await beforeWrite(file.path);
@@ -190,7 +193,7 @@ async function mount(frontmatter = '') {
     delayNextWrite,
     afterWrite,
     emit: async (name = 'modify', path = 'A') => {
-      events.get(name)?.({ path });
+      for (const listener of [...(events.get(name) ?? [])]) listener({ path });
       await vi.advanceTimersByTimeAsync(0);
     },
   };
@@ -412,7 +415,7 @@ test('saves external edits after an inline save changes the section length on th
   expect(notes).toEqual({ Source: saved, A: fence('{"done":true}'), B: fence('{}') });
 });
 
-async function saveWithDuplicate(key: string, delay: number, notify = false) {
+async function saveWithDuplicate(key: string, delay: number, notify: boolean | 'unload' = false) {
   const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
   notes.B = fence('{"test":false}');
   await emit('modify', 'B');
@@ -420,6 +423,7 @@ async function saveWithDuplicate(key: string, delay: number, notify = false) {
   store.update({ [key]: true });
   await vi.advanceTimersByTimeAsync(500);
   expect(beforeWrite).toHaveBeenCalledOnce();
+  if (notify === 'unload') block.unload();
   await vi.advanceTimersByTimeAsync(delay);
   notes.B = initial;
   const expected = { ...notes };
@@ -579,4 +583,32 @@ test('a rejected final save cannot replay through a handoff after correction', a
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
   expect(store.getSnapshot()).toEqual({ local: true, done: false });
+});
+
+test.each(['/local', '/done'])(
+  'a pending %s save still observes modifications during unload',
+  async (key) => {
+    const { notes, expected } = await saveWithDuplicate(key, 100, 'unload');
+    expect(notes).toEqual(expected);
+  },
+);
+
+test('rechecks a committed note if it changes before the next destination', async () => {
+  const { notes, files, afterWrite } = await mount();
+  const expected = { ...notes, A: fence('{bad}') };
+  afterWrite.mockImplementationOnce(() => {
+    notes.A = expected.A;
+    files.get('A')!.stat.mtime++;
+  });
+  store.update({ '/done': true, '/local': true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('an inline save does not repeat after its own modification event', async () => {
+  const { afterWrite, emit } = await mount();
+  afterWrite.mockImplementationOnce(() => void emit('modify', 'Source'));
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(afterWrite).toHaveBeenCalledOnce();
 });

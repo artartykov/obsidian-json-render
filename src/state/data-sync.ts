@@ -127,16 +127,24 @@ export class DataSync extends Component {
   async write(
     snapshot: StateSnapshot,
     validateSource: () => Promise<boolean>,
-    saveInline: () => Promise<void>,
+    saveInline?: () => Promise<void>,
   ): Promise<boolean> {
-    let validityMs = 500;
-    do {
-      if (await this.writeExternal(snapshot, validateSource, validityMs)) {
-        if (this.validateOrRestart()) await saveInline();
-      }
-      if (this.expired) validityMs *= 2;
-    } while (this.needsRecheck);
-    return !this.invalid;
+    const { vault } = this.app;
+    const listener = vault.on('modify', (file) => {
+      if (this.resolved.includes(file.path) || file.path === this.sourcePath) this.stale = true;
+    });
+    try {
+      let validityMs = 500;
+      do {
+        if (await this.writeExternal(snapshot, validateSource, validityMs)) {
+          if (saveInline && this.validateOrRestart()) await saveInline();
+        }
+        if (this.expired) validityMs *= 2;
+      } while (this.needsRecheck);
+      return !this.invalid;
+    } finally {
+      vault.offref(listener);
+    }
   }
 
   private async writeExternal(
@@ -182,7 +190,6 @@ export class DataSync extends Component {
       });
       if (this.needsRecheck) return false;
       if (!accepted) return this.invalidate();
-      this.revisions.set(file, { ...file.stat });
     }
     return true;
   }
@@ -212,9 +219,7 @@ export class DataSync extends Component {
   }
 
   private onModify(file: TAbstractFile): void {
-    const external = this.resolved.includes(file.path);
-    if (external || file.path === this.sourcePath) this.stale = true;
-    if (external) void this.refresh();
+    if (this.resolved.includes(file.path)) void this.refresh();
   }
 
   private resolutionMatches(): boolean {

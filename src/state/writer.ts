@@ -1,24 +1,25 @@
 import type { StateStore } from '@json-render/core';
 import { Component } from 'obsidian';
+import type { DataSync } from './data-sync';
+import type { InlineState } from './inline';
 
 const WRITE_DELAY_MS = 500;
 
+export type WriteResult = 'accepted' | 'retry' | 'rejected';
 export type StateSnapshot = Record<string, unknown>;
-
-export interface StateTarget {
-  isDirty(snapshot: StateSnapshot): boolean;
-  write(snapshot: StateSnapshot): Promise<void>;
-}
 
 export class StateWriter extends Component {
   private timer: number | null = null;
   private dirty = false;
+  private invalid = false;
   private pending?: Promise<void>;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly store: StateStore,
-    private readonly targets: StateTarget[],
+    private readonly inline: InlineState,
+    private readonly data: DataSync,
+    private readonly onRejected: () => void,
   ) {
     super();
   }
@@ -34,7 +35,7 @@ export class StateWriter extends Component {
       if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
     const snapshot = this.store.getSnapshot();
-    if (this.targets.some((target) => target.isDirty(snapshot))) {
+    if (this.isDirty(snapshot)) {
       this.dirty = true;
       this.schedule();
     }
@@ -42,6 +43,12 @@ export class StateWriter extends Component {
 
   get drained(): Promise<void> | undefined {
     return this.pending;
+  }
+
+  invalidate(): void {
+    this.invalid = true;
+    this.data.cancel();
+    this.cancel();
   }
 
   onunload(): void {
@@ -71,13 +78,21 @@ export class StateWriter extends Component {
     return isTextField(active);
   }
 
+  private isDirty(snapshot: StateSnapshot): boolean {
+    return this.inline.isDirty(snapshot) || this.data.isDirty(snapshot);
+  }
+
   private flush(): void {
-    if (!this.dirty) return;
+    if (this.invalid || !this.dirty) return;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
+    const edits = this.data.capture(snapshot);
+    const inline = this.inline.prepare(snapshot);
     const write = async () => {
-      for (const target of this.targets) {
-        if (target.isDirty(snapshot)) await target.write(snapshot);
+      if (this.invalid || (!edits.size && !this.inline.isDirty(snapshot))) return;
+      if (!(await this.data.write(edits, inline)) && !this.invalid) {
+        this.invalidate();
+        this.onRejected();
       }
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {

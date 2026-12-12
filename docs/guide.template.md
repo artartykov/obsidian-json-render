@@ -86,7 +86,9 @@ A block uses data notes listed in either of two places:
 - the note's `stateFrom` property, a list of wikilinks, for example `stateFrom: ["[[Tasks]]"]` in the frontmatter;
 - the block's top-level `stateFrom`, an array of note names resolved like wikilinks, for example `"stateFrom": ["Tasks"]`.
 
-Both lists are combined, and a note listed twice counts once. Changes to a key from a data note are written back to the `json` block that defines it. Keys that no data note defines, including new keys created at runtime, are written to the block's own `state`. When a data note changes, open blocks update in place.
+Both lists are combined, and a note listed twice counts once. The plugin writes each external key to the `json` block that currently defines it in its data note. If you move a key between blocks in the same note, pending edits follow it. Moving a key to a different note cancels pending edits for the old session.
+
+Keys that no data note defines, including new keys created at runtime, are written to the block's own `state`. When a data note changes, open blocks update in place.
 
 The block shows an error and writes nothing when a data note does not exist, a data note is the block's own note, a `json` block in a data note is not a valid JSON object, or a key is defined in more than one place, counting the block's own `state`.
 

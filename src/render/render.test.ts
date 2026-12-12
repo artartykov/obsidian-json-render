@@ -1,7 +1,11 @@
+import dns from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { components } from '../catalog';
 import { renderNote } from '../cli/render-note';
+import { renderSpec } from './render-spec';
 
 const fixture = new URL('fixtures/all-components.md', import.meta.url);
 
@@ -14,6 +18,8 @@ const note = (body: object) => ['```json-render', JSON.stringify(body), '```'].j
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  syncBuiltinESMExports();
 });
 
 describe('renderNote', () => {
@@ -27,6 +33,48 @@ describe('renderNote', () => {
     expect(block?.png && pngSize(block.png).width).toBe(1440);
     expect(warn).not.toHaveBeenCalled();
   }, 30_000);
+
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  test.each([
+    ['remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
+    ['vault', 'vault/avatar.png', 'vault/photo.png'],
+    ['missing', undefined, undefined],
+    ['null', null, null],
+    ['empty', '', ''],
+    ['embedded', png, png],
+  ] as const)('previews %s sources without DNS or fetch', async (_, avatar, image) => {
+    const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
+    syncBuiltinESMExports();
+    const fetch = vi.fn().mockRejectedValue(new Error('Unexpected fetch'));
+    vi.stubGlobal('fetch', fetch);
+    const spec = {
+      root: 'root',
+      elements: {
+        root: { type: 'Stack', props: {}, children: ['avatar', 'image', 'unsized'] },
+        avatar: { type: 'Avatar', props: { name: 'Jane Doe', size: 'lg', src: avatar } },
+        image: { type: 'Image', props: { alt: 'Photo', width: 80, height: 60, src: image } },
+        unsized: { type: 'Image', props: { alt: 'Unsized', src: image } },
+      },
+    };
+    const [block] = await renderNote('note.md', note(spec));
+    expect(lookup).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(block?.errors).toEqual([]);
+    expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+    const markup = renderToStaticMarkup(renderSpec(spec, {}, 688));
+    expect(markup).toContain('>Unsized<');
+    if (avatar === png) {
+      expect(markup.match(/<img /g)).toHaveLength(2);
+      expect(markup).toContain('width="48" height="48"');
+      expect(markup).toContain('width="80" height="60"');
+    } else {
+      expect(markup).toContain('>JD<');
+      expect(markup).toContain('width:48px;height:48px');
+      expect(markup).toContain('>Photo<');
+    }
+  });
 
   test('reports invalid blocks without an image', async () => {
     const [block] = await renderNote(

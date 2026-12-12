@@ -24,6 +24,11 @@ export { records };
 
 export const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
+export function embeddedImageSource(value: unknown): string | null {
+  const src = text(value);
+  return src.startsWith('data:image/') ? src : null;
+}
+
 export const num = (value: unknown) => (typeof value === 'number' ? value : null);
 
 export const strings = (value: unknown) =>

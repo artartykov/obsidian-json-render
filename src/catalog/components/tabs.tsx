@@ -24,15 +24,19 @@ export const Tabs = defineComponent({
       props.value as string | undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState(props.defaultValue ?? tabs[0]?.value ?? '');
+    const fallback = props.defaultValue ?? tabs[0]?.value ?? '';
+    const [localValue, setLocalValue] = useState(fallback);
     const isBound = !!bindings?.value;
-    const value = isBound ? (boundValue ?? tabs[0]?.value ?? '') : localValue;
+    const value = isBound ? (boundValue ?? fallback) : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;
+    let lastValue = value;
 
     return (
       <TabsPrimitive
         value={value}
         onValueChange={(v) => {
+          if (v === lastValue) return;
+          lastValue = v;
           setValue(v);
           emit('change');
         }}

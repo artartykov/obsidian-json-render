@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { registry } from './registry';
 import { toggleSizeClass } from './toggle-size';
+import { renderSpec } from '../render/render-spec';
 import { parseSpec } from '../spec';
 
 function render(spec: object): string {
@@ -186,5 +187,39 @@ describe('registry', () => {
     });
     expect(html).toContain('role="combobox"');
     expect(html).toContain('>Beta</span>');
+  });
+});
+
+describe('Tabs', () => {
+  const tabs = [
+    { label: 'Home', value: 'home' },
+    { label: 'Settings', value: 'settings' },
+    { label: 'Empty', value: '' },
+  ];
+  const binding = { $bindState: '/tab' };
+
+  test.each([
+    { state: {}, expected: 'Settings' },
+    { state: { tab: null }, expected: 'Settings' },
+    { state: { tab: 'home' }, expected: 'Home' },
+    { state: { tab: '' }, expected: 'Empty' },
+    { state: {}, defaultValue: null, expected: 'Home' },
+    { state: {}, value: 'home', expected: 'Settings' },
+  ])(
+    'selects the same tab in both renderers for %j',
+    ({ state, value = binding, defaultValue = 'settings', expected }) => {
+      const props = { tabs, defaultValue, value };
+      const spec = { root: 't', elements: { t: { type: 'Tabs', props } }, state };
+      expect(/aria-selected="true"[^>]*>([^<]*)</.exec(render(spec))?.[1]).toBe(expected);
+      const preview = renderToStaticMarkup(renderSpec(spec, state, 688));
+      expect(/bg-background[^>]*>([^<]*)</.exec(preview)?.[1]).toBe(expected);
+    },
+  );
+
+  test('renders an empty list without selecting a tab', () => {
+    const props = { tabs: [], value: binding };
+    const spec = { root: 't', elements: { t: { type: 'Tabs', props } } };
+    expect(render(spec)).not.toContain('role="tab"');
+    expect(renderToStaticMarkup(renderSpec(spec, {}, 688))).not.toContain('bg-background');
   });
 });

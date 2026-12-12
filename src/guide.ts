@@ -25,7 +25,9 @@ interface JsonSchema {
   required?: string[];
   additionalProperties?: JsonSchema | boolean;
   minimum?: number;
+  exclusiveMinimum?: number;
   maximum?: number;
+  exclusiveMaximum?: number;
   description?: string;
 }
 
@@ -89,7 +91,7 @@ function singleType(type: string, schema: JsonSchema): string {
   switch (type) {
     case 'integer':
     case 'number':
-      return `number${range(schema)}`;
+      return `${type}${range(schema)}`;
     case 'array':
       return `Array<${schema.items ? typeOf(schema.items) : 'unknown'}>`;
     case 'object':
@@ -102,7 +104,9 @@ function singleType(type: string, schema: JsonSchema): string {
 function range(schema: JsonSchema): string {
   const bounds = [
     schema.minimum === undefined ? null : `min ${schema.minimum}`,
+    schema.exclusiveMinimum === undefined ? null : `> ${schema.exclusiveMinimum}`,
     schema.maximum === undefined ? null : `max ${schema.maximum}`,
+    schema.exclusiveMaximum === undefined ? null : `< ${schema.exclusiveMaximum}`,
   ].filter((bound) => bound !== null);
   return bounds.length > 0 ? ` (${bounds.join(', ')})` : '';
 }

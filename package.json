@@ -28,7 +28,7 @@
     "test": "pnpm build:css && vitest run --passWithNoTests",
     "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify",
     "build:guide": "pnpm build:css && node scripts/build-guide.mjs",
-    "build:cli": "pnpm build:css && node scripts/build-cli.mjs"
+    "build:cli": "pnpm build:guide && node scripts/build-cli.mjs"
   },
   "keywords": [],
   "license": "MIT",

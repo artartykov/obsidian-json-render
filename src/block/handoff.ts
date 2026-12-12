@@ -1,4 +1,4 @@
-import { sameOwners, type Owners } from '../state/data-note';
+import type { Owners } from '../state/data-note';
 import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
@@ -6,8 +6,7 @@ import { shownMode } from './mode';
 const HANDOFF_TIMEOUT_MS = 2000;
 
 interface Offer {
-  owners: Owners;
-  live: LiveBlock;
+  handoff: ModeHandoff;
   docId: string;
   fromEditor: boolean;
   timer: number;
@@ -26,20 +25,28 @@ export function rememberView(docId: string, containerEl: HTMLElement): void {
   if (inReadingView(containerEl)) readingDocIds.add(docId);
 }
 
+function cancelHandoffs(live: LiveBlock): void {
+  for (const [id, offers] of pending)
+    for (const offer of offers)
+      if (offer.handoff.live === live) {
+        window.clearTimeout(offer.timer);
+        removeOffer(id, offer);
+      }
+}
+
 export function offerHandoff(
   sourcePath: string,
-  source: string,
   docId: string,
   containerEl: HTMLElement,
-  live: LiveBlock,
-  owners: Owners,
+  handoff: ModeHandoff,
 ): void {
+  const { live, source } = handoff;
   if (live.destroyed || modeOffers.has(live)) return;
   const key = keyOf(sourcePath, source);
-  const offers = (pending.get(key) ?? []).filter((offer) => offer.live !== live);
+  cancelHandoffs(live);
+  const offers = pending.get(key) ?? [];
   const offer: Offer = {
-    owners,
-    live,
+    handoff,
     docId,
     fromEditor: !inReadingView(containerEl),
     timer: window.setTimeout(() => {
@@ -54,23 +61,22 @@ export function takeHandoff(
   sourcePath: string,
   source: string,
   docId: string,
-  owners: Owners,
-): LiveBlock | null {
+): ModeHandoff | undefined {
   const key = keyOf(sourcePath, source);
-  const offers = (pending.get(key) ?? []).filter((offer) => sameOwners(offer.owners, owners));
+  const offers = pending.get(key) ?? [];
   const offer =
     offers.find((candidate) => candidate.docId === docId) ??
     (readingDocIds.has(docId) ? undefined : offers.find((candidate) => candidate.fromEditor));
-  if (!offer) return null;
+  if (!offer) return undefined;
   window.clearTimeout(offer.timer);
   removeOffer(key, offer);
-  return offer.live.destroyed ? null : offer.live;
+  return offer.handoff.live.destroyed ? undefined : offer.handoff;
 }
 
 export function isOffered(live: LiveBlock): boolean {
   if (modeOffers.has(live)) return true;
   for (const offers of pending.values())
-    if (offers.some((offer) => offer.live === live)) return true;
+    if (offers.some((offer) => offer.handoff.live === live)) return true;
   return false;
 }
 
@@ -92,6 +98,7 @@ export interface ModeHandoff {
   source: string;
   owners: Owners;
   drain?: Promise<void>;
+  invalid?: boolean;
 }
 
 const modeOffers = new Map<
@@ -106,12 +113,7 @@ export function matchesModeKey(a: ModeKey, b: ModeKey): boolean {
 export function offerMode(key: ModeKey, handoff: ModeHandoff): void {
   const { live } = handoff;
   cancelModeOffer(live);
-  for (const [id, offers] of pending)
-    for (const offer of offers)
-      if (offer.live === live) {
-        window.clearTimeout(offer.timer);
-        removeOffer(id, offer);
-      }
+  cancelHandoffs(live);
   live.host.detach();
   live.portalHost.detach();
   const timer = window.setTimeout(() => {

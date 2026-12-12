@@ -109,7 +109,9 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session || (this.view?.direct && !key)) return;
     const session = this.addChild(new Component());
     this.session = session;
-    if (key) this.handoff = takeMode(key);
+    this.handoff =
+      (key ? takeMode(key) : undefined) ??
+      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId);
     if (this.handoff) this.handoff.live.owner = this;
     const result = parseSpec(this.source);
     if (!result.ok) {
@@ -144,7 +146,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     names: string[],
   ): Promise<void> {
     if (this.handoff?.drain) await this.handoff.drain;
-    if (this.session !== session || (this.view?.direct && !this.modeKey())) return;
+    if (this.session !== session) return;
+    if (this.view?.direct && !this.modeKey()) return;
     if (names.length === 0) {
       this.show(session, spec, inline, null);
       return;
@@ -181,14 +184,12 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync | null): void {
     const owners = data?.ownership ?? {};
-    if (this.handoff && !sameOwners(this.handoff.owners, owners)) this.release(true);
+    if (this.handoff && (this.handoff.invalid || !sameOwners(this.handoff.owners, owners)))
+      this.release(true);
     const carried = this.handoff;
-    const live =
-      carried?.live ??
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, owners) ??
-      createLiveBlock(this.containerEl.doc, { ...spec, state });
+    const live = carried?.live ?? createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
-    const handoff = carried ?? { live, owners, source: this.source };
+    const handoff: ModeHandoff = carried ?? { live, owners, source: this.source };
     this.handoff = handoff;
     this.containerEl.appendChild(live.host);
     if (!live.portalHost.isConnected) this.containerEl.doc.body.appendChild(live.portalHost);
@@ -206,18 +207,14 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         const owner = live.owner;
         const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
         if (key) offerMode(key, handoff);
-        else
-          offerHandoff(
-            this.ctx.sourcePath,
-            written,
-            this.ctx.docId,
-            this.containerEl,
-            live,
-            owners,
-          );
+        else offerHandoff(this.ctx.sourcePath, this.ctx.docId, this.containerEl, handoff);
       },
     );
-    this.writer = session.addChild(new StateWriter(this.containerEl, live.store, inline, data));
+    this.writer = session.addChild(
+      new StateWriter(this.containerEl, live.store, inline, data, () => {
+        handoff.invalid = true;
+      }),
+    );
   }
 
   private stop(): void {
@@ -227,9 +224,9 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const key = mode !== null && mode !== this.view?.mode ? this.modeKey(false) : undefined;
     this.session = null;
     this.removeChild(session);
-    if (this.handoff && key && this.handoff.live.owner === this) {
+    if (this.handoff && this.handoff.live.owner === this) {
       this.handoff.drain = this.writer?.drained ?? this.handoff.drain;
-      offerMode(key, this.handoff);
+      if (key) offerMode(key, this.handoff);
     }
     this.writer = undefined;
     this.release(!!this.view && mode === null);

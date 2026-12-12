@@ -535,3 +535,48 @@ test('an inline save handoff cannot replay external edits after ownership change
   expect(notes).toEqual(expected);
   expect(store.getSnapshot()).toEqual({ local: true, done: false });
 });
+
+test('deleting the source cancels a delayed external edit', async () => {
+  const { notes, files, emit, delayNextWrite } = await mount();
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  files.delete('Source');
+  const expected = { ...notes };
+  await emit('delete', 'Source');
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('a stale preflight cannot retry an explicitly rejected destination', async () => {
+  const { notes, emit, delayNextWrite, afterWrite } = await mount();
+  const expected = { ...notes };
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  await emit('modify', 'Source');
+  notes.A = fence('{bad}');
+  afterWrite.mockImplementationOnce(() => {
+    notes.A = initial;
+  });
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('a rejected final save cannot replay through a handoff after correction', async () => {
+  const { notes, remount } = await mount();
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': true });
+  notes.B = initial;
+  block.unload();
+  await vi.advanceTimersByTimeAsync(0);
+  notes.B = fence('{}');
+  const expected = { ...notes };
+  await remount();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(store.getSnapshot()).toEqual({ local: true, done: false });
+});

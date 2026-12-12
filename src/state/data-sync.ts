@@ -17,11 +17,12 @@ export class DataSync extends Component {
   private invalid = false;
   private stale = false;
   private deadline = Infinity;
-  get expired(): boolean {
+  private get expired(): boolean {
     return Date.now() >= this.deadline;
   }
 
   private readonly revisions = new Map<TFile, { mtime: number; size: number }>();
+  private readonly source: TFile | null;
   private files: TFile[] = [];
   private resolved: (string | null)[] = [];
   private owners: Owners = {};
@@ -37,9 +38,10 @@ export class DataSync extends Component {
     private readonly isCurrent: () => boolean,
   ) {
     super();
+    this.source = app.vault.getFileByPath(sourcePath);
   }
 
-  get needsRecheck(): boolean {
+  private get needsRecheck(): boolean {
     return this.stale && !this.invalid;
   }
 
@@ -125,13 +127,28 @@ export class DataSync extends Component {
   async write(
     snapshot: StateSnapshot,
     validateSource: () => Promise<boolean>,
+    saveInline: () => Promise<void>,
+  ): Promise<boolean> {
+    let validityMs = 500;
+    do {
+      if (await this.writeExternal(snapshot, validateSource, validityMs)) {
+        if (this.validateOrRestart()) await saveInline();
+      }
+      if (this.expired) validityMs *= 2;
+    } while (this.needsRecheck);
+    return !this.invalid;
+  }
+
+  private async writeExternal(
+    snapshot: StateSnapshot,
+    validateSource: () => Promise<boolean>,
     validityMs: number,
   ): Promise<boolean> {
     this.stale = false;
     this.deadline = Infinity;
     this.revisions.clear();
     if (!this.validateOrRestart()) return false;
-    const source = this.app.vault.getFileByPath(this.sourcePath);
+    const source = this.source;
     if (!source) return this.invalidate();
     for (const file of [source, ...this.files]) this.revisions.set(file, { ...file.stat });
     if (!(await validateSource())) return this.invalidate();
@@ -153,7 +170,11 @@ export class DataSync extends Component {
           path: file.path,
           owners: Object.fromEntries(owned),
         });
-        if (!updated.accepted || !this.validateOrRestart(file)) return text;
+        if (!updated.accepted) {
+          this.invalidate();
+          return text;
+        }
+        if (!this.validateOrRestart(file)) return text;
         accepted = true;
         for (const [key, value] of Object.entries(changes))
           this.synced.set(key, JSON.stringify(value));
@@ -197,8 +218,14 @@ export class DataSync extends Component {
   }
 
   private resolutionMatches(): boolean {
-    const current = this.names.map((name) => this.resolve(name)?.path ?? null);
-    return current.every((path, index) => path === this.resolved[index]);
+    if (this.app.vault.getFileByPath(this.sourcePath) !== this.source) return false;
+    return this.names.every((name, index) => {
+      const file = this.resolve(name);
+      return (
+        (file?.path ?? null) === this.resolved[index] &&
+        (!file || !this.files.length || this.files.includes(file))
+      );
+    });
   }
 
   private onResolutionChange(): void {

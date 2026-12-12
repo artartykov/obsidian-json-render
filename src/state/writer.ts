@@ -14,6 +14,7 @@ export class StateWriter extends Component {
   private invalid = false;
   private pending?: Promise<boolean>;
   private notice?: Notice;
+  private recovery?: HTMLTextAreaElement;
   private stopped = false;
 
   constructor(
@@ -29,6 +30,7 @@ export class StateWriter extends Component {
   onload(): void {
     this.register(
       this.store.subscribe(() => {
+        if (this.recovery) this.recovery.value = this.data.recovery(this.store.getSnapshot());
         this.dirty = true;
         this.schedule();
       }),
@@ -91,11 +93,12 @@ export class StateWriter extends Component {
   private clearNotice(): void {
     this.notice?.hide();
     this.notice = undefined;
+    this.recovery = undefined;
   }
 
   private report(reason: string, retry: boolean): void {
     this.notice?.hide();
-    const values = JSON.stringify(this.store.getSnapshot());
+    const values = this.data.recovery(this.store.getSnapshot());
     const notice = new Notice(
       `JSON Render could not save ${this.data.source?.path ?? 'the block'}. ${reason} Copy the current values for recovery.`,
       0,
@@ -105,6 +108,7 @@ export class StateWriter extends Component {
       text: values,
       attr: { 'aria-label': 'Current block values', readonly: '' },
     });
+    this.recovery = recovery;
     recovery.onclick = (event) => {
       event.stopPropagation();
       recovery.select();
@@ -145,6 +149,8 @@ export class StateWriter extends Component {
         }
         if (this.stopped) this.onRejected();
         return false;
+      } finally {
+        if (!this.invalid && !this.stopped) this.data.refreshRevertedKeys(this.store.getSnapshot());
       }
     };
     const pending = (this.pending?.then((ok) => ok && write()) ?? write()).finally(() => {

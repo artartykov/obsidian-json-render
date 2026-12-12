@@ -143,6 +143,10 @@
     text-decoration: var(--jr-link-decoration, underline);
   }
 
+  .jr-link:hover {
+    --jr-link-decoration: var(--link-decoration-hover, var(--link-decoration));
+  }
+
   .jr-heading {
     font-family: var(--jr-heading-font, inherit);
     font-size: var(--jr-heading-size);

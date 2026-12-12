@@ -27,3 +27,9 @@ export function mount(spec: Spec, target = document.body, portals: HTMLElement |
   });
   return { store, saved: () => source };
 }
+
+export function styleSheet(css: string) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  return sheet;
+}

@@ -3,10 +3,11 @@ import * as timers from 'node:timers';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { expect, onTestFinished, test } from 'vitest';
-import type { mount } from './browser.fixture';
 
-declare const fixture: { mount: typeof mount };
-declare const form: ReturnType<typeof mount>;
+declare const fixture: typeof import('./browser.fixture');
+declare const form: ReturnType<typeof fixture.mount>;
+
+const css = readFileSync(new URL('./styles/tailwind.generated.css', import.meta.url), 'utf8');
 
 async function openCatalog() {
   const deadline = performance.now() + 16000;
@@ -205,10 +206,8 @@ test('compiled typography follows the note and the popup interface independently
         </article>
         <div class="json-render-portals"></div>
       </body>`);
-  const css = readFileSync(new URL('./styles/tailwind.generated.css', import.meta.url), 'utf8');
   await page.evaluate((css) => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
+    const sheet = fixture.styleSheet(css);
     const elements = {
       body: { type: 'Text', props: { text: 'Hello 123' } },
       lead: { type: 'Text', props: { text: 'Lead', variant: 'lead' } },
@@ -314,6 +313,9 @@ test('compiled typography follows the note and the popup interface independently
   expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
   expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(0, 0, 255)');
   await link.hover();
+  expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
+  await page.addStyleTag({ content: 'article { --link-decoration-hover:underline }' });
+  expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('underline');
   expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(255, 0, 0)');
   await link.click();
   expect(page.url()).toContain('#target');
@@ -321,10 +323,8 @@ test('compiled typography follows the note and the popup interface independently
 
 test('wrapping controls grow to contain their labels at narrow widths', async () => {
   const { page } = await openCatalog();
-  const css = readFileSync(new URL('./styles/tailwind.generated.css', import.meta.url), 'utf8');
   await page.evaluate((css) => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
+    const sheet = fixture.styleSheet(css);
     fixture.mount({
       root: 'stack',
       elements: {

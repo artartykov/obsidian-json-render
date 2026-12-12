@@ -247,7 +247,7 @@ async function mount(
         ? {
             text: el.sectionText ?? notes.Source,
             lineStart: line,
-            lineEnd: notes.Source!.split('\n').indexOf('~~~', line + 1),
+            lineEnd: (el.sectionText ?? notes.Source!).split('\n').indexOf('~~~', line + 1),
           }
         : null,
   } as unknown as MarkdownPostProcessorContext;
@@ -991,23 +991,28 @@ test('an unloaded offer cannot move to an inserted duplicate', async () => {
   expect(portals.has(portal!)).toBe(false);
 });
 
-test('a fresh mode mount waits for a save even without the outgoing section', async () => {
-  const { delayNextWrite, switchMode, notes, commit } = await mount(undefined, ['A'], true);
-  const previous = store;
-  const resume = delayNextWrite();
-  store.update({ '/done': true });
-  await vi.advanceTimersByTimeAsync(500);
-  const editor = switchMode(true);
-  await vi.advanceTimersByTimeAsync(0);
-  const mountedEarly = editor.appendChild.mock.calls.length;
-  resume();
-  await vi.runAllTimersAsync();
-  expect(mountedEarly).toBe(0);
-  expect(store).not.toBe(previous);
-  expect(store.get('/done')).toBe(true);
-  expect(notes.A).toBe(fence('{"done":true}'));
-  expect(commit).toHaveBeenCalledTimes(1);
-});
+test.each(['done', 'local'])(
+  'a fresh mode mount waits for a %s save without the outgoing section',
+  async (key) => {
+    const { delayNextWrite, switchMode, notes, commit } = await mount(undefined, ['A'], true);
+    const previous = store;
+    const resume = delayNextWrite();
+    store.update({ ['/' + key]: true });
+    await vi.advanceTimersByTimeAsync(500);
+    const editor = switchMode(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const mountedEarly = editor.appendChild.mock.calls.length;
+    resume();
+    await vi.runAllTimersAsync();
+    expect(mountedEarly).toBe(0);
+    expect(store).not.toBe(previous);
+    expect(store.get('/' + key)).toBe(true);
+    expect(notes.A).toBe(key === 'done' ? fence('{"done":true}') : initial);
+    expect(inlineState(notes.Source!)).toEqual({ local: key === 'local' });
+    expect(editor.appendChild).toHaveBeenCalledTimes(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('an inserted identical fence cannot evict the original live owner', async () => {
   const { insertCopyAbove, el, portals } = await mount(undefined, ['A'], true);
@@ -1974,3 +1979,37 @@ test.each(invalidNotes)(
     expect(notices[0]?.message).toContain(error);
   },
 );
+
+test('a removed standalone fence cannot reclaim a live store using stale section metadata', async () => {
+  const { notes, el, mountCopy, portals, commit, errors } = await mount(undefined, []);
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  el.sectionText = notes.Source!;
+  const { body } = findJsonBlocks(el.sectionText, 'json-render')[0]!;
+  notes.Source = 'removed';
+  block = mountCopy(body);
+  await vi.runAllTimersAsync();
+  expect(errors).toContain('The source block changed');
+  expect(portals.size).toBe(0);
+  expect(el.appendChild).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledTimes(1);
+});
+
+test('a standalone handoff verifies the body confirmed during a delayed inline save', async () => {
+  const { notes, el, remount, delayNextWrite, portals, errors } = await mount(undefined, []);
+  const host = el.appendChild.mock.lastCall![0];
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const resume = delayNextWrite();
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  await remount();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(errors).toEqual([]);
+  expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+  expect(el.appendChild.mock.lastCall![0]).toBe(host);
+  expect(portals.size).toBe(1);
+});

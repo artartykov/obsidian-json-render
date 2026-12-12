@@ -58,6 +58,18 @@ describe('matchesHandoffKey', () => {
     expect(matchesHandoffKey(key, { ...key })).toBe(true);
   });
 
+  it('rejects a different fence shifted onto the offered line by a shorter body', () => {
+    const fence = '~~~json-render\n' + key.source + '\n~~~';
+    const before = {
+      ...key,
+      line: 6,
+      text: [fence.replace(key.source, '{\n"root":\n"text"\n}'), fence, fence].join('\n'),
+    };
+    expect(matchesHandoffKey(before, { ...before, text: [fence, fence, fence].join('\n') })).toBe(
+      false,
+    );
+  });
+
   it.each([
     ['a different tab', { tab: {} as ModeKey['tab'] }],
     ['a different file at the same path', { file: testFile('Note.md') }],

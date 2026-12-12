@@ -24,11 +24,12 @@ export interface ModeHandoff {
   invalid?: boolean;
 }
 
-function fenceLayout(text: string): string {
+function fenceLayout({ text, line }: HandoffKey): string {
   const lines = text.split('\n');
-  for (const { open, close } of findJsonBlocks(text, 'json-render').reverse())
-    lines.splice(open + 1, close - open - 1);
-  return lines.join('\n');
+  const blocks = findJsonBlocks(text, 'json-render');
+  const ordinal = blocks.findIndex(({ open }) => open === line);
+  for (const { open, close } of blocks.reverse()) lines.splice(open + 1, close - open - 1);
+  return ordinal + ':' + lines.join('\n');
 }
 
 export function matchesHandoffKey(a: HandoffKey, b: HandoffKey): boolean {
@@ -38,7 +39,7 @@ export function matchesHandoffKey(a: HandoffKey, b: HandoffKey): boolean {
     a.file === b.file &&
     a.line === b.line &&
     a.source === b.source &&
-    (a.text === b.text || fenceLayout(a.text) === fenceLayout(b.text))
+    (a.text === b.text || fenceLayout(a) === fenceLayout(b))
   );
 }
 

@@ -9,7 +9,7 @@ import {
   type MarkdownViewModeType,
   type TFile,
 } from 'obsidian';
-import { sameOwners } from '../state/data-note';
+import { findJsonBlocks, sameOwners } from '../state/data-note';
 import { DataSync } from '../state/data-sync';
 import {
   closeOffers,
@@ -164,8 +164,13 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       const saves = pendingSaves(key.file);
       if (!this.handoff && saves) {
         void saves.then(() => {
-          if (this.session === session && this.isShown() && this.revalidate(key))
-            this.loadBlock(session, false, key);
+          if (this.session !== session || !this.isShown()) return;
+          const text = key.tab?.getViewData() ?? this.source.section()?.text;
+          const fence =
+            text && findJsonBlocks(text, 'json-render').find(({ open }) => open === key.line);
+          if (fence) this.source.body = fence.body;
+          const current = this.revalidate({ ...key, source: this.source.body });
+          if (current) this.loadBlock(session, false, current);
         });
         return;
       }
@@ -177,12 +182,12 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.loadBlock(session, recheck, key);
   }
 
-  private revalidate(key: HandoffKey): boolean {
+  private revalidate(key: HandoffKey): HandoffKey | undefined {
     const current = this.currentKey();
-    if (current && matchesHandoffKey(key, current)) return true;
+    if (current && matchesHandoffKey(key, current)) return current;
     this.stop();
     if (current || !this.view?.direct) this.start();
-    return false;
+    return undefined;
   }
 
   private async resume(session: Component, key: HandoffKey, offered: ModeHandoff): Promise<void> {
@@ -190,8 +195,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session !== session || !this.isShown()) return;
     offered.drain = undefined;
     this.source.body = offered.source;
-    const current = { ...key, source: offered.source };
-    if (!this.revalidate(current)) return;
+    const current = this.revalidate({ ...key, source: offered.source });
+    if (!current) return;
     cancelOffer(offered.live);
     this.loadBlock(session, false, current);
   }
@@ -215,9 +220,11 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     );
     this.data = data;
     data.load();
+    const verifyStandalone = key?.tab === null && !!this.handoff;
     if (data.errors.length) this.renderErrors(data.errors);
-    else if (!recheck && !data.hasData) this.mount(session, result.spec, inline, data);
-    else void this.mountWithData(session, result.spec, data, recheck, key);
+    else if (!recheck && !verifyStandalone && !data.hasData)
+      this.mount(session, result.spec, inline, data);
+    else void this.mountWithData(session, result.spec, data, recheck || verifyStandalone, key);
   }
 
   private async mountWithData(
@@ -235,11 +242,16 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       if (this.session !== session || !this.isShown()) return;
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
-      if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
+      if (
+        (key && key.text !== text) ||
+        !locate(text) ||
+        (this.view?.direct && this.view.tab.getViewData() !== text)
+      )
         return this.renderErrors(this.source.changeErrors(text));
-    } else if (key && this.handoff) {
+    }
+    if (key && this.handoff) {
       if (!this.revalidate(key)) return;
-    } else if (this.view?.direct && !this.modeKey()) return;
+    } else if (!recheck && this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);
   }

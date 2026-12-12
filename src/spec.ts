@@ -27,11 +27,15 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
   const errors = [
     ...(stateFrom ? [] : ['stateFrom: expected an array of note names']),
     ...(structure.success ? [] : formatZodError(structure.error)),
+    ...repeatErrors(candidate),
     ...propErrors(candidate),
   ];
   if (errors.length > 0 || !stateFrom) return { ok: false, errors };
 
   const spec = candidate as Spec;
+  const cycle = childCycle(spec.elements);
+  if (cycle) return { ok: false, errors: [`Cyclic child reference: ${cycle.join(' → ')}`] };
+
   const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
@@ -83,6 +87,28 @@ function isExpression(value: unknown): boolean {
   return isRecord(value) && Object.keys(value).some((key) => key.startsWith('$'));
 }
 
+function repeatErrors(candidate: unknown): string[] {
+  if (!isRecord(candidate) || !isRecord(candidate.elements)) return [];
+  return Object.entries(candidate.elements).flatMap(([key, element]) => {
+    if (!isRecord(element) || element.repeat === undefined) return [];
+    const field = `elements.${key}.repeat`;
+    if (!isRecord(element.repeat)) return [`${field}: expected an object`];
+    const { statePath, key: itemKey } = element.repeat;
+    const errors: string[] = [];
+    if (isRecord(statePath)) {
+      if (typeof statePath.$item !== 'string') {
+        errors.push(`${field}.statePath.$item: expected a string`);
+      }
+    } else if (typeof statePath !== 'string' || !statePath.startsWith('/')) {
+      errors.push(`${field}.statePath: expected an absolute path or an $item path`);
+    }
+    if (itemKey !== undefined && (typeof itemKey !== 'string' || !itemKey.trim())) {
+      errors.push(`${field}.key: expected an item field name`);
+    }
+    return errors;
+  });
+}
+
 function propErrors(candidate: unknown): string[] {
   if (!isRecord(candidate) || !isRecord(candidate.elements)) return [];
   return Object.entries(candidate.elements).flatMap(([key, element]) => {
@@ -104,6 +130,30 @@ function lenientProps(propsSchema: ZodObject, dynamic: string[]): ZodObject {
     }),
   );
   return z.strictObject(shape);
+}
+
+function childCycle(elements: Spec['elements']): string[] | undefined {
+  const visited = new Set<string>();
+  const path = new Set<string>();
+  for (const start of Object.keys(elements)) {
+    const pending = [{ key: start, leaving: false }];
+    while (pending.length) {
+      const { key, leaving } = pending.pop()!;
+      if (leaving) {
+        path.delete(key);
+        continue;
+      }
+      if (path.has(key)) return [...path, key];
+      if (visited.has(key)) continue;
+      visited.add(key);
+      path.add(key);
+      pending.push({ key, leaving: true });
+      for (const child of elements[key]?.children ?? []) {
+        pending.push({ key: child, leaving: false });
+      }
+    }
+  }
+  return undefined;
 }
 
 export function structureErrors(spec: Spec, ignored: readonly string[] = []): string[] {

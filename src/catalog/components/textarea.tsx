@@ -1,5 +1,5 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
@@ -19,11 +19,12 @@ export const Textarea = defineComponent({
   description:
     'Multi-line text input. Use { $bindState } on value for binding. Use checks for validation. validateOn controls timing (default: blur).',
   render: ({ props, bindings }) => {
+    const id = useId();
     const [boundValue, setBoundValue] = useBoundProp<string>(
       props.value as string | undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState('');
+    const [localValue, setLocalValue] = useState(props.value ?? '');
     const isBound = !!bindings?.value;
     const value = isBound ? (boundValue ?? '') : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;
@@ -37,9 +38,9 @@ export const Textarea = defineComponent({
 
     return (
       <div className="space-y-2">
-        {props.label && <Label htmlFor={props.name ?? undefined}>{props.label}</Label>}
+        {props.label && <Label htmlFor={id}>{props.label}</Label>}
         <TextareaPrimitive
-          id={props.name ?? undefined}
+          id={id}
           name={props.name ?? undefined}
           placeholder={props.placeholder ?? ''}
           rows={props.rows ?? 3}

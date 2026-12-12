@@ -29,7 +29,7 @@ export const FloatingTip = ({
   }, [container, onDismiss]);
   const tip = (
     <div
-      className="pointer-events-none fixed z-50 grid gap-1 whitespace-nowrap rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl"
+      className="pointer-events-none fixed z-50 grid gap-1 whitespace-nowrap rounded-lg border bg-surface px-2.5 py-1.5 text-xs shadow-xl"
       style={{
         left: anchor.x,
         top: anchor.y,

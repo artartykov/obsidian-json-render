@@ -1,5 +1,5 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Input as InputPrimitive } from '../ui/input';
@@ -26,11 +26,12 @@ export const Input = defineComponent({
     placeholder: 'you@example.com',
   },
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const [boundValue, setBoundValue] = useBoundProp<string>(
       props.value as string | undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState('');
+    const [localValue, setLocalValue] = useState(props.value ?? '');
     const isBound = !!bindings?.value;
     const value = isBound ? (boundValue ?? '') : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;
@@ -44,9 +45,9 @@ export const Input = defineComponent({
 
     return (
       <div className="space-y-2">
-        {props.label && <Label htmlFor={props.name ?? undefined}>{props.label}</Label>}
+        {props.label && <Label htmlFor={id}>{props.label}</Label>}
         <InputPrimitive
-          id={props.name ?? undefined}
+          id={id}
           name={props.name ?? undefined}
           type={props.type ?? 'text'}
           placeholder={props.placeholder ?? ''}

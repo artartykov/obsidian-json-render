@@ -11,7 +11,7 @@ import interLatin600 from '@fontsource/inter/files/inter-latin-600-normal.woff';
 import interLatin700 from '@fontsource/inter/files/inter-latin-700-normal.woff';
 import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm';
 import emoji from 'virtual:emoji';
-import { colors, tailwindConfig } from '../catalog/preview-theme';
+import { colors, tailwindConfig } from '../catalog/styles/preview-theme';
 
 const fonts = [
   ['Inter', interLatin400, 400],
@@ -44,7 +44,7 @@ export async function renderPng(node: ReactNode, width: number, scale = 2): Prom
   const svg = await satori(
     <div
       style={{ display: 'flex', flexDirection: 'column', width, padding: PADDING }}
-      tw={`bg-background text-foreground`}
+      tw={`bg-surface text-foreground`}
     >
       {node}
     </div>,
@@ -60,7 +60,7 @@ export async function renderPng(node: ReactNode, width: number, scale = 2): Prom
       loadAdditionalAsset,
     },
   );
-  return new Resvg(svg, { background: colors.background, fitTo: { mode: 'zoom', value: scale } })
+  return new Resvg(svg, { background: colors.surface, fitTo: { mode: 'zoom', value: scale } })
     .render()
     .asPng();
 }

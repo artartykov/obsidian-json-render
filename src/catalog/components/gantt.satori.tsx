@@ -1,7 +1,7 @@
 import { resolveLocale } from '../dates';
 import { ganttLayout, ganttTasks } from '../gantt-layout';
 import type { Preview } from '../preview';
-import { chartColorValues, colors } from '../preview-theme';
+import { chartColorValues, colors } from '../styles/preview-theme';
 import type { Gantt } from './gantt';
 
 const percent = (value: number, total: number) => `${(value / total) * 100}%`;

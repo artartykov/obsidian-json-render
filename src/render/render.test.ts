@@ -38,6 +38,13 @@ describe('renderNote', () => {
     expect(block?.errors.join('\n')).toContain('elements.a.type');
   });
 
+  test('reports a malformed repeat before rendering the block', async () => {
+    const elements = { a: { type: 'Stack', props: {}, repeat: null } };
+    expect(await renderNote('note.md', note({ root: 'a', elements }))).toEqual([
+      { line: 1, errors: [expect.stringContaining('elements.a.repeat:')], png: null },
+    ]);
+  });
+
   test('makes the image taller when visible content grows', async () => {
     const spec = (show: boolean) =>
       note({

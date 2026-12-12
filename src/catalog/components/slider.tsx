@@ -30,7 +30,7 @@ export const Slider = defineComponent({
         {props.label && (
           <div className="flex justify-between">
             <Label className="text-sm">{props.label}</Label>
-            <span className="text-sm text-muted-foreground">{value}</span>
+            <span className="text-interface text-muted-foreground">{value}</span>
           </div>
         )}
         <SliderPrimitive

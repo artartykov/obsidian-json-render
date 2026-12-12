@@ -1,7 +1,7 @@
 import { chartColors, isColor } from '../chart-layout';
 import { gaugeLayout } from '../gauge-layout';
 import { type Preview, text } from '../preview';
-import { chartColorValues } from '../preview-theme';
+import { chartColorValues } from '../styles/preview-theme';
 import type { Gauge } from './gauge';
 
 export const GaugeSatori: Preview<typeof Gauge.definition> = (props) => {

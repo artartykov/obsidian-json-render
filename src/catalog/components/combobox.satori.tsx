@@ -1,5 +1,5 @@
 import { type Preview, Field, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { Combobox } from './combobox';
 
 const ChevronsUpDown = () => (
@@ -17,7 +17,7 @@ const ChevronsUpDown = () => (
 
 export const ComboboxSatori: Preview<typeof Combobox.definition> = (props) => (
   <Field label={text(props.label)}>
-    <div tw="flex w-full items-center justify-between h-9 px-3 rounded-md border border-border bg-background text-sm shadow-sm">
+    <div tw="flex w-full items-center justify-between h-9 px-3 rounded-md border border-border bg-transparent text-sm shadow-sm">
       {text(props.value) ? (
         <span>{text(props.value)}</span>
       ) : (

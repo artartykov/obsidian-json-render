@@ -16,6 +16,15 @@ describe('validateNote', () => {
     ]);
   });
 
+  test('identifies the block containing a child cycle', () => {
+    const elements = { a: { type: 'Stack', props: {}, children: ['a'] } };
+    const note = [block(valid), block(JSON.stringify({ root: 'a', elements }))].join('\n');
+    expect(validateNote(note)).toEqual([
+      { line: 1, errors: [] },
+      { line: 4, errors: [expect.stringContaining('a → a')] },
+    ]);
+  });
+
   test('ignores other code blocks', () => {
     expect(validateNote(['```json', '{ "a": 1 }', '```'].join('\n'))).toEqual([]);
   });

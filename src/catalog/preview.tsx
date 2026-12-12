@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { output, ZodObject } from 'zod';
-import { colors } from './preview-theme';
+import { colors, controlHeight } from './styles/preview-theme';
 import { records } from './records';
 import { cn } from './ui/cn';
 
@@ -79,14 +79,14 @@ export const Box = ({
 }) => (
   <div
     style={height ? { height } : undefined}
-    tw="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+    tw="flex w-full rounded-md border border-border bg-transparent px-3 py-2 text-sm"
   >
     {value ? <span>{value}</span> : <span tw="text-muted-foreground">{placeholder}</span>}
   </div>
 );
 
 export const OutlineButton = ({ children }: { children: ReactNode }) => (
-  <div tw="flex items-center justify-center h-9 px-4 rounded-md border border-border bg-background text-sm font-medium shadow-sm">
+  <div tw="flex items-center justify-center h-9 px-4 rounded-md border border-border bg-transparent text-sm font-medium shadow-sm">
     {children}
   </div>
 );
@@ -94,7 +94,7 @@ export const OutlineButton = ({ children }: { children: ReactNode }) => (
 export const toggleSize = (props: { size?: unknown }) => (props.size === 'lg' ? 20 : 16);
 
 export const Overlay = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div tw="flex flex-col w-full rounded-lg border border-border bg-background p-6 mt-2">
+  <div tw="flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2">
     <div tw="flex text-lg font-semibold mb-4">{title}</div>
     {children}
   </div>
@@ -105,6 +105,7 @@ const SATORI_REPLACEMENTS: Record<string, string> = {
   grid: 'flex flex-col',
   'w-fit': 'self-start',
   'shadow-xs': 'shadow-sm',
+  'h-(--jr-control-height)': controlHeight,
 };
 
 const SATORI_UNSUPPORTED =

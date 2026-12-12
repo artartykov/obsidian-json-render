@@ -1,18 +1,22 @@
-import { type Preview, text, num, gap } from '../preview';
+import { type Preview, text, gap } from '../preview';
+import { gridColumns } from '../grid-columns';
 import type { Grid } from './grid';
 
-const gridColumns = (props: { columns?: unknown }) =>
-  Math.max(1, Math.min(6, num(props.columns) ?? 1));
+const requireColumns = (props: { columns?: unknown }) => {
+  const result = gridColumns(props.columns);
+  if (result.error !== undefined) throw new Error(result.error);
+  return result.columns;
+};
 
 const gridGap = (props: { gap?: unknown }) => gap[text(props.gap) || 'md'] ?? 12;
 
 export const gridColumnWidth = (props: Record<string, unknown>, width: number) => {
-  const columns = gridColumns(props);
+  const columns = requireColumns(props);
   return (width - gridGap(props) * (columns - 1)) / columns;
 };
 
 export const GridSatori: Preview<typeof Grid.definition> = (props, children) => {
-  const columns = gridColumns(props);
+  const columns = requireColumns(props);
   const space = gridGap(props);
   const rows = Array.from({ length: Math.ceil(children.length / columns) }, (_, i) =>
     children.slice(i * columns, (i + 1) * columns),

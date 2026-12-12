@@ -1,6 +1,6 @@
 import { formatLongDate, parseDate, resolveLocale } from '../dates';
 import { type Preview, Field, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { DatePicker } from './date-picker';
 
 const CalendarIcon = () => (
@@ -22,7 +22,7 @@ export const DatePickerSatori: Preview<typeof DatePicker.definition> = (props) =
     <Field label={text(props.label)}>
       <div
         style={{ gap: 8 }}
-        tw="flex w-full items-center h-9 px-3 rounded-md border border-border bg-background text-sm shadow-sm"
+        tw="flex w-full items-center h-9 px-3 rounded-md border border-border bg-transparent text-sm shadow-sm"
       >
         <CalendarIcon />
         {date ? (

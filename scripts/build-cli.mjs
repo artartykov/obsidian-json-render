@@ -15,7 +15,7 @@ const emoji = {
 };
 
 const { metafile } = await esbuild.build({
-  entryPoints: ['src/cli/main.ts'],
+  entryPoints: ['src/cli/entry.ts'],
   bundle: true,
   platform: 'node',
   format: 'esm',

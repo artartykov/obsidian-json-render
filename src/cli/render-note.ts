@@ -18,28 +18,32 @@ export async function renderNote(path: string, text: string): Promise<RenderedBl
   for (const block of findJsonBlocks(text, 'json-render')) {
     const line = block.open + 1;
     const fail = (errors: string[]) => blocks.push({ line, errors, png: null });
-    const result = parseSpec(block.body, block.open + 2);
-    if (!result.ok) {
-      fail(result.errors);
-      continue;
+    try {
+      const result = parseSpec(block.body, block.open + 2);
+      if (!result.ok) {
+        fail(result.errors);
+        continue;
+      }
+      if (!property.ok) {
+        fail(property.errors);
+        continue;
+      }
+      const names = [...property.names, ...result.stateFrom.map(linkPath)];
+      const state = await loadNoteState(path, names, result.spec.state ?? {});
+      if (!state.ok) {
+        fail(state.errors);
+        continue;
+      }
+      const errors = structureErrors({ ...result.spec, state: state.values });
+      if (errors.length > 0) {
+        fail(errors);
+        continue;
+      }
+      const tree = renderSpec(result.spec, state.values, RENDER_WIDTH - 2 * PADDING);
+      blocks.push({ line, errors: [], png: await renderPng(tree, RENDER_WIDTH) });
+    } catch (error) {
+      fail([String(error)]);
     }
-    if (!property.ok) {
-      fail(property.errors);
-      continue;
-    }
-    const names = [...property.names, ...result.stateFrom.map(linkPath)];
-    const state = await loadNoteState(path, names, result.spec.state ?? {});
-    if (!state.ok) {
-      fail(state.errors);
-      continue;
-    }
-    const errors = structureErrors({ ...result.spec, state: state.values });
-    if (errors.length > 0) {
-      fail(errors);
-      continue;
-    }
-    const tree = renderSpec(result.spec, state.values, RENDER_WIDTH - 2 * PADDING);
-    blocks.push({ line, errors: [], png: await renderPng(tree, RENDER_WIDTH) });
   }
   return blocks;
 }

@@ -1,3 +1,4 @@
+import { chartColor } from '../styles/chart-color';
 import { useState } from 'react';
 import { z } from 'zod';
 import {
@@ -34,10 +35,11 @@ import { useWidth } from '../use-width';
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
-const colorVar = (color: ChartColor) => `var(--color-${color})`;
-
 const Swatch = ({ color }: { color: ChartColor }) => (
-  <span className="size-2.5 shrink-0 rounded-[2px]" style={{ backgroundColor: colorVar(color) }} />
+  <span
+    className="size-2.5 shrink-0 rounded-[2px]"
+    style={{ backgroundColor: chartColor(color) }}
+  />
 );
 
 const Legend = ({ items }: { items: { label: string; color: ChartColor }[] }) => (
@@ -81,7 +83,7 @@ const Tooltip = ({
   width: number;
 }) => (
   <div
-    className="pointer-events-none absolute z-10 grid min-w-32 gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs shadow-xl"
+    className="pointer-events-none absolute z-10 grid min-w-32 gap-1.5 rounded-lg border bg-surface px-2.5 py-1.5 text-xs shadow-xl"
     style={toLeft ? { right: width - x + 8, top: y } : { left: x + 8, top: y }}
   >
     {title && <div className="font-medium">{title}</div>}
@@ -180,19 +182,19 @@ function CartesianChart({
             width={bar.width}
             height={bar.height}
             rx={bar.radius}
-            fill={colorVar(bar.color)}
+            fill={chartColor(bar.color)}
           />
         ))}
         {layout.lines.map((line, i) => (
           <g key={i}>
-            {area && <path d={line.area} fill={colorVar(line.color)} fillOpacity={0.2} />}
-            <path d={line.line} fill="none" stroke={colorVar(line.color)} strokeWidth={2} />
+            {area && <path d={line.area} fill={chartColor(line.color)} fillOpacity={0.2} />}
+            <path d={line.line} fill="none" stroke={chartColor(line.color)} strokeWidth={2} />
             {line.points.length === 1 && (
               <circle
                 cx={line.points[0]!.x}
                 cy={line.points[0]!.y}
                 r={3}
-                fill={colorVar(line.color)}
+                fill={chartColor(line.color)}
               />
             )}
             {active !== null && line.points[active] && (
@@ -200,8 +202,8 @@ function CartesianChart({
                 cx={line.points[active].x}
                 cy={line.points[active].y}
                 r={4}
-                fill={colorVar(line.color)}
-                className="stroke-background"
+                fill={chartColor(line.color)}
+                className="stroke-surface"
                 strokeWidth={2}
               />
             )}
@@ -411,9 +413,9 @@ function RadarChart({
           <g key={s}>
             <path
               d={shape.path}
-              fill={colorVar(shape.color)}
+              fill={chartColor(shape.color)}
               fillOpacity={0.2}
-              stroke={colorVar(shape.color)}
+              stroke={chartColor(shape.color)}
               strokeWidth={2}
               strokeLinejoin="round"
             />
@@ -423,8 +425,8 @@ function RadarChart({
                 cx={point.x}
                 cy={point.y}
                 r={active === i ? 4 : 3}
-                fill={colorVar(shape.color)}
-                className={active === i ? 'stroke-background' : undefined}
+                fill={chartColor(shape.color)}
+                className={active === i ? 'stroke-surface' : undefined}
                 strokeWidth={active === i ? 2 : 0}
               />
             ))}
@@ -516,7 +518,7 @@ function FunnelChart({
                 width={stage.bar.width}
                 height={stage.bar.height}
                 rx={stage.bar.radius}
-                fill={colorVar(stage.bar.color)}
+                fill={chartColor(stage.bar.color)}
               />
             ),
         )}
@@ -529,7 +531,9 @@ function FunnelChart({
           key={i}
           className={cn(
             'pointer-events-none absolute truncate text-xs leading-4',
-            stage.text.inside ? 'px-2 text-center font-medium text-white' : 'text-muted-foreground',
+            stage.text.inside
+              ? 'px-2 text-center font-medium text-primary-foreground'
+              : 'text-muted-foreground',
           )}
           style={{ left: stage.text.x, top: stage.text.y, width: stage.text.width }}
         >
@@ -631,9 +635,9 @@ function ScatterChart({
             cx={point.x}
             cy={point.y}
             r={active === i ? 5 : 4}
-            fill={colorVar(point.color)}
+            fill={chartColor(point.color)}
             fillOpacity={active === i ? 1 : 0.8}
-            className={active === i ? 'stroke-background' : undefined}
+            className={active === i ? 'stroke-surface' : undefined}
             strokeWidth={active === i ? 2 : 0}
           />
         ))}
@@ -711,7 +715,7 @@ function WaffleChart({
               height={current.size}
               rx={Math.min(3, current.size / 4)}
               className={owner ? undefined : 'fill-muted'}
-              fill={owner ? colorVar(owner.color) : undefined}
+              fill={owner ? chartColor(owner.color) : undefined}
               fillOpacity={owner && item && owner !== item ? 0.6 : 1}
               onMouseEnter={() => setActive(i)}
             />
@@ -769,9 +773,9 @@ function PieChart({
           <path
             key={i}
             d={slice.path}
-            fill={colorVar(slice.color)}
+            fill={chartColor(slice.color)}
             fillOpacity={active === null || active === i ? 1 : 0.6}
-            className="stroke-background"
+            className="stroke-surface"
             strokeWidth={2}
             onMouseEnter={() => setActive(i)}
             onMouseLeave={() => setActive(null)}

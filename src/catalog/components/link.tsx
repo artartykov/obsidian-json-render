@@ -12,7 +12,7 @@ export const Link = defineComponent({
     return (
       <a
         href={props.href ?? '#'}
-        className="text-primary underline-offset-4 hover:underline text-sm font-medium"
+        className="jr-link text-link hover:text-link-hover"
         onClick={(e) => {
           const press = on('press');
           if (press.shouldPreventDefault) e.preventDefault();

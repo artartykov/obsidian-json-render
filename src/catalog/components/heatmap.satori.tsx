@@ -2,7 +2,7 @@ import { chartColors, formatValue, isColor } from '../chart-layout';
 import { resolveLocale } from '../dates';
 import { HEAT_OPACITY, heatmapLayout, LEGEND_CELL } from '../heatmap-layout';
 import type { Preview } from '../preview';
-import { chartColorValues, colors } from '../preview-theme';
+import { chartColorValues, colors } from '../styles/preview-theme';
 import type { Heatmap } from './heatmap';
 
 const LABEL_SIZE = 10;

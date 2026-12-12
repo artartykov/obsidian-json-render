@@ -238,7 +238,7 @@ test.each([
   { value: null, expected: 'Bob' },
   { value: undefined, expected: 'Bob' },
 ])('Radio starts with $expected for $value in both renderers', async ({ value, expected }) => {
-  const options = ['Bob', 'Alice', '', 'Alice'];
+  const options = ['Bob', 'Alice', 'Alice', ''];
   const field = mount('Radio', value, options, { name: '' });
   expect(field.read()).toBe(expected);
   const checked = options.map((_, i) => i === options.indexOf(expected));
@@ -246,8 +246,11 @@ test.each([
   expect(Array.from(radios, (radio) => radio.getAttribute('aria-checked') === 'true')).toEqual(
     checked,
   );
-  const rows = markupItems(field.preview(), '[tw~="items-center"]:not([tw~="rounded-full"])');
-  expect(rows.map((row) => !!row.querySelector('[tw~="bg-primary"]'))).toEqual(checked);
+  const preview = markupItems(field.preview(), 'body > *')[0]!;
+  for (const dot of preview.querySelectorAll('[tw~="bg-primary"]')) dot.replaceWith('●');
+  expect(preview.textContent).toBe(
+    'Name' + options.map((label, i) => (checked[i] ? '●' + label : label)).join(''),
+  );
   expect(field.change).not.toHaveBeenCalled();
   const index = expected === 'Bob' ? 1 : 0;
   await act(async () => {

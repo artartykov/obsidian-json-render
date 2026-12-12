@@ -227,3 +227,20 @@ test('multiple selection keeps edits local after starting from state', async () 
   expect(group.store.get('/selection')).toEqual(['y']);
   group.unmount();
 });
+
+test.each([
+  { type: 'single', initial: 'x', updated: '', labels: ['Empty'] },
+  { type: 'multiple', initial: ['x'], updated: ['x,y', 'y'], labels: ['x,y', 'y'] },
+])(
+  'bound $type follows external updates without emitting changes',
+  ({ type, initial, updated, labels }) => {
+    const group = mount(type, { selection: initial });
+    act(() => {
+      group.store.set('/selection', updated);
+    });
+    expect(group.pressed()).toEqual(labels);
+    expect(group.highlighted()).toEqual(labels);
+    expect(group.change).not.toHaveBeenCalled();
+    group.unmount();
+  },
+);

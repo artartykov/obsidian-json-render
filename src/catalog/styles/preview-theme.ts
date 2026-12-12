@@ -30,6 +30,17 @@ export const colors = {
   'callout-error': chartColorValues.red,
 };
 
+export const controlHeight = 'h-9';
+
+export const headingClasses: Record<string, string> = {
+  h1: 'text-2xl font-bold',
+  h2: 'text-lg font-semibold',
+  h3: 'text-base font-semibold',
+  h4: 'text-sm font-semibold',
+};
+
+export const linkClasses = 'text-sm font-medium text-primary';
+
 export const tailwindConfig = {
   theme: {
     extend: {

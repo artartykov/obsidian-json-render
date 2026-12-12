@@ -19,7 +19,7 @@ export const Collapsible = defineComponent({
     return (
       <CollapsiblePrimitive open={open} onOpenChange={setOpen} className="w-full">
         <CollapsibleTrigger asChild>
-          <button className="flex w-full items-center justify-between rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors">
+          <button className="flex w-full items-center justify-between min-h-(--jr-control-height) rounded-md border border-border px-4 py-0.5 text-sm font-medium hover:bg-muted transition-colors">
             {props.title}
             <svg
               className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}

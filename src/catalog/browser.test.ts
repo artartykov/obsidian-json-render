@@ -1,18 +1,38 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { stdout } from 'node:process';
 import * as timers from 'node:timers';
 import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
-import { expect, onTestFinished, test } from 'vitest';
+import { type Browser, chromium } from 'playwright-core';
+import { beforeAll, expect, onTestFinished, test } from 'vitest';
 
 declare const fixture: typeof import('./browser.fixture');
 declare const form: ReturnType<typeof fixture.mount>;
 
 const css = readFileSync(new URL('./styles/tailwind.generated.css', import.meta.url), 'utf8');
 
+const launchTimeout = 20000;
+const operationTimeout = 6000;
+let browser: Browser;
+
+beforeAll(async () => {
+  const start = performance.now();
+  try {
+    browser = await chromium.launch({
+      ...(!existsSync('/opt/google/chrome/chrome') && existsSync('/usr/bin/chromium')
+        ? { executablePath: '/usr/bin/chromium' }
+        : { channel: 'chrome' }),
+      timeout: launchTimeout,
+    });
+  } finally {
+    stdout.write(`Catalog browser launch took ${Math.round(performance.now() - start)}ms\n`);
+  }
+  return () => timed('close browser', 3000, () => browser.close());
+}, launchTimeout + 5000);
+
 async function openCatalog() {
   const deadline = performance.now() + 16000;
-  const stepTimeout = (limit = 6000) =>
-    Math.max(1, Math.min(limit, Math.ceil(deadline - performance.now())));
+  const stepTimeout = () =>
+    Math.max(1, Math.min(operationTimeout, Math.ceil(deadline - performance.now())));
   const step = <T>(name: string, run: () => Promise<T>) => timed(name, stepTimeout(), run);
   const bundle = await step('bundle fixture', () =>
     build({
@@ -23,16 +43,11 @@ async function openCatalog() {
       minify: true,
     }),
   );
-  const browser = await chromium.launch({
-    ...(!existsSync('/opt/google/chrome/chrome') && existsSync('/usr/bin/chromium')
-      ? { executablePath: '/usr/bin/chromium' }
-      : { channel: 'chrome' }),
-    timeout: stepTimeout(10000),
-  });
-  onTestFinished(() => timed('close browser', 3000, () => browser.close()));
   const page = await step('create browser page', () =>
     browser.newPage({ viewport: { width: 1280, height: 1600 } }),
   );
+  onTestFinished(() => timed('close context', 3000, () => page.context().close()));
+  page.setDefaultTimeout(operationTimeout);
   await step('load fixture', () => page.addScriptTag({ content: bundle.outputFiles[0]!.text }));
   return { page, step };
 }

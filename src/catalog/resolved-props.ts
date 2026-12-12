@@ -7,6 +7,10 @@ export function isComponentName(type: unknown): type is keyof typeof components 
   return typeof type === 'string' && Object.prototype.hasOwnProperty.call(components, type);
 }
 
+export function allowsOmission(schema: z.ZodType): boolean {
+  return schema.safeParse(null).success;
+}
+
 function skipsNonObjects(type: string, name: string): boolean {
   return (
     (type === 'Chart' && (name === 'data' || name === 'series')) ||
@@ -23,7 +27,7 @@ export function resolvedPropError(
   const shape: Record<string, z.ZodType> = components[type].props.shape;
   for (const [name, value] of Object.entries(props)) {
     const schema = shape[name];
-    if (!schema || (value === undefined && schema.safeParse(null).success)) continue;
+    if (!schema || (value === undefined && allowsOmission(schema))) continue;
     const result = schema.safeParse(value);
     if (result.success) continue;
     const issue = result.error.issues.find(({ path: [index] }) => {

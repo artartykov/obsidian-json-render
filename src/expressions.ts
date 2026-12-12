@@ -12,7 +12,7 @@ const argumentsByDirective = new Map<string, z.ZodType>([
   ['$template', z.string()],
 ]);
 
-const comparison = z.strictObject({ $state: statePath });
+const comparisonReference = z.strictObject({ $state: statePath });
 const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
 
 function conditionError(value: unknown, path: string): string | undefined {
@@ -42,21 +42,25 @@ function conditionError(value: unknown, path: string): string | undefined {
   if (other) return path + '.' + other;
   if (!operator) return;
   const operand = value[operator];
-  if (isRecord(operand) && !comparison.safeParse(operand).success) {
+  if (Array.isArray(operand)) {
+    const operandPath = path + '.' + operator;
+    return conditionError(operand, operandPath) ?? operandPath;
+  }
+  if (isRecord(operand) && !comparisonReference.safeParse(operand).success) {
     const key = Object.keys(operand).find((name) => name !== '$state') ?? '$state';
     return path + '.' + operator + '.' + key;
   }
   return undefined;
 }
 
-export function checkExpression(value: unknown, path: string, errors: string[]): boolean {
+export function containsExpression(value: unknown, path: string, errors: string[]): boolean {
   if (!isRecord(value) && !Array.isArray(value)) return false;
   const keys = Object.keys(value);
   const directive = keys.find((key) => key.startsWith('$'));
   if (!directive || !isRecord(value)) {
     let dynamic = false;
     for (const [key, child] of Object.entries(value)) {
-      if (checkExpression(child, path + '.' + key, errors)) dynamic = true;
+      if (containsExpression(child, path + '.' + key, errors)) dynamic = true;
     }
     return dynamic;
   }
@@ -69,7 +73,7 @@ export function checkExpression(value: unknown, path: string, errors: string[]):
       errors.push((invalid ?? conditionPath) + ': invalid condition');
     }
     for (const branch of ['$then', '$else'])
-      checkExpression(value[branch], path + '.' + branch, errors);
+      containsExpression(value[branch], path + '.' + branch, errors);
   } else {
     const schema = argumentsByDirective.get(directive);
     if (!schema?.safeParse(value[directive]).success) {

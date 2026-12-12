@@ -138,6 +138,20 @@ describe('parseSpec', () => {
     if (!result.ok) expect(result.errors.join()).toContain('elements.a.props.text.' + directive);
   });
 
+  test.each(['eq', 'neq'])('rejects arrays in %s comparisons', (operator) => {
+    const text = {
+      $cond: { $state: '/name', [operator]: [{ $staet: '/other' }] },
+      $then: 'yes',
+      $else: 'no',
+    };
+    const result = parseSpec(single('Text', { text }));
+    expect(result.ok).toBe(false);
+    if (!result.ok)
+      expect(result.errors.join()).toContain(
+        'elements.a.props.text.$cond.' + operator + '.0.$staet',
+      );
+  });
+
   test('accepts expressions in place of prop values', () => {
     expect(
       parseSpec(single('Input', { label: 'Name', name: 'name', value: { $bindState: '/name' } }))

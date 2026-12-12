@@ -2,8 +2,8 @@ import { validateSpec, type Spec } from '@json-render/core';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
 import { catalog, components } from './catalog/catalog';
-import { elementKey, isComponentName } from './catalog/resolved-props';
-import { checkExpression } from './expressions';
+import { allowsOmission, elementKey, isComponentName } from './catalog/resolved-props';
+import { containsExpression } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
 
@@ -103,7 +103,7 @@ function propErrors(candidate: unknown): string[] {
     const props: Record<string, unknown> = isRecord(element.props) ? element.props : {};
     const errors: string[] = [];
     const dynamic = Object.keys(props).filter((name) =>
-      checkExpression(props[name], `elements.${key}.props.${name}`, errors),
+      containsExpression(props[name], `elements.${key}.props.${name}`, errors),
     );
     if (errors.length) return errors;
     const result = lenientProps(components[element.type].props, dynamic).safeParse(props);
@@ -117,7 +117,7 @@ function lenientProps(propsSchema: ZodObject, dynamic: string[]): ZodObject {
   const shape = Object.fromEntries(
     Object.entries(propsSchema.shape).map(([name, prop]: [string, ZodType]) => {
       if (dynamic.includes(name)) return [name, z.unknown()];
-      return [name, z.safeParse(prop, null).success ? z.optional(prop) : prop];
+      return [name, allowsOmission(prop) ? z.optional(prop) : prop];
     }),
   );
   return z.strictObject(shape);

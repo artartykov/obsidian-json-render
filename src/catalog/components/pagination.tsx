@@ -1,5 +1,5 @@
 import { useBoundProp } from '@json-render/react';
-import { z } from 'zod';
+import { paginationProps, paginationRange } from '../pagination-range';
 import { defineComponent } from '../define-component';
 import {
   Pagination as PaginationPrimitive,
@@ -11,42 +11,15 @@ import {
   PaginationPrevious,
 } from '../ui/pagination';
 
-function getPaginationRange(current: number, total: number): Array<number | 'ellipsis'> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  const pages: Array<number | 'ellipsis'> = [];
-  pages.push(1);
-  if (current > 3) {
-    pages.push('ellipsis');
-  }
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  for (let i = start; i <= end; i++) {
-    pages.push(i);
-  }
-  if (current < total - 2) {
-    pages.push('ellipsis');
-  }
-  pages.push(total);
-  return pages;
-}
-
 export const Pagination = defineComponent({
-  props: z.object({
-    totalPages: z.number(),
-    page: z.number().nullable(),
-  }),
+  props: paginationProps,
   events: ['change'],
   description: 'Page navigation. Use { $bindState } on page for current page number.',
   render: ({ props, bindings, emit }) => {
-    const [boundPage, setBoundPage] = useBoundProp<number>(
-      props.page as number | undefined,
-      bindings?.page,
-    );
-    const currentPage = boundPage ?? 1;
-    const totalPages = props.totalPages ?? 1;
-    const pages = getPaginationRange(currentPage, totalPages);
+    const [boundPage, setBoundPage] = useBoundProp<number>(props.page ?? undefined, bindings?.page);
+    const range = paginationRange(boundPage, props.totalPages);
+    if ('error' in range) return <div role="alert">{range.error}</div>;
+    const { currentPage, totalPages, pages } = range;
 
     return (
       <PaginationPrimitive>

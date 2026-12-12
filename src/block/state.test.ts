@@ -36,6 +36,9 @@ vi.mock('obsidian', async () => {
   }
   return {
     Notice: class {
+      set value(text: string) {
+        Object.assign(this, { values: text });
+      }
       constructor(readonly message: string) {
         notices.push(this);
       }
@@ -149,7 +152,7 @@ async function mount(
   const afterWrite = vi.fn();
   const vault = {
     on,
-    read,
+    read: vi.fn<(file: { path: string }) => string | Promise<string>>(read),
     cachedRead: read,
     offref: (off: () => void) => off(),
     getFileByPath: (path: string) => files.get(path),
@@ -241,6 +244,15 @@ async function mount(
   };
   return {
     notes,
+    delayNextRead: () => {
+      let resume!: (text: string) => void;
+      vault.read.mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          resume = resolve;
+        }),
+      );
+      return resume;
+    },
     metadata,
     events,
     el,
@@ -1288,3 +1300,456 @@ test.each(['/done', '/local'])(
     expect(notices[0]?.values).toContain('"' + key.slice(1) + '":false');
   },
 );
+
+test.each(phases)('preserves a conflicting manual edit during %s', async (phase) => {
+  const { notes, emit, changeAt, remount } = await mount();
+  notes.A = fence('{"done":false,"count":1}');
+  await emit();
+  store.update({ '/done': true, '/count': 2 });
+  const manual = '# Manual\n' + fence('{"done":false,"count":3}');
+  await changeAt(phase, () => {
+    notes.A = manual;
+  });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(store.get('/count')).toBe(2);
+  expect(notices[0]?.message).toMatch(/conflict.*count/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ count: 2, done: true });
+  await emit();
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toMatchObject({ count: 3, done: false });
+});
+
+test.each([fence('{"done":2}'), fence('{bad}')])(
+  'ignores a late refresh of %s after a newer read completes',
+  async (stale) => {
+    const { notes, delayNextRead, emit, remount } = await mount();
+    const original = store;
+    const resume = delayNextRead();
+    await emit();
+    notes.A = fence('{"done":3}');
+    await emit();
+    expect(store.get('/done')).toBe(3);
+    resume(stale);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store).toBe(original);
+    expect(store.get('/done')).toBe(3);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toBe(3);
+  },
+);
+
+test('two writers editing different rows preserve both versions of the shared array', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"tasks":[false,false],"done":false}');
+  await emit();
+  const first = block;
+  const firstStore = store;
+  await remount();
+  expect(store).not.toBe(firstStore);
+  firstStore.update({ '/tasks': [true, false] });
+  await vi.advanceTimersByTimeAsync(100);
+  store.update({ '/tasks': [false, true] });
+  await vi.advanceTimersByTimeAsync(400);
+  await emit();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(firstStore.get('/tasks')).toEqual([true, false]);
+  expect(store.get('/tasks')).toEqual([false, true]);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ tasks: [false, true] });
+  store.update({ '/tasks': [true, true] });
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ tasks: [true, true] });
+  first.unload();
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/tasks')).toEqual([true, false]);
+});
+
+test.each([
+  { proposal: [1, 2], formatted: '[ 1,  2 ]' },
+  { proposal: [{ a: 1, b: 2 }], formatted: '[{ "b":2, "a":1 }]' },
+  { proposal: [-1, 0.1], formatted: '[-1.00, 10e-2]' },
+])(
+  'a matching $formatted preserves formatting and becomes the next baseline',
+  async ({ proposal, formatted }) => {
+    const { notes, remount } = await mount();
+    store.update({ '/done': proposal });
+    const manual = '# Keep\n' + fence('{"done":' + formatted + '}');
+    notes.A = manual;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A).toBe(manual);
+    expect(notices).toHaveLength(0);
+    store.update({ '/done': 3 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notices).toHaveLength(0);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toBe(3);
+  },
+);
+
+test('a refresh before the process callback protects a newer revert and updates clean keys', async () => {
+  const { notes, delayNextWrite, emit, remount } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': false });
+  notes.A = fence('{"done":true}');
+  notes.B = fence('{"count":2}');
+  await emit();
+  expect(store.getSnapshot()).toMatchObject({ done: false, count: 2 });
+  resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toMatchObject({ done: false, count: 2 });
+});
+
+test('a read spanning the debounce cannot replace a revert while the save waits', async () => {
+  const { notes, delayNextRead, emit, remount } = await mount();
+  store.update({ '/done': true });
+  notes.A = fence('{"done":true}');
+  const resume = delayNextRead();
+  await emit();
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': false });
+  resume(notes.A);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(false);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(false);
+});
+
+test('undoing a dirty edit before debounce applies the skipped refresh', async () => {
+  const { notes, emit, remount } = await mount();
+  store.update({ '/done': 2 });
+  notes.A = fence('{"done":3}');
+  await emit();
+  expect(store.get('/done')).toBe(2);
+  store.update({ '/done': false });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(3);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(3);
+});
+
+test('undoing an edit during a conflicting save picks up the manual value', async () => {
+  const { notes, delayNextWrite, emit, remount } = await mount();
+  const resume = delayNextWrite();
+  store.update({ '/done': 2 });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.A = fence('{"done":3}');
+  await emit();
+  store.update({ '/done': false });
+  resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(3);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(3);
+});
+
+test.each([
+  ['9007199254740992', '9007199254740993'],
+  ['9007199254740993', '9007199254740992'],
+  ['null', '1e400'],
+  ['0', '1e-400'],
+  ['1e-400', '-1e-400'],
+  ['9007199254740993', '9007199254740993.1'],
+  ['0.1', '0.10000000000000001'],
+])('protects a manual number change from %s to %s that would round away', async (before, after) => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"done":[' + before + ']}');
+  await emit();
+  store.update({ '/done': [42] });
+  const manual = fence('{"done":[' + after + ']}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices[0]?.message).toMatch(/conflict.*done/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ done: [42] });
+});
+
+test('saves an edit to an unchanged high-precision ID after loading the note', async () => {
+  const { notes, remount } = await mount();
+  notes.A = fence('{"id":9007199254740993}');
+  await remountAfterHandoffExpires(remount);
+  store.update({ '/id': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(store.get('/id')).toBe(42);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/id')).toBe(42);
+});
+
+test('a clean refresh confirms exact nested numbers even when the store value is unchanged', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"done":[{"id":9007199254740992,"active":true}]}');
+  await emit();
+  notes.A = fence('{"done":[{"id":9007199254740993,"active":true}]}');
+  await emit();
+  store.update({ '/done': [{ id: 42, active: false }] });
+  notes.A = fence('{"done":[{"active":true,"id":90071992547409930e-1}]}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toEqual([{ id: 42, active: false }]);
+});
+
+test('clean refreshes distinguish null from overflowing JSON numbers in both directions', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"done":null}');
+  await emit();
+  expect(store.get('/done')).toBeNull();
+  notes.A = fence('{"done":1e400}');
+  await emit();
+  expect(store.get('/done')).toBe(Infinity);
+  notes.A = fence('{"done":null}');
+  await emit();
+  expect(store.get('/done')).toBeNull();
+});
+
+test('saves null over an unchanged overflowing number', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"done":1e400}');
+  await emit();
+  store.update({ '/done': null });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBeNull();
+});
+
+test.each(['9007199254740993', '1e400'])(
+  'two sibling edits preserve the exact nested ID %s without a refresh',
+  async (id) => {
+    const { notes, emit, remount } = await mount();
+    notes.A = fence('{"done":[{"id":' + id + ',"count":0}]}');
+    await emit();
+    for (const count of [1, 2]) {
+      store.update({ '/done': [{ id: Number(id), count }] });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(notices).toHaveLength(0);
+      expect(notes.A).toContain(id);
+    }
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toEqual([{ id: Number(id), count: 2 }]);
+  },
+);
+
+test.each([false, true])(
+  'deleting a row preserves the surviving exact ID (already saved: %s)',
+  async (matching) => {
+    const { notes, emit, remount } = await mount();
+    notes.A = fence('{"tasks":[{"id":1},{"id":9007199254740993}]}');
+    await emit();
+    const tasks = store.get('/tasks') as unknown[];
+    store.update({ '/tasks': tasks.slice(1) });
+    const manual = fence('{"tasks":[ { "id":9007199254740993 } ]}');
+    if (matching) notes.A = manual;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notices).toHaveLength(0);
+    if (matching) expect(notes.A).toBe(manual);
+    expect(notes.A).toContain('9007199254740993');
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/tasks')).toEqual(tasks.slice(1));
+  },
+);
+
+test('reordering otherwise identical rows carries their exact IDs', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740992},{"id":9007199254740993}]}');
+  await emit();
+  const tasks = store.get('/tasks') as unknown[];
+  store.update({ '/tasks': [...tasks].reverse() });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain(
+    '[{"id":9007199254740993},{"id":9007199254740992}]',
+  );
+});
+
+test('conflict recovery keeps exact IDs alongside live local changes', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740993},{"id":1e400,"count":0}]}');
+  await emit();
+  store.set('/tasks/1/count', 1);
+  const manual = fence('{"tasks":[]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks/i);
+  for (const count of [1, 2]) {
+    store.set('/tasks/1/count', count);
+    expect(notices[0]?.values).toContain(
+      '"tasks":[{"id":9007199254740993},{"id":1e400,"count":' + count + '}]',
+    );
+  }
+  expect(notes.A).toBe(manual);
+});
+
+test('ambiguous rounded IDs leave the file intact and expose source and pending changes', async () => {
+  const { notes, emit } = await mount();
+  const source = '[{"id":9007199254740992},{"id":9007199254740993}]';
+  notes.A = fence('{"tasks":' + source + '}');
+  await emit();
+  store.set('/tasks', [{ id: 9007199254740992, name: 'pending' }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(fence('{"tasks":' + source + '}'));
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain(source);
+  expect(notices[0]?.values).toContain('pending');
+});
+
+test('does not assign a single rounded ID to two possible destinations', async () => {
+  const { notes, emit } = await mount();
+  const original = fence('{"tasks":[9007199254740993]}');
+  notes.A = original;
+  await emit();
+  store.set('/tasks', [9007199254740992, 9007199254740992]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(original);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain('9007199254740993');
+});
+
+test('moving a row between lists in one key preserves its exact ID', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":{"todo":[{"id":9007199254740993}],"done":[]}}');
+  await emit();
+  const row = store.get('/tasks/todo/0');
+  store.set('/tasks', { todo: [], done: [row] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
+});
+
+test('ambiguous recovery distinguishes a retained overflowing ID from a cleared ID', async () => {
+  const { notes, emit } = await mount();
+  const source = '[{"id":1e400},{"id":2e400}]';
+  notes.A = fence('{"tasks":' + source + '}');
+  await emit();
+  store.set('/tasks', [{ id: Infinity }, { id: null }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain(source);
+  expect(notices[0]?.values).toContain('[{"id":"Infinity"},{"id":null}]');
+  store.set('/tasks', [{ id: null }, { id: Infinity }]);
+  expect(notices[0]?.values).toContain('[{"id":null},{"id":"Infinity"}]');
+});
+
+test('undoing a deletion before confirmation restores the exact ID on the next save', async () => {
+  const { notes, emit, delayNextWrite, remount } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740993}]}');
+  await emit();
+  const original = store.get('/tasks');
+  const resume = delayNextWrite();
+  store.set('/tasks', []);
+  await vi.advanceTimersByTimeAsync(500);
+  store.set('/tasks', original);
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.A).toContain('[]');
+  await emit();
+  expect(store.get('/tasks')).toEqual(original);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toContain('9007199254740993');
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/tasks')).toEqual(original);
+});
+
+test('moving and editing a copied row keeps its unique literal for recovery and retry', async () => {
+  const { notes, emit } = await mount();
+  const source = fence('{"tasks":{"todo":[{"id":9007199254740993}],"done":[]}}');
+  notes.A = source;
+  await emit();
+  const row = store.get('/tasks/todo/0') as Record<string, unknown>;
+  store.set('/tasks', { todo: [], done: [{ ...row, checked: true }] });
+  notes.A = fence('{"tasks":null}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993,"checked":true}]');
+  notes.A = source;
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993,"checked":true}]');
+});
+
+test('a deleted underflowing ID cannot silently replace a new zero in a different field', async () => {
+  const { notes, emit } = await mount();
+  const original = fence('{"tasks":[{"id":1e-400}]}');
+  notes.A = original;
+  await emit();
+  store.set('/tasks', [{ count: 0 }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(original);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain('"count":0');
+  expect(notices[0]?.values).toContain('"id":1e-400');
+});
+
+test.each([
+  { extra: '', nested: false },
+  { extra: ',{"id":9007199254740992}', nested: false },
+  { extra: ',{"nested":{"id":9007199254740992}}', nested: true },
+])(
+  'a retained row cannot supply an exact ID for a spread copy with extra sources $extra',
+  async ({ extra, nested }) => {
+    const { notes, emit } = await mount();
+    const source = '{"tasks":[{"id":9007199254740993}' + extra + ']}';
+    notes.A = fence(source);
+    await emit();
+    const row = store.get('/tasks/0') as Record<string, unknown>;
+    const copy = { ...row, name: 'copy' };
+    const pending = [row, nested ? { nested: copy } : copy];
+    store.set('/tasks', pending);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A).toBe(fence(source));
+    expect(store.get('/tasks')).toEqual(pending);
+    expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+    expect(notices[0]?.values).toContain(source);
+    expect(notices[0]?.values).toContain('{"id":9007199254740992,"name":"copy"}');
+    const path = nested ? '["tasks",1,"nested","id"]' : '["tasks",1,"id"]';
+    expect(notices[0]?.values).toContain('Unresolved number paths: [' + path + ']');
+  },
+);
+
+test('moving a row between external keys keeps its exact ID through conflict and retry', async () => {
+  const { notes, emit, remount } = await mount();
+  const original = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+  notes.A = original;
+  await emit();
+  const row = store.get('/todo/0');
+  store.update({ '/todo': [], '/done': [row] });
+  const manual = fence('{"todo":[{"id":9007199254740993}],"done":[1]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993}]');
+  notes.A = original;
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('{"todo":[],"done":[{"id":9007199254740993}]}');
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toEqual([row]);
+});
+
+test('a partial save keeps a moved row recoverable when the destination note conflicts', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}]}');
+  notes.B = fence('{"done":[]}');
+  await emit();
+  store.update({ '/todo': [], '/done': [store.get('/todo/0')] });
+  notes.B = fence('{"done":[1]}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993}]');
+  await emit();
+  notes.B = fence('{"done":[]}');
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.B?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
+});

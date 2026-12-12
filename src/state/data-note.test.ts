@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { collectState, findJsonBlocks, readDataNote, writeDataNote } from './data-note';
+import {
+  captureEdits,
+  collectState,
+  dataBaseline,
+  findJsonBlocks,
+  readDataNote,
+  writeDataNote,
+} from './data-note';
 
 const note = [
   '# Data',
@@ -94,6 +101,7 @@ describe('collectState', () => {
     expect(result).toEqual({
       ok: true,
       values: { todos: [], habits: [], streak: 1 },
+      preciseValues: new Map(),
       owners: { todos: 'A.md', habits: 'B.md', streak: 'B.md' },
     });
   });
@@ -153,10 +161,13 @@ describe('writeDataNote', () => {
   const keys = ['todos', 'habits', 'streak'];
 
   test('writes each key into its current block and leaves the rest of the note untouched', () => {
-    const changes = new Map<string, unknown>([
-      ['todos', [{ id: '1' }]],
-      ['streak', 4],
-    ]);
+    const changes = captureEdits(
+      { todos: [{ id: '1' }], streak: 4 },
+      new Map([
+        ['todos', dataBaseline([])],
+        ['streak', dataBaseline(3)],
+      ]),
+    );
     const result = writeDataNote(note, changes, keys);
     expect(result.accepted).toBe(true);
     const read = readDataNote(result.text);
@@ -170,7 +181,13 @@ describe('writeDataNote', () => {
   });
 
   test('rejects a change to a key the note does not own', () => {
-    expect(writeDataNote(note, new Map([['missing', 1]]), keys)).toEqual({
+    expect(
+      writeDataNote(
+        note,
+        captureEdits({ missing: 1 }, new Map([['missing', dataBaseline(0)]])),
+        keys,
+      ),
+    ).toEqual({
       accepted: false,
       text: note,
     });
@@ -183,6 +200,15 @@ describe('writeDataNote', () => {
     note.replace('{ "todos": [] }', '{}'),
     '```json\n{ "a": 1,, }\n```',
   ])('rejects the entire edit for invalid JSON or changed keys in %s', (text) => {
-    expect(writeDataNote(text, new Map([['streak', 4]]), keys)).toEqual({ accepted: false, text });
+    expect(
+      writeDataNote(
+        text,
+        captureEdits({ streak: 4 }, new Map([['streak', dataBaseline(3)]])),
+        keys,
+      ),
+    ).toEqual({
+      accepted: false,
+      text,
+    });
   });
 });

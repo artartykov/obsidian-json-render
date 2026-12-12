@@ -1,3 +1,4 @@
+import type { Spec } from '@json-render/core';
 import { existsSync } from 'node:fs';
 import * as timers from 'node:timers';
 import { build } from 'esbuild';
@@ -45,37 +46,9 @@ test('repeated labels follow their keyed todos after removal', async () => {
       ...fields,
     },
   };
-  const deadline = performance.now() + 16000;
-  const stepTimeout = (limit = 6000) =>
-    Math.max(1, Math.min(limit, Math.ceil(deadline - performance.now())));
-  const step = <T>(name: string, run: () => Promise<T>) => timed(name, stepTimeout(), run);
-  const bundle = await step('bundle fixture', () =>
-    build({
-      entryPoints: ['src/catalog/labels.fixture.tsx'],
-      bundle: true,
-      write: false,
-      globalName: 'fixture',
-      minify: true,
-    }),
-  );
-  const browser = await chromium.launch({
-    ...(!existsSync('/opt/google/chrome/chrome') && existsSync('/usr/bin/chromium')
-      ? { executablePath: '/usr/bin/chromium' }
-      : { channel: 'chrome' }),
-    timeout: stepTimeout(10000),
-  });
-  onTestFinished(() => timed('close browser', 3000, () => browser.close()));
-  const page = await step('create browser page', () =>
-    browser.newPage({ viewport: { width: 1280, height: 1600 } }),
-  );
+  const { page, step } = await renderForm(spec);
   const checkboxes = page.getByRole('checkbox');
-  await step('mount fixture and render todos', async () => {
-    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
-    await page.evaluate((spec) => {
-      Object.assign(window, { form: fixture.mount(spec) });
-    }, spec);
-    await checkboxes.nth(2).waitFor();
-  });
+  await checkboxes.nth(2).waitFor();
   const controls = page.locator('button, input:not([type=hidden]), textarea');
   const labels = ['Done', 'Title', 'Notes', 'Active', 'High', 'Low', 'Country', 'Due', 'Color'];
   const ids = () => controls.evaluateAll((nodes) => nodes.map((node) => node.id));
@@ -159,3 +132,199 @@ async function timed<T>(name: string, timeout: number, run: () => Promise<T>) {
     timers.clearTimeout(timer);
   }
 }
+
+async function renderForm(spec: Spec) {
+  const deadline = performance.now() + 16000;
+  const stepTimeout = (limit = 6000) =>
+    Math.max(1, Math.min(limit, Math.ceil(deadline - performance.now())));
+  const step = <T>(name: string, run: () => Promise<T>) => timed(name, stepTimeout(), run);
+  const bundle = await step('bundle fixture', () =>
+    build({
+      entryPoints: ['src/catalog/labels.fixture.tsx'],
+      bundle: true,
+      write: false,
+      globalName: 'fixture',
+      minify: true,
+    }),
+  );
+  const browser = await chromium.launch({
+    ...(!existsSync('/opt/google/chrome/chrome') && existsSync('/usr/bin/chromium')
+      ? { executablePath: '/usr/bin/chromium' }
+      : { channel: 'chrome' }),
+    timeout: stepTimeout(10000),
+  });
+  onTestFinished(() => timed('close browser', 3000, () => browser.close()));
+  const page = await step('create browser page', () =>
+    browser.newPage({ viewport: { width: 1280, height: 1600 } }),
+  );
+  await step('mount form', async () => {
+    await page.setContent(`
+      <main><template shadowrootmode="open"></template></main>
+      <aside><template shadowrootmode="open"><div></div></template></aside>
+    `);
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    await page.evaluate((spec) => {
+      Object.assign(window, { form: fixture.mount(spec) });
+    }, spec);
+    await page.locator('button').first().waitFor();
+  });
+  page.setDefaultTimeout(3000);
+  return { page, step };
+}
+
+function field(type: string, validateOn?: string) {
+  const toggle = type === 'Checkbox' || type === 'Switch';
+  return {
+    type,
+    props: {
+      label: type,
+      name: type,
+      ...(toggle
+        ? { checked: { $bindItem: type } }
+        : { value: { $bindItem: type }, options: ['One', 'Two'] }),
+      checks: [{ type: 'present', message: type + ' required' }],
+      ...(validateOn && { validateOn }),
+    },
+    on: { change: { action: 'changed' } },
+  };
+}
+
+async function renderFields(...types: string[]) {
+  const row = Object.fromEntries(types.map((type) => [type, null]));
+  const { page } = await renderForm({
+    root: 'list',
+    state: { rows: [{ ...row }, { ...row }] },
+    elements: {
+      list: { type: 'Stack', props: {}, repeat: { statePath: '/rows' }, children: types },
+      ...Object.fromEntries(types.map((type) => [type, field(type, 'blur')])),
+    },
+  });
+  return { page, events: () => page.evaluate(() => form.events) };
+}
+
+test('bound toggles validate only their own row on blur', async () => {
+  const { page, events } = await renderFields('Checkbox', 'Switch');
+  for (const [index, role] of (['checkbox', 'switch'] as const).entries()) {
+    const toggle = page.getByRole(role).nth(1);
+    const error = page.getByText(/required/);
+    await toggle.focus();
+    await toggle.blur();
+    await error.waitFor();
+    expect(await toggle.evaluate((el) => el.parentElement?.parentElement?.textContent)).toContain(
+      'required',
+    );
+    expect(await events()).toMatchObject({ writes: index, changes: index });
+    await toggle.click();
+    expect(await error.isVisible()).toBe(true);
+    await toggle.blur();
+    await error.waitFor({ state: 'hidden' });
+  }
+  expect(await events()).toEqual({ checked: [null, true, null, true], writes: 2, changes: 2 });
+  expect(await page.evaluate(() => form.store.getSnapshot())).toEqual({
+    rows: [
+      { Checkbox: null, Switch: null },
+      { Checkbox: true, Switch: true },
+    ],
+  });
+}, 20000);
+
+test('Radio validates once on leaving the group, including after correction', async () => {
+  const { page, events } = await renderFields('Radio');
+  const first = page.getByRole('radio').first();
+  const second = page.getByRole('radio').nth(1);
+  const error = page.getByText('Radio required');
+  await first.focus();
+  await second.focus();
+  expect((await events()).checked).toEqual([]);
+  await second.blur();
+  await error.waitFor();
+  await first.focus();
+  await second.click();
+  await page.locator('[role=radio]:focus[aria-checked=true]').waitFor();
+  expect(await error.isVisible()).toBe(true);
+  await second.blur();
+  await error.waitFor({ state: 'hidden' });
+  expect(await events()).toEqual({ checked: [null, 'Two'], writes: 1, changes: 1 });
+}, 20000);
+
+test('Select validates on closed blur and once per popup dismissal or selection', async () => {
+  const { page, events } = await renderFields('Select');
+  const trigger = page.getByRole('combobox').first();
+  const error = page.getByText('Select required');
+  const option = page.locator('[role=option]:focus');
+  const restored = page.locator('[role=combobox]:focus[aria-expanded=false]');
+  await trigger.press('Enter');
+  await option.waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.getByRole('option', { name: 'Two' }).and(option).waitFor();
+  expect((await events()).checked).toEqual([]);
+  await page.keyboard.press('Escape');
+  await restored.waitFor();
+  await error.waitFor();
+  expect((await events()).checked).toEqual([null]);
+  await trigger.blur();
+  expect((await events()).checked).toEqual([null, null]);
+  await trigger.click();
+  await option.waitFor();
+  await page.mouse.move(1000, 1000, { steps: 3 });
+  await page.mouse.click(1000, 1000);
+  await restored.waitFor();
+  expect(await events()).toEqual({ checked: [null, null, null], writes: 0, changes: 0 });
+  await trigger.press('Enter');
+  await option.waitFor();
+  await page.getByRole('option', { name: 'Two' }).click();
+  await restored.waitFor();
+  await error.waitFor({ state: 'hidden' });
+  expect(await events()).toEqual({ checked: [null, null, null, 'Two'], writes: 1, changes: 1 });
+}, 20000);
+
+test('default and explicit change validate immediately while submit waits', async () => {
+  const { page } = await renderForm({
+    root: 'list',
+    state: { rows: [{ Checkbox: null, Switch: null, Radio: null, Select: null }] },
+    elements: {
+      list: {
+        type: 'Stack',
+        props: {},
+        repeat: { statePath: '/rows' },
+        children: ['check', 'toggle', 'radio', 'select', 'submit'],
+      },
+      submit: {
+        type: 'Button',
+        props: { label: 'Submit' },
+        on: { press: { action: 'validateForm' } },
+      },
+      check: field('Checkbox'),
+      toggle: field('Switch', 'change'),
+      radio: field('Radio', 'submit'),
+      select: field('Select', 'submit'),
+    },
+  });
+  for (const role of ['checkbox', 'switch', 'radio'] as const) {
+    const control = page.getByRole(role).first();
+    await control.click();
+    expect(await page.evaluate(() => form.events.checked)).toEqual(
+      role === 'checkbox' ? [true] : [true, true],
+    );
+    await control.blur();
+  }
+  await page.getByRole('combobox').press('Enter');
+  await page.locator('[role=option]:focus').waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('[role=combobox]:focus[aria-expanded=false]').waitFor();
+  await page.getByRole('combobox').blur();
+  expect(await page.evaluate(() => form.events)).toEqual({
+    checked: [true, true],
+    writes: 4,
+    changes: 4,
+  });
+  await page.getByRole('button', { name: 'Submit' }).click();
+  expect(await page.evaluate(() => form.events.checked)).toEqual([
+    true,
+    true,
+    true,
+    true,
+    'One',
+    'One',
+  ]);
+}, 20000);

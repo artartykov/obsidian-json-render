@@ -11,7 +11,11 @@ import { renderSpec } from '../render/render-spec';
 
 const items = ['x,y', 'x', 'y', ''].map((value) => ({ value, label: value || 'Empty' }));
 
-function mount(type: string, state?: Record<string, unknown>) {
+const other = { label: 'Other', value: 'other' };
+const empty = { label: 'Empty', value: '' };
+const singleItems = [other, empty];
+
+function mount(type: string, state?: Record<string, unknown>, options = items) {
   const window = new Window();
   vi.stubGlobal('window', window);
   vi.stubGlobal('document', window.document);
@@ -20,7 +24,7 @@ function mount(type: string, state?: Record<string, unknown>) {
   const root = createRoot(container);
   const store = createStateStore(state ?? {});
   const change = vi.fn();
-  const props = { items, type, value: state ? { $bindState: '/selection' } : null };
+  const props = { items: options, type, value: state ? { $bindState: '/selection' } : null };
   const spec: Spec = {
     root: 'group',
     elements: {
@@ -38,12 +42,20 @@ function mount(type: string, state?: Record<string, unknown>) {
   render();
   return {
     render,
-    preview: () => renderToStaticMarkup(renderSpec(spec, store.getSnapshot(), 688)),
+    change,
+    highlighted: () => {
+      const preview = renderToStaticMarkup(renderSpec(spec, store.getSnapshot(), 688));
+      const buttons = markupItems(preview, 'body > div > div');
+      expect(buttons.map((button) => button.textContent)).toEqual(
+        options.map((item) => item.label),
+      );
+      return buttons.filter(hasBackground).map((button) => button.textContent);
+    },
     store,
     unmount: () => act(() => root.unmount()),
     pressed: () =>
       Array.from(container.querySelectorAll('button[data-state="on"]'), (b) => b.textContent),
-    click: async (label: string) => {
+    click: async (label: string, expectedChanges = 1) => {
       const button = Array.from(container.querySelectorAll('button')).find(
         (b) => b.textContent === label,
       );
@@ -52,7 +64,7 @@ function mount(type: string, state?: Record<string, unknown>) {
       await act(async () => {
         button.click();
       });
-      expect(change).toHaveBeenCalledTimes(1);
+      expect(change).toHaveBeenCalledTimes(expectedChanges);
     },
   };
 }
@@ -117,8 +129,52 @@ test.each([
   const type = Array.isArray(selection) ? 'multiple' : 'single';
   const group = mount(type, { selection });
   expect(group.pressed()).toEqual(labels);
-  const buttons = markupItems(group.preview(), 'body > div > div');
-  expect(buttons.map((button) => button.textContent)).toEqual(items.map((item) => item.label));
-  expect(buttons.filter(hasBackground).map((button) => button.textContent)).toEqual(labels);
+  expect(group.highlighted()).toEqual(labels);
   group.unmount();
 });
+
+test.each([
+  { state: { selection: '' }, labels: ['Empty'] },
+  { state: { selection: 'other' }, labels: ['Other'] },
+  { state: {}, labels: [] },
+  { state: { selection: null }, labels: [] },
+])('bound single selection renders $state without changes', ({ state, labels }) => {
+  const group = mount('single', { ...state }, singleItems);
+  expect(group.pressed()).toEqual(labels);
+  expect(group.highlighted()).toEqual(labels);
+  expect(group.store.getSnapshot()).toStrictEqual(state);
+  expect(group.change).not.toHaveBeenCalled();
+  group.unmount();
+});
+
+test.each([{ selection: 'other' }, {}, { selection: null }])(
+  'single selection switches from %j to Empty and back to Other',
+  async (state) => {
+    const group = mount('single', state, singleItems);
+    for (const { label, value } of [empty, other]) {
+      for (const expectedChanges of [1, 0]) {
+        await group.click(label, expectedChanges);
+        expect(group.store.get('/selection')).toBe(value);
+        expect(group.pressed()).toEqual([label]);
+        expect(group.highlighted()).toEqual([label]);
+      }
+    }
+    group.unmount();
+  },
+);
+
+test.each(singleItems)(
+  'single selection retains $label across JSON reload',
+  async ({ label, value }) => {
+    const group = mount('single', {}, singleItems);
+    await group.click(label);
+    const saved = JSON.stringify(group.store.getSnapshot());
+    group.unmount();
+
+    const loaded = mount('single', JSON.parse(saved) as Record<string, unknown>, singleItems);
+    expect(loaded.store.get('/selection')).toBe(value);
+    expect(loaded.pressed()).toEqual([label]);
+    expect(loaded.highlighted()).toEqual([label]);
+    loaded.unmount();
+  },
+);

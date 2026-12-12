@@ -4,6 +4,13 @@ import { parseSpec, structureErrors } from './spec';
 const single = (type: string, props: unknown) =>
   JSON.stringify({ root: 'a', state: { name: '' }, elements: { a: { type, props } } });
 
+const stack = (children: string[], repeat?: unknown) => ({
+  type: 'Stack',
+  props: {},
+  children,
+  repeat,
+});
+
 describe('parseSpec', () => {
   test('accepts a valid spec and fills in missing children', () => {
     const result = parseSpec(single('Text', { text: 'Hello' }));
@@ -121,6 +128,55 @@ describe('parseSpec', () => {
       elements: { a: { type: 'Stack', props: {}, children: ['missing'] } },
     });
     expect(parseSpec(source).ok).toBe(false);
+  });
+
+  test.each([
+    [{ a: stack(['a']) }, 'a → a'],
+    [{ a: stack(['b']), b: stack(['a']) }, 'a → b → a'],
+  ])('reports the cycle in %j', (elements, chain) => {
+    expect(parseSpec(JSON.stringify({ root: 'a', elements }))).toEqual({
+      ok: false,
+      errors: [expect.stringContaining(chain)],
+    });
+  });
+
+  test('allows separate branches to share a child', () => {
+    const elements = { a: stack(['b', 'c']), b: stack(['d']), c: stack(['d']), d: stack([]) };
+    expect(parseSpec(JSON.stringify({ root: 'a', elements })).ok).toBe(true);
+  });
+
+  test.each([
+    [null, 'repeat'],
+    [[], 'repeat'],
+    [{}, 'repeat.statePath'],
+    [{ statePath: 'tasks' }, 'repeat.statePath'],
+    [{ statePath: { $item: 2 } }, 'repeat.statePath.$item'],
+    [{ statePath: '/tasks', key: 2 }, 'repeat.key'],
+  ] as const)('rejects malformed repeat %j', (repeat, field) => {
+    const elements = {
+      a: stack(['b'], { statePath: '/tasks', key: 'id' }),
+      b: stack(['c'], repeat),
+      c: stack([]),
+    };
+    expect(parseSpec(JSON.stringify({ root: 'a', elements }))).toEqual({
+      ok: false,
+      errors: [expect.stringContaining(`elements.b.${field}:`)],
+    });
+  });
+
+  test('resolves nested repeats once external state is available', () => {
+    const elements = {
+      a: stack(['b'], { statePath: '/tasks', key: 'id' }),
+      b: stack(['c'], { statePath: { $item: 'subtasks' } }),
+      c: stack([]),
+    };
+    const result = parseSpec(
+      JSON.stringify({ root: 'a', elements, stateFrom: ['Tasks'], state: {} }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const state = { tasks: [{ id: 'first', subtasks: [] }] };
+    expect(structureErrors({ ...result.spec, state })).toEqual([]);
   });
 
   test('returns no data notes when stateFrom is absent', () => {

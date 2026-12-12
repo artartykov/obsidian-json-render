@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants, mkdir, open, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
@@ -51,20 +51,33 @@ async function validateFile(path: string): Promise<boolean> {
   return invalid.length === 0;
 }
 
-function outputPaths(outDir: string) {
+function createPreviewWriter(outDir: string) {
   const counts = new Map<string, number>();
-  return (path: string, line: number) => {
+  const written = new Set<string>();
+  return async (path: string, line: number, png: Uint8Array) => {
     const stem = `${basename(path, '.md')}-${line}`;
-    const key = stem.normalize().toLowerCase();
-    const count = (counts.get(key) ?? 0) + 1;
-    counts.set(key, count);
-    return join(outDir, count === 1 ? `${stem}.png` : `${stem}_${count}.png`);
+    for (let count = (counts.get(stem) ?? 0) + 1; ; count++) {
+      const out = join(outDir, count === 1 ? `${stem}.png` : `${stem}_${count}.png`);
+      const file = await open(out, constants.O_WRONLY | constants.O_CREAT);
+      try {
+        const { dev, ino, size } = await file.stat({ bigint: true });
+        const id = `${dev}:${ino}`;
+        if (size > 0n && written.has(id)) continue;
+        await file.truncate();
+        await file.writeFile(png);
+        written.add(id);
+        counts.set(stem, count);
+        return out;
+      } finally {
+        await file.close();
+      }
+    }
   };
 }
 
 async function renderFile(
   path: string,
-  outputPath: (path: string, line: number) => string,
+  writePreview: ReturnType<typeof createPreviewWriter>,
 ): Promise<boolean> {
   const text = await readNote(path);
   if (text === null) return false;
@@ -80,15 +93,13 @@ async function renderFile(
       success = false;
       continue;
     }
-    const out = outputPath(path, line);
     try {
-      await writeFile(out, png);
+      const out = await writePreview(path, line, png);
+      print(`${path}:${line}: ${out}`);
     } catch (error) {
-      printError(`${path}:${line}: cannot write ${out}: ${String(error)}`);
+      printError(`${path}:${line}: cannot write PNG: ${String(error)}`);
       success = false;
-      continue;
     }
-    print(`${path}:${line}: ${out}`);
   }
   return success;
 }
@@ -122,10 +133,10 @@ async function render(args: string[]): Promise<number> {
     return EXIT.invalid;
   }
   const results = [];
-  const outputPath = outputPaths(parsed.outDir);
+  const writePreview = createPreviewWriter(parsed.outDir);
   for (const path of parsed.paths) {
     try {
-      results.push(await renderFile(path, outputPath));
+      results.push(await renderFile(path, writePreview));
     } catch (error) {
       printError(`${path}: ${String(error)}`);
       results.push(false);

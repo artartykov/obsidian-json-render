@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-wasm';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -45,9 +46,9 @@ async function run(...args: string[]) {
   };
 }
 
-async function standalone(path: string, text: string) {
+async function expectPreview(output: string, path: string, text: string) {
   const [result] = await renderNote(path, block(text));
-  return Buffer.from(result!.png!);
+  expect(await readFile(output)).toEqual(Buffer.from(result!.png!));
 }
 
 test('keeps both same-line previews and leaves unambiguous names available', async () => {
@@ -62,9 +63,9 @@ test('keeps both same-line previews and leaves unambiguous names available', asy
     stderr: '',
     stdout: `${a}:1: ${first}\n${b}:1: ${second}\n${c}:1: ${other}\n`,
   });
-  expect(await readFile(first)).toEqual(await standalone(a, 'Alpha'));
-  expect(await readFile(second)).toEqual(await standalone(b, 'Beta'));
-  expect(await readFile(other)).toEqual(await standalone(c, 'Other'));
+  await expectPreview(first, a, 'Alpha');
+  await expectPreview(second, b, 'Beta');
+  await expectPreview(other, c, 'Other');
 });
 
 test.each(['conversion', 'data read', 'write'])('continues after a failed %s', async (failure) => {
@@ -95,9 +96,9 @@ test.each(['conversion', 'data read', 'write'])('continues after a failed %s', a
   expect(result.stderr).toContain(`${path}:5: `);
   expect(result.stderr).toContain(cause);
   expect(result.stdout).toBe(`${path}:1: ${first}\n${path}:9: ${last}\n${next}:1: ${later}\n`);
-  expect(await readFile(first)).toEqual(await standalone(path, 'Before'));
-  expect(await readFile(last)).toEqual(await standalone(path, 'After'));
-  expect(await readFile(later)).toEqual(await standalone(next, 'Next'));
+  await expectPreview(first, path, 'Before');
+  await expectPreview(last, path, 'After');
+  await expectPreview(later, next, 'Next');
 });
 
 test('reports an unavailable output directory without claiming success', async () => {
@@ -122,9 +123,24 @@ test('keeps the default output location after missing and empty inputs', async (
   expect(result.stderr).toContain(`${missing}: cannot read file`);
   expect(result.stderr).toContain(`${empty}: no json-render blocks found`);
   expect(result.stdout).toBe(`${path}:1: ${output}\n`);
-  expect(await readFile(output)).toEqual(await standalone(path, 'One'));
+  await expectPreview(output, path, 'One');
 });
 
 test('returns usage status when no input is given', async () => {
   expect((await run()).status).toBe(2);
+});
+
+test('disambiguates case variants only when the output filesystem aliases them', async () => {
+  const a = await note('A/Board.md', block('Upper'));
+  const b = await note('B/board.md', block('Lower'));
+  await mkdir(out);
+  const upper = join(out, 'Board-1.png');
+  const lower = join(out, 'board-1.png');
+  await writeFile(upper, 'old');
+  const second = existsSync(lower) ? join(out, 'board-1_2.png') : lower;
+  const result = await run(a, b, '--out', out);
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`${a}:1: ${upper}\n${b}:1: ${second}\n`);
+  await expectPreview(upper, a, 'Upper');
+  await expectPreview(second, b, 'Lower');
 });

@@ -270,3 +270,10 @@ test.each([
 test.each([undefined, {}, { rows: [{ id: 1 }, { id: 2 }] }])('accepts state %j', (state) => {
   expect(parseSpec(JSON.stringify({ root: 'a', elements: { a: stack([]) }, state })).ok).toBe(true);
 });
+
+test('counts standalone carriage returns in duplicate locations', () => {
+  expect(parseSpec('{"a":1,\r"a":2}', 10)).toEqual({
+    ok: false,
+    errors: ['Duplicate key "a" at line 11'],
+  });
+});

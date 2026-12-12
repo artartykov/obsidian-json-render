@@ -162,14 +162,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       if (this.session !== session || !this.isShown()) return;
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
-      if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text)) {
-        const current = this.source.blockForDiagnostics(text);
-        if (current) {
-          const result = parseSpec(current.body, current.open + 2);
-          if (!result.ok) return this.renderErrors(result.errors);
-        }
-        return this.renderErrors(['The source block changed']);
-      }
+      if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
+        return this.renderErrors(this.source.changeErrors(text));
     } else if (this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);

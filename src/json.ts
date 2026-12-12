@@ -1,7 +1,7 @@
 import { parseTree, printParseErrorCode, type Node, type ParseError } from 'jsonc-parser';
 
 export function sourceLine(source: string, offset: number, firstLine: number) {
-  return firstLine + source.slice(0, offset).split('\n').length - 1;
+  return firstLine + source.slice(0, offset).split(/\r\n?|\n/).length - 1;
 }
 
 function duplicateKey(node: Node): Node | undefined {

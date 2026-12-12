@@ -1,3 +1,4 @@
+import { parseSpec } from '../spec';
 import type { App, MarkdownPostProcessorContext, TFile } from 'obsidian';
 import { findJsonBlocks } from './data-note';
 import type { DataSync } from './data-sync';
@@ -19,9 +20,14 @@ export class InlineSource {
     return section;
   }
 
-  blockForDiagnostics(text: string) {
+  changeErrors(text: string): string[] {
     const line = this.section()?.lineStart ?? this.lastKnownStartLine;
-    return findJsonBlocks(text, 'json-render').find((block) => block.open === line);
+    const current = findJsonBlocks(text, 'json-render').find((block) => block.open === line);
+    if (current) {
+      const result = parseSpec(current.body, current.open + 2);
+      if (!result.ok) return result.errors;
+    }
+    return ['The source block changed'];
   }
 
   capture() {
@@ -62,7 +68,9 @@ export class InlineState {
     const file = this.data.source;
     const currentBlock = (text: string) => {
       if (this.data.sourceErrors(text).length) return;
-      return locate(text);
+      const block = locate(text);
+      if (!block) this.data.validationError = this.source.changeErrors(text)[0];
+      return block;
     };
     const validate = async () => !!file && !!currentBlock(await this.app.vault.read(file));
     return { file, currentBlock, validate };

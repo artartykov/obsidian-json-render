@@ -24,6 +24,7 @@ type TransformResult = 'retry' | 'rejected' | { text: string; confirm: (current:
 export class DataSync extends Component {
   readonly source: TFile | null;
   readonly errors: string[];
+  validationError?: string;
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, DataEdit['baseline']>();
@@ -208,7 +209,11 @@ export class DataSync extends Component {
       }));
       if (this.hasData) {
         if (!(await inline.validate())) return false;
-        if (!(await this.readOwnedValues())) return false;
+        const current = await this.readOwnedValues();
+        if (!current?.ok) {
+          this.validationError = current?.errors[0];
+          return false;
+        }
       }
       const deadline = Date.now() + validityMs;
       const check = (destination: TFile): WriteResult => {
@@ -264,7 +269,11 @@ export class DataSync extends Component {
       if (before !== 'accepted') return before;
       const outcome = await this.process(file, (text) => {
         const updated = writeDataNote(text, changes, keys);
-        if (!updated.accepted) return 'rejected';
+        if (!updated.accepted) {
+          const note = readDataNote(text);
+          if (!note.ok) this.validationError = path + ': ' + note.errors.join(' ');
+          return 'rejected';
+        }
         const validity = check(file);
         if (validity !== 'accepted') return validity;
         return {
@@ -309,7 +318,8 @@ export class DataSync extends Component {
 
   private async readOwnedValues() {
     const result = await this.read();
-    return result.ok && sameOwners(result.owners, this.owners) ? result : null;
+    if (result.ok && !sameOwners(result.owners, this.owners)) return null;
+    return result;
   }
 
   private onModify(file: TAbstractFile): void {
@@ -348,7 +358,8 @@ export class DataSync extends Component {
     if (!store) return this.invalidate();
     const result = await this.readOwnedValues();
     if (!current()) return;
-    if (!result) {
+    if (!result?.ok) {
+      this.validationError = result?.errors[0];
       this.invalidate();
       return;
     }

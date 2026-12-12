@@ -1883,3 +1883,18 @@ test.each(invalidNotes)(
     expect(errors).toContain(error);
   },
 );
+
+test.each(invalidNotes)(
+  'reports $replacement when flushing on unload',
+  async ({ path, original, replacement, error }) => {
+    const { notes, el } = await mount(['[[A]]']);
+    store.update({ '/done': true, '/local': true });
+    notes[path] = notes[path]!.replace(original, replacement);
+    const expected = { ...notes };
+    el.isConnected = false;
+    block.unload();
+    await vi.runAllTimersAsync();
+    expect(notes).toEqual(expected);
+    expect(notices[0]?.message).toContain(error);
+  },
+);

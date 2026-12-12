@@ -43,6 +43,8 @@ describe('renderNote', () => {
     ['missing', undefined, undefined],
     ['null', null, null],
     ['empty', '', ''],
+    ['unsupported', 'data:image/bmp;base64,Qk0=', 'data:image/bmp;base64,Qk0='],
+    ['empty payload', 'data:image/png;base64,', 'data:image/png;base64,'],
     ['embedded', png, png],
   ] as const)('previews %s sources without DNS or fetch', async (_, avatar, image) => {
     const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
@@ -66,12 +68,17 @@ describe('renderNote', () => {
     const markup = renderToStaticMarkup(renderSpec(spec, {}, 688));
     expect(markup).toContain('>Unsized<');
     if (avatar === png) {
-      expect(markup.match(/<img /g)).toHaveLength(2);
-      expect(markup).toContain('width="48" height="48"');
-      expect(markup).toContain('width="80" height="60"');
+      const images = markup.match(/<img [^>]*>/g) ?? [];
+      expect(images).toHaveLength(2);
+      for (const img of images) expect(img).toContain(png);
+      expect(images[0]).toContain('width="48"');
+      expect(images[0]).toContain('height="48"');
+      expect(images[1]).toContain('width="80"');
+      expect(images[1]).toContain('height="60"');
     } else {
       expect(markup).toContain('>JD<');
-      expect(markup).toContain('width:48px;height:48px');
+      expect(markup).toContain('width:48px');
+      expect(markup).toContain('height:48px');
       expect(markup).toContain('>Photo<');
     }
   });

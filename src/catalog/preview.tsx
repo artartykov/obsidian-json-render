@@ -26,7 +26,12 @@ export const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 export function embeddedImageSource(value: unknown): string | null {
   const src = text(value);
-  return src.startsWith('data:image/') ? src : null;
+  const comma = src.indexOf(',');
+  if (comma < 0 || !src.slice(comma + 1).trim()) return null;
+  const header = src.slice(0, comma);
+  const raster = /^data:image\/(?:png|apng|jpeg|gif|webp)(?:;[^;=]+=[^;]+)*;base64$/;
+  const svg = /^data:image\/svg\+xml(?:;[^;=]+=[^;]+)*(?:;utf8|;base64)?$/;
+  return raster.test(header) || svg.test(header) ? src : null;
 }
 
 export const num = (value: unknown) => (typeof value === 'number' ? value : null);

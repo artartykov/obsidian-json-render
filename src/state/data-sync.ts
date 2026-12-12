@@ -24,6 +24,7 @@ export class DataSync extends Component {
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, string>();
+  private roundedKeys = new Set<string>();
   private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
@@ -83,6 +84,7 @@ export class DataSync extends Component {
     if (!this.isCurrent()) return null;
     if (!result.ok) return result;
     this.owners = result.owners;
+    this.roundedKeys = result.roundedKeys;
     for (const [key, value] of Object.entries(result.values)) {
       const json = canonicalJson(value);
       this.synced.set(key, json);
@@ -119,7 +121,7 @@ export class DataSync extends Component {
       const value = snapshot[key];
       const baseline = this.synced.get(key);
       if (baseline === undefined || canonicalJson(value) === baseline) continue;
-      edits.set(key, { baseline, value });
+      edits.set(key, { baseline: this.roundedKeys.has(key) ? undefined : baseline, value });
     }
     return edits;
   }
@@ -251,6 +253,7 @@ export class DataSync extends Component {
           confirm: () => {
             for (const [key, { value }] of changes) {
               this.synced.set(key, canonicalJson(value));
+              this.roundedKeys.delete(key);
               this.deferred.delete(key);
               edits.delete(key);
             }
@@ -276,12 +279,15 @@ export class DataSync extends Component {
       else errors.push(...note.errors.map((error) => `${path}: ${error}`));
     }
     if (errors.length > 0) return { ok: false as const, errors };
-    return collectState(sources, this.inlineKeys);
+    const roundedKeys = new Set(
+      sources.flatMap(({ blocks }) => blocks.flatMap((block) => block.roundedKeys ?? [])),
+    );
+    return { ...collectState(sources, this.inlineKeys), roundedKeys };
   }
 
   private async readOwnedValues() {
     const result = await this.read();
-    return result.ok && sameOwners(result.owners, this.owners) ? result.values : null;
+    return result.ok && sameOwners(result.owners, this.owners) ? result : null;
   }
 
   private onModify(file: TAbstractFile): void {
@@ -318,24 +324,26 @@ export class DataSync extends Component {
     const store = this.store;
     const pendingChanges = new Set(this.pendingEdits?.keys());
     if (!store) return this.invalidate();
-    const values = await this.readOwnedValues();
+    const result = await this.readOwnedValues();
     if (!current()) return;
-    if (!values) {
+    if (!result) {
       this.invalidate();
       return;
     }
     if (!this.isCurrent() || this.invalid) return;
     const updates: StateSnapshot = {};
-    for (const [key, value] of Object.entries(values)) {
+    for (const [key, value] of Object.entries(result.values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
       const json = canonicalJson(value);
       const baseline = this.synced.get(key);
       this.deferred.delete(key);
-      if (json === baseline) continue;
       if (canonicalJson(store.get(pointer(key))) !== baseline) {
-        this.deferred.add(key);
+        if (json !== baseline) this.deferred.add(key);
         continue;
       }
+      if (result.roundedKeys.has(key)) this.roundedKeys.add(key);
+      else this.roundedKeys.delete(key);
+      if (json === baseline) continue;
       this.synced.set(key, json);
       updates[pointer(key)] = value;
     }

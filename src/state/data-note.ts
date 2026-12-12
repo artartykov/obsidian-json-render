@@ -1,4 +1,4 @@
-import { getNodeValue, parseTree, type ParseError } from 'jsonc-parser';
+import { getNodeValue, parseTree, type Node, type ParseError } from 'jsonc-parser';
 import { formatSyntaxError } from '../spec';
 import { isRecord } from '../utils/is-record';
 import { setValueInSource } from './source';
@@ -11,6 +11,7 @@ export interface JsonBlock {
 
 export interface DataBlock {
   line: number;
+  roundedKeys?: string[];
   values: Record<string, unknown>;
 }
 
@@ -58,6 +59,29 @@ export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
   return blocks;
 }
 
+function decimalMagnitude(text: string): string {
+  const [mantissa = '', exponent = '0'] = text.toLowerCase().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = (whole + fraction).replace(/^-?0*/, '');
+  if (!digits) return '0';
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  const significant = digits.slice(0, end);
+  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
+  return significant + 'e' + scale;
+}
+
+function hasRoundedNumber(node: Node, body: string): boolean {
+  if (node.type !== 'number')
+    return node.children?.some((child) => hasRoundedNumber(child, body)) ?? false;
+  const raw = body.slice(node.offset, node.offset + node.length);
+  const serialized = JSON.stringify(node.value);
+  return (
+    raw !== serialized &&
+    (serialized === 'null' || decimalMagnitude(raw) !== decimalMagnitude(serialized))
+  );
+}
+
 function parseDataBlock({ open, body }: JsonBlock) {
   const syntaxErrors: ParseError[] = [];
   const tree = parseTree(body, syntaxErrors, { disallowComments: true });
@@ -68,7 +92,12 @@ function parseDataBlock({ open, body }: JsonBlock) {
   const value: unknown = tree && getNodeValue(tree);
   if (!isRecord(value))
     return { ok: false as const, errors: [`json block at line ${open + 1} is not an object`] };
-  return { ok: true as const, values: value };
+  const roundedKeys = new Set<string>();
+  for (const property of tree?.children ?? []) {
+    const [key, child] = property.children ?? [];
+    if (key && child && hasRoundedNumber(child, body)) roundedKeys.add(String(key.value));
+  }
+  return { ok: true as const, values: value, roundedKeys };
 }
 
 export function readDataNote(text: string): NoteData {
@@ -76,7 +105,12 @@ export function readDataNote(text: string): NoteData {
   const errors: string[] = [];
   for (const block of findJsonBlocks(text)) {
     const result = parseDataBlock(block);
-    if (result.ok) blocks.push({ line: block.open + 1, values: result.values });
+    if (result.ok)
+      blocks.push({
+        line: block.open + 1,
+        values: result.values,
+        ...(result.roundedKeys.size ? { roundedKeys: [...result.roundedKeys] } : {}),
+      });
     else errors.push(...result.errors);
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, blocks };
@@ -119,7 +153,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 export interface DataEdit {
-  baseline: string;
+  baseline: string | undefined;
   value: unknown;
 }
 
@@ -141,6 +175,10 @@ export function writeDataNote(
       if (!remaining.delete(key)) return rejected;
       const edit = changes.get(key);
       if (!edit) continue;
+      if (result.roundedKeys.has(key)) {
+        conflict = key;
+        continue;
+      }
       const current = canonicalJson(result.values[key]);
       if (current === canonicalJson(edit.value)) continue;
       if (current !== edit.baseline) conflict = key;
@@ -150,6 +188,6 @@ export function writeDataNote(
   }
   if (remaining.size) return rejected;
   if (conflict !== undefined)
-    throw new Error(`Conflict on key "${conflict}": the data note changed.`);
+    throw new Error(`Conflict on key "${conflict}": the file value could not be safely matched.`);
   return { accepted: true, text: lines.join('\n') };
 }

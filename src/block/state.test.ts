@@ -36,6 +36,9 @@ vi.mock('obsidian', async () => {
   }
   return {
     Notice: class {
+      set value(text: string) {
+        Object.assign(this, { values: text });
+      }
       constructor(readonly message: string) {
         notices.push(this);
       }
@@ -1357,24 +1360,34 @@ test('two writers editing different rows preserve both versions of the shared ar
   expect(store.get('/tasks')).toEqual([false, true]);
   expect(notices[0]?.message).toMatch(/conflict.*tasks/i);
   expect(JSON.parse(notices[0]!.values!)).toMatchObject({ tasks: [false, true] });
+  store.update({ '/tasks': [true, true] });
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ tasks: [true, true] });
   first.unload();
   await remountAfterHandoffExpires(remount);
   expect(store.get('/tasks')).toEqual([true, false]);
 });
 
-test('a matching proposal preserves formatting and becomes the next baseline', async () => {
-  const { notes, remount } = await mount();
-  store.update({ '/done': [1, 2] });
-  const manual = '# Keep\n' + fence('{"done":[ 1,  2 ]}');
-  notes.A = manual;
-  await vi.advanceTimersByTimeAsync(500);
-  expect(notes.A).toBe(manual);
-  store.update({ '/done': 3 });
-  await vi.advanceTimersByTimeAsync(500);
-  expect(notices).toHaveLength(0);
-  await remountAfterHandoffExpires(remount);
-  expect(store.get('/done')).toBe(3);
-});
+test.each([
+  { proposal: [1, 2], formatted: '[ 1,  2 ]' },
+  { proposal: [{ a: 1, b: 2 }], formatted: '[{ "b":2, "a":1 }]' },
+  { proposal: [-1, 0.1], formatted: '[-1.00, 10e-2]' },
+])(
+  'a matching $formatted preserves formatting and becomes the next baseline',
+  async ({ proposal, formatted }) => {
+    const { notes, remount } = await mount();
+    store.update({ '/done': proposal });
+    const manual = '# Keep\n' + fence('{"done":' + formatted + '}');
+    notes.A = manual;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A).toBe(manual);
+    expect(notices).toHaveLength(0);
+    store.update({ '/done': 3 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notices).toHaveLength(0);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toBe(3);
+  },
+);
 
 test('a refresh before the process callback protects a newer revert and updates clean keys', async () => {
   const { notes, delayNextWrite, emit, remount } = await mount();
@@ -1424,20 +1437,6 @@ test('undoing a dirty edit before debounce applies the skipped refresh', async (
   expect(store.get('/done')).toBe(3);
 });
 
-test('object member order does not change the proposal or baseline', async () => {
-  const { notes, remount } = await mount();
-  store.update({ '/done': [{ a: 1, b: 2 }] });
-  const manual = fence('{"done":[{ "b":2, "a":1 }]}');
-  notes.A = manual;
-  await vi.advanceTimersByTimeAsync(500);
-  expect(notes.A).toBe(manual);
-  expect(notices).toHaveLength(0);
-  store.update({ '/done': 4 });
-  await vi.advanceTimersByTimeAsync(500);
-  await remountAfterHandoffExpires(remount);
-  expect(store.get('/done')).toBe(4);
-});
-
 test('undoing an edit during a conflicting save picks up the manual value', async () => {
   const { notes, delayNextWrite, emit, remount } = await mount();
   const resume = delayNextWrite();
@@ -1451,4 +1450,23 @@ test('undoing an edit during a conflicting save picks up the manual value', asyn
   expect(store.get('/done')).toBe(3);
   await remountAfterHandoffExpires(remount);
   expect(store.get('/done')).toBe(3);
+});
+
+test.each([
+  ['9007199254740992', '9007199254740993'],
+  ['9007199254740993', '9007199254740992'],
+  ['null', '1e400'],
+  ['0', '1e-400'],
+  ['0.1', '0.10000000000000001'],
+])('protects a manual number change from %s to %s that would round away', async (before, after) => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"done":[' + before + ']}');
+  await emit();
+  store.update({ '/done': [42] });
+  const manual = fence('{"done":[' + after + ']}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices[0]?.message).toMatch(/conflict.*done/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ done: [42] });
 });

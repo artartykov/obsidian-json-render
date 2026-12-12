@@ -14,6 +14,7 @@ export class StateWriter extends Component {
   private invalid = false;
   private pending?: Promise<boolean>;
   private notice?: Notice;
+  private recovery?: HTMLTextAreaElement;
   private stopped = false;
 
   constructor(
@@ -29,6 +30,7 @@ export class StateWriter extends Component {
   onload(): void {
     this.register(
       this.store.subscribe(() => {
+        if (this.recovery) this.recovery.value = JSON.stringify(this.store.getSnapshot());
         this.dirty = true;
         this.schedule();
       }),
@@ -91,6 +93,7 @@ export class StateWriter extends Component {
   private clearNotice(): void {
     this.notice?.hide();
     this.notice = undefined;
+    this.recovery = undefined;
   }
 
   private report(reason: string, retry: boolean): void {
@@ -105,6 +108,7 @@ export class StateWriter extends Component {
       text: values,
       attr: { 'aria-label': 'Current block values', readonly: '' },
     });
+    this.recovery = recovery;
     recovery.onclick = (event) => {
       event.stopPropagation();
       recovery.select();

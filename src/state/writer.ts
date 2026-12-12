@@ -48,7 +48,8 @@ export class StateWriter extends Component {
   }
 
   invalidate(): void {
-    if (!this.invalid && this.isDirty(this.store.getSnapshot()))
+    if (!this.isDirty(this.store.getSnapshot())) this.clearNotice();
+    else if (!this.invalid || !this.notice)
       this.report('The block or its data notes could not be verified.', false);
     this.invalid = true;
     this.data.cancel();
@@ -87,6 +88,11 @@ export class StateWriter extends Component {
     return this.inline.isDirty(snapshot) || this.data.isDirty(snapshot);
   }
 
+  private clearNotice(): void {
+    this.notice?.hide();
+    this.notice = undefined;
+  }
+
   private report(reason: string, retry: boolean): void {
     this.notice?.hide();
     const values = JSON.stringify(this.store.getSnapshot());
@@ -122,14 +128,12 @@ export class StateWriter extends Component {
           this.isDirty(snapshot) &&
           !(await this.data.write(this.data.capture(snapshot), this.inline.prepare(snapshot)))
         ) {
-          if (!this.invalid) {
-            this.invalidate();
-            this.onRejected();
-          }
+          const rejected = !this.invalid;
+          this.invalidate();
+          if (rejected) this.onRejected();
           return false;
         }
-        this.notice?.hide();
-        this.notice = undefined;
+        this.clearNotice();
         return true;
       } catch (error) {
         if (this.invalid) return false;
@@ -137,8 +141,7 @@ export class StateWriter extends Component {
           this.dirty = true;
           this.report(error instanceof Error ? error.message : String(error), true);
         } else {
-          this.notice?.hide();
-          this.notice = undefined;
+          this.clearNotice();
         }
         if (this.stopped) this.onRejected();
         return false;

@@ -14,6 +14,8 @@ import type { StateSnapshot, WriteResult } from './writer';
 
 export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors: string[] };
 
+type TransformResult = 'retry' | 'rejected' | { text: string; confirm: (current: boolean) => void };
+
 export class DataSync extends Component {
   readonly source: TFile | null;
   readonly errors: string[];
@@ -180,19 +182,19 @@ export class DataSync extends Component {
     return false;
   }
 
-  async process(
-    file: TFile,
-    transform: (text: string) => string,
-    confirm: () => void,
-  ): Promise<void> {
+  async process(file: TFile, transform: (text: string) => TransformResult): Promise<WriteResult> {
+    let result: TransformResult | undefined;
     try {
       await this.app.vault.process(file, (text) => {
-        const updated = transform(text);
+        result = transform(text);
         this.committing = file;
-        return updated;
+        return typeof result === 'string' ? text : result.text;
       });
-      confirm();
+      if (!result || typeof result === 'string') return result ?? 'rejected';
+      result.confirm(!this.invalid);
+      return 'accepted';
     } catch (error) {
+      if (result === 'rejected') return 'rejected';
       throw new Error(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.committing = undefined;
@@ -212,24 +214,23 @@ export class DataSync extends Component {
       const changes = new Map([...edits].filter(([key]) => this.owners[key] === path));
       if (!changes.size) continue;
       const keys = Object.keys(this.owners).filter((key) => this.owners[key] === path);
-      let outcome = check(file);
-      if (outcome !== 'accepted') return outcome;
-      await this.process(
-        file,
-        (text) => {
-          const updated = writeDataNote(text, changes, keys);
-          outcome = updated.accepted ? check(file) : 'rejected';
-          if (outcome !== 'accepted') return text;
-          return updated.text;
-        },
-        () => {
-          if (outcome !== 'accepted') return;
-          for (const [key, value] of changes) {
-            this.synced.set(key, JSON.stringify(value));
-            edits.delete(key);
-          }
-        },
-      );
+      const before = check(file);
+      if (before !== 'accepted') return before;
+      const outcome = await this.process(file, (text) => {
+        const updated = writeDataNote(text, changes, keys);
+        if (!updated.accepted) return 'rejected';
+        const validity = check(file);
+        if (validity !== 'accepted') return validity;
+        return {
+          text: updated.text,
+          confirm: () => {
+            for (const [key, value] of changes) {
+              this.synced.set(key, JSON.stringify(value));
+              edits.delete(key);
+            }
+          },
+        };
+      });
       if (outcome !== 'accepted') return outcome;
     }
     return 'accepted';

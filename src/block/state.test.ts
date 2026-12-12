@@ -1087,20 +1087,26 @@ test.each(['/done', '/local'])(
   },
 );
 
+async function failWithQueuedEdit(key: string, first: unknown, latest: unknown) {
+  const { delayNextWrite, commit, remount, notes } = await mount();
+  const expected = { ...notes };
+  const resume = delayNextWrite();
+  commit.mockImplementationOnce(() => {
+    throw new Error('Disk full');
+  });
+  store.update({ [key]: first });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ [key]: latest });
+  await vi.advanceTimersByTimeAsync(500);
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  return { notes, expected, remount };
+}
+
 test.each(['/local', '/done'])(
   'a rejected save of %s retains a newer queued value',
   async (key) => {
-    const { delayNextWrite, commit, remount } = await mount();
-    const resume = delayNextWrite();
-    commit.mockImplementationOnce(() => {
-      throw new Error('Disk full');
-    });
-    store.update({ [key]: 1 });
-    await vi.advanceTimersByTimeAsync(500);
-    store.update({ [key]: 2 });
-    await vi.advanceTimersByTimeAsync(500);
-    resume();
-    await vi.advanceTimersByTimeAsync(0);
+    const { remount } = await failWithQueuedEdit(key, 1, 2);
     notices[0]!.retry!();
     await vi.advanceTimersByTimeAsync(0);
     block.unload();
@@ -1189,22 +1195,50 @@ test('reloads a second inline save after expansion with surrounding Markdown int
 test.each(['/done', '/local'])(
   'returning %s to the original value during a failed save leaves nothing to replay',
   async (key) => {
-    const { notes, delayNextWrite, commit, remount } = await mount();
-    const expected = { ...notes };
-    const resume = delayNextWrite();
-    commit.mockImplementationOnce(() => {
-      throw new Error('Disk full');
-    });
-    store.update({ [key]: true });
-    await vi.advanceTimersByTimeAsync(500);
-    store.update({ [key]: false });
-    await vi.advanceTimersByTimeAsync(500);
-    resume();
-    await vi.advanceTimersByTimeAsync(0);
+    const { notes, expected, remount } = await failWithQueuedEdit(key, true, false);
     block.unload();
     await remount();
     expect(store.get(key)).toBe(false);
     expect(notes).toEqual(expected);
     expect(notices).toHaveLength(0);
+  },
+);
+
+test.each(['Source', 'A'])('a process exception cannot undo rejection of %s', async (path) => {
+  const { notes, commit, beforeWrite } = await mount();
+  const original = notes[path]!;
+  commit.mockImplementationOnce(() => {
+    notes[path] = original;
+    throw new Error('Read only');
+  });
+  store.update(path === 'A' ? { '/done': true } : { '/local': true });
+  beforeWrite.mockImplementationOnce(async () => {
+    notes[path] = path === 'A' ? fence('{}') : original.replace('Hello', 'World');
+  });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.retry).toBeUndefined();
+  block.unload();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes[path]).toBe(original);
+});
+
+test.each(['/done', '/local'])(
+  'recovers a reverted %s edit after invalidation during commit',
+  async (key) => {
+    const { notes, files, commit, events } = await mount();
+    commit.mockImplementationOnce(() => {
+      throw new Error('Disk full');
+    });
+    store.update({ [key]: true });
+    await vi.advanceTimersByTimeAsync(500);
+    commit.mockImplementationOnce(() => {
+      store.update({ [key]: false });
+      files.delete('B');
+      for (const listener of [...(events.get('delete') ?? [])]) listener({ path: 'B' });
+    });
+    notices[0]!.retry!();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes[key === '/done' ? 'A' : 'Source']).toContain('true');
+    expect(notices[0]?.values).toContain('"' + key.slice(1) + '":false');
   },
 );

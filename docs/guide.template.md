@@ -83,6 +83,8 @@ State can live in other notes, so several blocks can share it and the data stays
 ```
 ````
 
+Write long IDs as JSON strings, for example `{ "id": "9007199254740993" }`. In data notes, every number must keep its decimal value when JavaScript reads it and writes it back as JSON. Equivalent forms like `1.0` and `10e-1` are fine. The block reports the note, path and line for values that would round (`9007199254740993`, `0.10000000000000001`), overflow (`1e400`) or underflow to zero (`1e-400`). Correct the value in the note yourself. The plugin never adds quotes automatically.
+
 A block uses data notes listed in either of two places:
 
 - the note's `stateFrom` property, a list of wikilinks, for example `stateFrom: ["[[Tasks]]"]` in the frontmatter;

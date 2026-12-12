@@ -73,6 +73,33 @@ describe('readDataNote', () => {
     });
   });
 
+  test('accepts equivalent decimal notation and leaves quoted IDs as strings', () => {
+    const text =
+      '~~~json\n{"values":[0,0.1,1.0,10e-1,9007199254740992,-0,-1.20E+2,"9007199254740993"]}\n~~~';
+    expect(readDataNote(text)).toEqual({
+      ok: true,
+      blocks: [
+        {
+          line: 1,
+          values: { values: [0, 0.1, 1, 1, 9007199254740992, -0, -120, '9007199254740993'] },
+        },
+      ],
+    });
+  });
+
+  test.each(['9007199254740993', '0.10000000000000001', '1e400', '1e-400'])(
+    'rejects %s at its original path and line',
+    (token) => {
+      const text = ['# Data', '~~~json', '{"rows":[{},{"id":', token + '}]}', '~~~'].join('\r\n');
+      expect(readDataNote(text)).toEqual({
+        ok: false,
+        errors: [
+          'Number at ["rows",1,"id"] on line 4 cannot be represented without loss. Quote long IDs as strings, for example "9007199254740993".',
+        ],
+      });
+    },
+  );
+
   test('reports syntax errors with the line in the note', () => {
     const result = readDataNote('text\n\n```json\n{\n  "a": 1,\n}\n```');
     expect(result.ok).toBe(false);
@@ -101,7 +128,6 @@ describe('collectState', () => {
     expect(result).toEqual({
       ok: true,
       values: { todos: [], habits: [], streak: 1 },
-      preciseValues: new Map(),
       owners: { todos: 'A.md', habits: 'B.md', streak: 'B.md' },
     });
   });

@@ -1,4 +1,4 @@
-import type { Owners } from '../state/data-note';
+import { findJsonBlocks, type Owners } from '../state/data-note';
 import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
@@ -9,6 +9,7 @@ export interface ModeKey {
   tab: MarkdownView;
   file: TFile;
   line: number;
+  text: string;
   source: string;
 }
 
@@ -23,14 +24,39 @@ export interface ModeHandoff {
   invalid?: boolean;
 }
 
+function fenceLayout(text: string): string {
+  const lines = text.split('\n');
+  for (const { open, close } of findJsonBlocks(text, 'json-render').reverse())
+    lines.splice(open + 1, close - open - 1);
+  return lines.join('\n');
+}
+
 export function matchesHandoffKey(a: HandoffKey, b: HandoffKey): boolean {
   return (
     a.tab === b.tab &&
     (a.tab !== null || b.tab !== null || (a.doc === b.doc && a.docId === b.docId)) &&
     a.file === b.file &&
     a.line === b.line &&
-    a.source === b.source
+    a.source === b.source &&
+    (a.text === b.text || fenceLayout(a.text) === fenceLayout(b.text))
   );
+}
+
+const draining = new WeakMap<TFile, Set<Promise<boolean>>>();
+
+export function trackDrain(file: TFile, save: Promise<boolean>): void {
+  const saves = draining.get(file) ?? new Set<Promise<boolean>>();
+  draining.set(file, saves);
+  saves.add(save);
+  void save.then(() => {
+    saves.delete(save);
+    if (!saves.size) draining.delete(file);
+  });
+}
+
+export function pendingSaves(file: TFile) {
+  const saves = draining.get(file);
+  return saves && Promise.all(saves);
 }
 
 interface Offer {

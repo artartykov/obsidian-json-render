@@ -303,7 +303,7 @@ async function mount(
       mode = 'source';
       JsonRenderBlock.reconcile();
     },
-    switchMode: () => {
+    switchMode: (missingOutgoing = false) => {
       const editor = {
         ...el,
         appendChild: vi.fn(),
@@ -316,10 +316,20 @@ async function mount(
         app,
         findJsonBlocks(notes.Source!, 'json-render')[0]!.body,
         editor as unknown as HTMLElement,
-        ctx,
+        missingOutgoing
+          ? {
+              ...ctx,
+              getSectionInfo: () => ({
+                text: notes.Source!,
+                lineStart: 0,
+                lineEnd: notes.Source!.split('\n').length - 1,
+              }),
+            }
+          : ctx,
       );
       copy.load();
       expect(editor.appendChild).not.toHaveBeenCalled();
+      if (missingOutgoing) el.hasSection = false;
       mode = 'source';
       JsonRenderBlock.reconcile();
       block.unload();
@@ -968,6 +978,37 @@ test('two offers for the same fence are discarded as ambiguous', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test('an unloaded offer cannot move to an inserted duplicate', async () => {
+  const { notes, remount, portals } = await mount(undefined, ['A'], true);
+  const previous = store;
+  const [portal] = portals;
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  notes.Source += '\n' + notes.Source;
+  await remount();
+  expect(store).not.toBe(previous);
+  expect(portals.has(portal!)).toBe(false);
+});
+
+test('a fresh mode mount waits for a save even without the outgoing section', async () => {
+  const { delayNextWrite, switchMode, notes, commit } = await mount(undefined, ['A'], true);
+  const previous = store;
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const editor = switchMode(true);
+  await vi.advanceTimersByTimeAsync(0);
+  const mountedEarly = editor.appendChild.mock.calls.length;
+  resume();
+  await vi.runAllTimersAsync();
+  expect(mountedEarly).toBe(0);
+  expect(store).not.toBe(previous);
+  expect(store.get('/done')).toBe(true);
+  expect(notes.A).toBe(fence('{"done":true}'));
+  expect(commit).toHaveBeenCalledTimes(1);
+});
+
 test('an inserted identical fence cannot evict the original live owner', async () => {
   const { insertCopyAbove, el, portals } = await mount(undefined, ['A'], true);
   store.update({ '/local': true });
@@ -1015,12 +1056,13 @@ test.each([
   const { notes, remount, el, portals, mountedStore } = await mount(undefined, ['A'], true);
   const [portal] = portals;
   const initialSource = notes.Source!;
+  if (index) notes.Source += '\n' + initialSource;
   store.update({ '/local': true });
   await vi.advanceTimersByTimeAsync(500);
   const original = store;
   const host = el.appendChild.mock.calls[0]![0];
   block.unload();
-  notes.Source = index ? notes.Source + '\n' + initialSource : initialSource;
+  if (!index) notes.Source = initialSource;
   await remount(index, tab);
   expect(store).not.toBe(original);
   expect(portals.has(portal!)).toBe(false);

@@ -43,7 +43,7 @@ export class InlineState {
     private readonly source: InlineSource,
     private persisted: StateSnapshot,
     private readonly data: DataSync,
-    private readonly onWrite: (source: string, line: number) => void,
+    private readonly onWrite: (source: string, position: { line: number; text: string }) => void,
   ) {
     this.externalKeys = data.keys;
   }
@@ -80,14 +80,16 @@ export class InlineState {
         if (validity !== 'accepted') return validity;
         const lines = data.split('\n');
         const updated = setStateInSource(block.body, state);
+        const text = [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join(
+          '\n',
+        );
         return {
-          text: [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join(
-            '\n',
-          ),
+          text,
           confirm: (current) => {
             this.persisted = state;
             this.source.body = updated;
-            if (current && updated !== block.body) this.onWrite(updated, block.open);
+            if (current && updated !== block.body)
+              this.onWrite(updated, { line: block.open, text });
           },
         };
       });

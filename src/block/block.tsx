@@ -17,6 +17,8 @@ import {
   offerHandoff,
   cancelOffer,
   takeHandoff,
+  pendingSaves,
+  trackDrain,
   type ModeHandoff,
   type ModeKey,
   type HandoffKey,
@@ -104,10 +106,10 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const { tab, file } = this.view;
     const section = this.source.section();
     if (!section || !isFreshSection(section, tab.getViewData(), this.source.body)) return undefined;
-    return { tab, file, line: section.lineStart, source: this.source.body };
+    return { tab, file, line: section.lineStart, text: section.text, source: this.source.body };
   }
 
-  private standaloneKey(line?: number) {
+  private standaloneKey(confirmed?: Pick<ModeKey, 'line' | 'text'>) {
     if (
       this.view ||
       !this.ctx.docId ||
@@ -117,13 +119,20 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
     if (!file) return;
     const source = this.source.body;
-    if (line === undefined) {
+    if (!confirmed) {
       const section = this.source.section();
       if (!section || !isTopLevelFence(section) || !isFreshSection(section, section.text, source))
         return;
-      line = section.lineStart;
+      confirmed = { line: section.lineStart, text: section.text };
     }
-    return { tab: null, doc: this.containerEl.doc, docId: this.ctx.docId, file, line, source };
+    return {
+      tab: null,
+      doc: this.containerEl.doc,
+      docId: this.ctx.docId,
+      file,
+      ...confirmed,
+      source,
+    };
   }
 
   private currentKey(): HandoffKey | undefined {
@@ -152,6 +161,14 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.session = session;
     if (key) {
       this.handoff = this.claim(key);
+      const saves = pendingSaves(key.file);
+      if (!this.handoff && saves) {
+        void saves.then(() => {
+          if (this.session === session && this.isShown() && this.revalidate(key))
+            this.loadBlock(session, false, key);
+        });
+        return;
+      }
       if (this.handoff?.drain) {
         void this.resume(session, key, this.handoff);
         return;
@@ -252,13 +269,13 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       this.source,
       spec.state ?? {},
       data,
-      (written, line) => {
+      (written, position) => {
         handoff.source = written;
         if (this.view?.direct && this.view.file === data.source && this.shownMode !== null) {
           const { tab, file } = this.view;
-          offerHandoff({ tab, file, line, source: written }, handoff);
+          offerHandoff({ tab, file, ...position, source: written }, handoff);
         } else {
-          const key = this.standaloneKey(line);
+          const key = this.standaloneKey(position);
           if (key && key.file === data.source) offerHandoff(key, handoff);
         }
       },
@@ -290,8 +307,10 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const data = this.data;
     this.data = undefined;
     if (data) {
-      if (this.writer?.drained) void this.writer.drained.then(() => data.unload());
-      else data.unload();
+      if (this.writer?.drained) {
+        if (data.source) trackDrain(data.source, this.writer.drained);
+        void this.writer.drained.then(() => data.unload());
+      } else data.unload();
     }
     this.writer = undefined;
     if (transferring) this.handoff = undefined;

@@ -52,7 +52,7 @@ describe('isFreshSection', () => {
 
 describe('matchesHandoffKey', () => {
   const tab = {} as ModeKey['tab'];
-  const key = { tab, file: testFile('Note.md'), line: 2, source: '{"root":"text"}' };
+  const key = { tab, file: testFile('Note.md'), line: 2, text: 'note', source: '{"root":"text"}' };
 
   it('matches copies of the same fence in the same tab and note', () => {
     expect(matchesHandoffKey(key, { ...key })).toBe(true);

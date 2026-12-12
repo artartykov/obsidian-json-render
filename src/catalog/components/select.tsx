@@ -1,5 +1,5 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
@@ -26,6 +26,7 @@ export const Select = defineComponent({
   description:
     'Dropdown select input. Use { $bindState } on value for binding. Use checks for validation. validateOn controls timing (default: change).',
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const [boundValue, setBoundValue] = useBoundProp<string>(
       props.value as string | undefined,
       bindings?.value,
@@ -46,7 +47,7 @@ export const Select = defineComponent({
 
     return (
       <div className="space-y-2">
-        <Label>{props.label}</Label>
+        <Label htmlFor={id}>{props.label}</Label>
         <SelectPrimitive
           value={value}
           onValueChange={(v) => {
@@ -55,7 +56,7 @@ export const Select = defineComponent({
             emit('change');
           }}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger id={id} className="w-full">
             <SelectValue placeholder={props.placeholder ?? 'Select...'} />
           </SelectTrigger>
           <SelectContent>

@@ -1,6 +1,6 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
 import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Button } from '../ui/button';
@@ -39,6 +39,7 @@ export const Combobox = defineComponent({
     placeholder: 'Select a country',
   },
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const [open, setOpen] = useState(false);
     const [boundValue, setBoundValue] = useBoundProp<string>(
       props.value as string | undefined,
@@ -64,7 +65,7 @@ export const Combobox = defineComponent({
 
     return (
       <div className="space-y-2">
-        <Label htmlFor={props.name}>{props.label}</Label>
+        <Label htmlFor={id}>{props.label}</Label>
         <Popover
           open={open}
           onOpenChange={(next) => {
@@ -74,7 +75,7 @@ export const Combobox = defineComponent({
         >
           <PopoverTrigger asChild>
             <Button
-              id={props.name}
+              id={id}
               variant="outline"
               role="combobox"
               aria-expanded={open}

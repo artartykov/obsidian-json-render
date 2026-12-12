@@ -1,10 +1,8 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
-  assertUnambiguous,
   captureEdits,
-  recoveryValues,
-  baselineForKey,
+  dataBaseline,
   collectState,
   readDataNote,
   writeDataNote,
@@ -24,10 +22,10 @@ type TransformResult = 'retry' | 'rejected' | { text: string; confirm: (current:
 export class DataSync extends Component {
   readonly source: TFile | null;
   readonly errors: string[];
+  validationError?: string;
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, DataEdit['baseline']>();
-  private readonly live = new Map<string, DataEdit['proposal']>();
   private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
@@ -87,8 +85,8 @@ export class DataSync extends Component {
     if (!this.isCurrent()) return null;
     if (!result.ok) return result;
     this.owners = result.owners;
-    for (const key of Object.keys(result.values)) {
-      this.synced.set(key, baselineForKey(result, key));
+    for (const [key, value] of Object.entries(result.values)) {
+      this.synced.set(key, dataBaseline(value));
     }
     return result;
   }
@@ -96,34 +94,10 @@ export class DataSync extends Component {
   attach(store: StateStore, validateSource: () => Promise<boolean>, fresh?: StateSnapshot): void {
     this.validateSource = validateSource;
     this.store = store;
-    this.register(
-      store.subscribe(() => {
-        if (this.live.size) this.remember(this.capture(store.getSnapshot()));
-      }),
-    );
     if (fresh)
       store.update(
         Object.fromEntries(Object.keys(this.owners).map((key) => [pointer(key), fresh[key]])),
       );
-  }
-
-  private sources(snapshot: StateSnapshot) {
-    if (!this.live.size) return this.synced;
-    const sources = new Map(this.synced);
-    for (const [key, proposal] of this.live)
-      if (snapshot[key] !== this.synced.get(key)?.value) sources.set(key, proposal);
-    return sources;
-  }
-
-  private remember(edits: ReadonlyMap<string, DataEdit>) {
-    this.live.clear();
-    for (const [key, { proposal, baseline }] of edits)
-      if (proposal.literals.length || proposal.unresolved.length || baseline.literals.length)
-        this.live.set(key, proposal);
-  }
-
-  recovery(snapshot: StateSnapshot): string {
-    return recoveryValues(snapshot, this.synced, this.sources(snapshot));
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -141,7 +115,7 @@ export class DataSync extends Component {
   }
 
   capture(snapshot: StateSnapshot) {
-    return captureEdits(snapshot, this.synced, this.sources(snapshot));
+    return captureEdits(snapshot, this.synced);
   }
 
   cancel(): void {
@@ -184,7 +158,6 @@ export class DataSync extends Component {
   ): Promise<boolean> {
     this.pendingEdits = edits;
     try {
-      for (const [key, edit] of edits) assertUnambiguous(key, edit);
       return await this.save(edits, inline);
     } finally {
       this.pendingEdits = undefined;
@@ -208,7 +181,11 @@ export class DataSync extends Component {
       }));
       if (this.hasData) {
         if (!(await inline.validate())) return false;
-        if (!(await this.readOwnedValues())) return false;
+        const current = await this.readOwnedValues();
+        if (!current?.ok) {
+          this.validationError = current?.errors[0];
+          return false;
+        }
       }
       const deadline = Date.now() + validityMs;
       const check = (destination: TFile): WriteResult => {
@@ -264,24 +241,21 @@ export class DataSync extends Component {
       if (before !== 'accepted') return before;
       const outcome = await this.process(file, (text) => {
         const updated = writeDataNote(text, changes, keys);
-        if (!updated.accepted) return 'rejected';
+        if (!updated.accepted) {
+          const note = readDataNote(text);
+          if (!note.ok) this.validationError = path + ': ' + note.errors.join(' ');
+          return 'rejected';
+        }
         const validity = check(file);
         if (validity !== 'accepted') return validity;
         return {
           text: updated.text,
           confirm: () => {
-            for (const key of updated.confirmed.keys()) edits.delete(key);
-            const snapshot = this.store?.getSnapshot();
-            const pending = snapshot ? this.capture(snapshot) : new Map<string, DataEdit>();
-            for (const [key, baseline] of updated.confirmed) {
-              const proposal = pending.get(key)?.proposal ?? this.synced.get(key);
-              this.synced.set(key, baseline);
-              if (proposal && (proposal.unresolved.length || proposal.fileKey !== baseline.fileKey))
-                pending.set(key, { baseline, proposal });
-              else pending.delete(key);
+            for (const [key, { proposal }] of changes) {
+              edits.delete(key);
+              this.synced.set(key, proposal);
               this.deferred.delete(key);
             }
-            this.remember(pending);
           },
         };
       });
@@ -309,7 +283,8 @@ export class DataSync extends Component {
 
   private async readOwnedValues() {
     const result = await this.read();
-    return result.ok && sameOwners(result.owners, this.owners) ? result : null;
+    if (result.ok && !sameOwners(result.owners, this.owners)) return null;
+    return result;
   }
 
   private onModify(file: TAbstractFile): void {
@@ -348,7 +323,8 @@ export class DataSync extends Component {
     if (!store) return this.invalidate();
     const result = await this.readOwnedValues();
     if (!current()) return;
-    if (!result) {
+    if (!result?.ok) {
+      this.validationError = result?.errors[0];
       this.invalidate();
       return;
     }
@@ -357,20 +333,14 @@ export class DataSync extends Component {
     const edits = this.capture(store.getSnapshot());
     for (const [key, value] of Object.entries(result.values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
-      const next = baselineForKey(result, key);
+      const next = dataBaseline(value);
       const baseline = this.synced.get(key);
       this.deferred.delete(key);
-      const local = store.get(pointer(key));
       if (edits.has(key)) {
-        if (next.fileKey !== baseline?.fileKey) this.deferred.add(key);
+        if (next.fingerprint !== baseline?.fingerprint) this.deferred.add(key);
         continue;
       }
-      if (next.fileKey === baseline?.fileKey) continue;
-      this.remember(edits);
-      if (next.storeKey === baseline?.storeKey && !edits.size) {
-        this.synced.set(key, { ...next, value: local });
-        continue;
-      }
+      if (next.fingerprint === baseline?.fingerprint) continue;
       this.synced.set(key, next);
       updates[pointer(key)] = value;
     }

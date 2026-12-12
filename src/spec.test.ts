@@ -242,3 +242,38 @@ test('requires a pagination total', () => {
 test.each([0, -1, 1.5, 7, 1e20])('rejects invalid Grid columns %s', (columns) => {
   expect(parseSpec(single('Grid', { columns })).ok).toBe(false);
 });
+
+test.each([null, ['a', 'b'], 'text', 0, false])(
+  'rejects inline state %j at its source line',
+  (state) => {
+    const source = `{
+    "state": ${JSON.stringify(state)},
+    "root":"a","elements":{"a":{"type":"Stack","props":{}}}}`;
+    expect(parseSpec(source, 10)).toEqual({
+      ok: false,
+      errors: ['state: expected an object at line 11'],
+    });
+  },
+);
+
+test.each([
+  '"root":"a",\n"root":"a","elements":{"a":{"type":"Stack","props":{}}}',
+  '"root":"a","elements":{"a":{"type":"Text","props":{"text":"x",\n"\\u0074ext":"y"}}}',
+  '"root":"a","elements":{"a":{"type":"Stack","props":{}}},"state":{"rows":[{"id":1,\n"id":2}]}',
+])('rejects duplicate spec properties in %s', (body) => {
+  expect(parseSpec('{' + body + '}', 7)).toEqual({
+    ok: false,
+    errors: [expect.stringMatching(/Duplicate key "(root|text|id)" at line 8/)],
+  });
+});
+
+test.each([undefined, {}, { rows: [{ id: 1 }, { id: 2 }] }])('accepts state %j', (state) => {
+  expect(parseSpec(JSON.stringify({ root: 'a', elements: { a: stack([]) }, state })).ok).toBe(true);
+});
+
+test('counts standalone carriage returns in duplicate locations', () => {
+  expect(parseSpec('{"a":1,\r"a":2}', 10)).toEqual({
+    ok: false,
+    errors: ['Duplicate key "a" at line 11'],
+  });
+});

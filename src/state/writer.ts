@@ -30,7 +30,7 @@ export class StateWriter extends Component {
   onload(): void {
     this.register(
       this.store.subscribe(() => {
-        if (this.recovery) this.recovery.value = this.data.recovery(this.store.getSnapshot());
+        if (this.recovery) this.recovery.value = JSON.stringify(this.store.getSnapshot());
         this.dirty = true;
         this.schedule();
       }),
@@ -52,7 +52,10 @@ export class StateWriter extends Component {
   invalidate(): void {
     if (!this.isDirty(this.store.getSnapshot())) this.clearNotice();
     else if (!this.invalid || !this.notice)
-      this.report('The block or its data notes could not be verified.', false);
+      this.report(
+        this.data.validationError ?? 'The block or its data notes could not be verified.',
+        false,
+      );
     this.invalid = true;
     this.data.cancel();
     this.cancel();
@@ -98,7 +101,7 @@ export class StateWriter extends Component {
 
   private report(reason: string, retry: boolean): void {
     this.notice?.hide();
-    const values = this.data.recovery(this.store.getSnapshot());
+    const values = JSON.stringify(this.store.getSnapshot());
     const notice = new Notice(
       `JSON Render could not save ${this.data.source?.path ?? 'the block'}. ${reason} Copy the current values for recovery.`,
       0,

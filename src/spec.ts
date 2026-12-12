@@ -1,7 +1,8 @@
 import { validateSpec, type Spec } from '@json-render/core';
-import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser';
+import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
 import { catalog, components } from './catalog';
+import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
 
 const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
@@ -10,18 +11,15 @@ export type ParseResult =
   { ok: true; spec: Spec; stateFrom: string[] } | { ok: false; errors: string[] };
 
 export function parseSpec(source: string, firstLine = 1): ParseResult {
-  const syntaxErrors: ParseError[] = [];
-  const value: unknown = parse(source, syntaxErrors, { disallowComments: true });
-  if (syntaxErrors.length > 0) {
-    return {
-      ok: false,
-      errors: [
-        ...new Set(syntaxErrors.map((error) => formatSyntaxError(source, error, firstLine))),
-      ],
-    };
+  const result = parseJsonTree(source, firstLine);
+  if (!result.ok) return result;
+  const { tree } = result;
+  const state = findNodeAtLocation(tree, ['state']);
+  if (state && state.type !== 'object') {
+    const line = sourceLine(source, state.offset, firstLine);
+    return { ok: false, errors: [`state: expected an object at line ${line}`] };
   }
-
-  const { stateFrom, rest } = takeStateFrom(value);
+  const { stateFrom, rest } = takeStateFrom(getNodeValue(tree));
   const candidate = withDefaultChildren(rest);
   const structure = catalog.validate(candidate);
   const errors = [
@@ -38,11 +36,6 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
 
   const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
-}
-
-export function formatSyntaxError(source: string, error: ParseError, firstLine = 1): string {
-  const line = source.slice(0, error.offset).split('\n').length + firstLine - 1;
-  return `JSON syntax error: ${printParseErrorCode(error.error)} at line ${line}`;
 }
 
 function takeStateFrom(value: unknown): { stateFrom: string[] | null; rest: unknown } {

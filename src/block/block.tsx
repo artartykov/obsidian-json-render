@@ -197,7 +197,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private loadBlock(session: Component, recheck: boolean, key?: HandoffKey): void {
-    const result = parseSpec(this.source.body);
+    const section = this.source.section();
+    const result = parseSpec(this.source.body, section ? section.lineStart + 2 : 1);
     if (!result.ok) {
       this.renderErrors(result.errors);
       return;
@@ -235,7 +236,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
       if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
-        return this.renderErrors(['The source block changed']);
+        return this.renderErrors(this.source.changeErrors(text));
     } else if (key && this.handoff) {
       if (!this.revalidate(key)) return;
     } else if (this.view?.direct && !this.modeKey()) return;

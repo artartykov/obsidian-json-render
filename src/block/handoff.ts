@@ -57,7 +57,7 @@ export function trackDrain(file: TFile, save: Promise<boolean>): void {
 
 export function pendingSaves(file: TFile) {
   const saves = draining.get(file);
-  return saves && Promise.all(saves);
+  return saves && Promise.all(saves).then((results) => results.every(Boolean));
 }
 
 interface Offer {

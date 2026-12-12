@@ -161,28 +161,16 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.session = session;
     if (key) {
       this.handoff = this.claim(key);
-      const saves = pendingSaves(key.file);
-      if (!this.handoff && saves) {
-        void saves.then(() => {
-          if (this.session !== session || !this.isShown()) return;
-          const text = key.tab?.getViewData() ?? this.source.section()?.text;
-          const fence =
-            text && findJsonBlocks(text, 'json-render').find(({ open }) => open === key.line);
-          if (fence) this.source.body = fence.body;
-          const current = this.revalidate({ ...key, source: this.source.body });
-          if (current) this.loadBlock(session, false, current);
-        });
-        return;
-      }
-      if (this.handoff?.drain) {
-        void this.resume(session, key, this.handoff);
+      const saves = this.handoff ? this.handoff.drain : pendingSaves(key.file);
+      if (saves) {
+        void this.resume(session, key, saves, this.handoff);
         return;
       }
     }
     this.loadBlock(session, recheck, key);
   }
 
-  private revalidate(key: HandoffKey): HandoffKey | undefined {
+  private revalidateOrRestart(key: HandoffKey): HandoffKey | undefined {
     const current = this.currentKey();
     if (current && matchesHandoffKey(key, current)) return current;
     this.stop();
@@ -190,15 +178,44 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     return undefined;
   }
 
-  private async resume(session: Component, key: HandoffKey, offered: ModeHandoff): Promise<void> {
-    if (!(await offered.drain)) offered.invalid = true;
+  private async readSource(file: TFile): Promise<string | null> {
+    try {
+      return await this.app.vault.read(file);
+    } catch {
+      return null;
+    }
+  }
+
+  private async resume(
+    session: Component,
+    key: HandoffKey,
+    saves: Promise<boolean>,
+    offered?: ModeHandoff,
+  ): Promise<void> {
+    const saved = await saves;
+    if (offered && !saved) offered.invalid = true;
     if (this.session !== session || !this.isShown()) return;
-    offered.drain = undefined;
-    this.source.body = offered.source;
-    const current = this.revalidate({ ...key, source: offered.source });
-    if (!current) return;
-    cancelOffer(offered.live);
-    this.loadBlock(session, false, current);
+    if (offered) {
+      offered.drain = undefined;
+      this.source.body = offered.source;
+    } else {
+      const text = key.tab ? key.tab.getViewData() : await this.readSource(key.file);
+      if (this.session !== session || !this.isShown()) return;
+      if (text === null) return this.renderErrors(['The source block could not be read']);
+      const fence = findJsonBlocks(text, 'json-render').find(({ open }) => open === key.line);
+      if (!fence) return this.renderErrors(this.source.changeErrors(text));
+      this.source.body = fence.body;
+      if (!key.tab) {
+        const section = this.source.section();
+        if (!section || section.lineStart !== key.line || !matchesHandoffKey(key, { ...key, text }))
+          return this.renderErrors(this.source.changeErrors(text));
+        this.loadBlock(session, true, { ...key, text, source: fence.body });
+        return;
+      }
+    }
+    const current = this.revalidateOrRestart({ ...key, source: this.source.body });
+    if (current && offered) cancelOffer(offered.live);
+    if (current) this.loadBlock(session, false, current);
   }
 
   private loadBlock(session: Component, recheck: boolean, key?: HandoffKey): void {
@@ -238,8 +255,9 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (!loaded || this.session !== session || !this.isShown()) return;
     if (recheck && data.source) {
       const locate = this.source.capture();
-      const text = await this.app.vault.read(data.source);
+      const text = await this.readSource(data.source);
       if (this.session !== session || !this.isShown()) return;
+      if (text === null) return this.renderErrors(['The source block could not be read']);
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
       if (
@@ -250,7 +268,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         return this.renderErrors(this.source.changeErrors(text));
     }
     if (key && this.handoff) {
-      if (!this.revalidate(key)) return;
+      if (!this.revalidateOrRestart(key)) return;
     } else if (!recheck && this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);

@@ -2013,3 +2013,23 @@ test('a standalone handoff verifies the body confirmed during a delayed inline s
   expect(el.appendChild.mock.lastCall![0]).toBe(host);
   expect(portals.size).toBe(1);
 });
+
+test('a fresh standalone mount reads the first inline save despite lagging section metadata', async () => {
+  const { notes, el, remount, delayNextWrite, portals, errors, commit } = await mount(
+    undefined,
+    [],
+  );
+  const resume = delayNextWrite();
+  el.sectionText = notes.Source;
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  await remount();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(errors).toEqual([]);
+  expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+  expect(store.get('/local')).toBe(42);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(portals.size).toBe(1);
+});

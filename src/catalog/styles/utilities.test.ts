@@ -59,7 +59,9 @@ test('built colors follow inherited theme variables without overriding them', ()
   for (const [, name] of namedColors) {
     expect(['currentcolor', 'inherit', 'initial', 'transparent']).toContain(name?.toLowerCase());
   }
-  const inherited = new Set([...source.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]));
+  const inherited = new Set(
+    [...source.matchAll(/var\((--(?!jr-)[\w-]+)/g)].map((match) => match[1]),
+  );
   const declarations = [...generated.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]);
   expect(declarations.filter((name) => inherited.has(name))).toEqual([]);
   expect(

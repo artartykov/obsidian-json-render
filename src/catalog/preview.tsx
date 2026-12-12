@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { output, ZodObject } from 'zod';
-import { colors } from './styles/preview-theme';
+import { colors, controlHeight } from './styles/preview-theme';
 import { records } from './records';
 import { cn } from './ui/cn';
 
@@ -105,6 +105,7 @@ const SATORI_REPLACEMENTS: Record<string, string> = {
   grid: 'flex flex-col',
   'w-fit': 'self-start',
   'shadow-xs': 'shadow-sm',
+  'h-(--jr-control-height)': controlHeight,
 };
 
 const SATORI_UNSUPPORTED =

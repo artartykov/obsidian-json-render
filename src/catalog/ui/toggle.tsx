@@ -14,7 +14,7 @@ const toggleVariants = cva(
           'border border-border bg-transparent shadow-xs hover:bg-hover hover:text-foreground',
       },
       size: {
-        default: 'h-9 px-2 min-w-9',
+        default: 'h-(--jr-control-height) px-2 min-w-9',
         sm: 'h-8 px-1.5 min-w-8',
         lg: 'h-10 px-2.5 min-w-10',
       },

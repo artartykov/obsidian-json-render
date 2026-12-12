@@ -14,7 +14,10 @@ import type { StateSnapshot, WriteResult } from './writer';
 
 export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors: string[] };
 
-type TransformResult = 'retry' | 'rejected' | { text: string; confirm: (current: boolean) => void };
+type TransformResult =
+  | 'retry'
+  | 'rejected'
+  | { text: string; changes?: ReadonlyMap<string, unknown>; confirm: (current: boolean) => void };
 
 export class DataSync extends Component {
   readonly source: TFile | null;
@@ -25,7 +28,7 @@ export class DataSync extends Component {
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
   private invalid = false;
-  private committing?: TFile;
+  private committing?: { file: TFile; changes?: ReadonlyMap<string, unknown> };
   private modifiedDuringCommit = false;
   private eventRevision = 0;
   private readonly refreshing = new Set<Promise<void>>();
@@ -187,7 +190,10 @@ export class DataSync extends Component {
     try {
       await this.app.vault.process(file, (text) => {
         result = transform(text);
-        this.committing = file;
+        this.committing = {
+          file,
+          changes: typeof result === 'string' ? undefined : result.changes,
+        };
         return typeof result === 'string' ? text : result.text;
       });
       if (!result || typeof result === 'string') return result ?? 'rejected';
@@ -223,6 +229,7 @@ export class DataSync extends Component {
         if (validity !== 'accepted') return validity;
         return {
           text: updated.text,
+          changes,
           confirm: () => {
             for (const [key, value] of changes) {
               this.synced.set(key, JSON.stringify(value));
@@ -261,7 +268,7 @@ export class DataSync extends Component {
   private onModify(file: TAbstractFile): void {
     const sourceChanged = file.path === this.sourcePath;
     if (this.invalid || (!sourceChanged && !this.files.has(file.path))) return;
-    if (this.committing?.path === file.path) {
+    if (this.committing?.file.path === file.path) {
       this.modifiedDuringCommit = true;
       return;
     }
@@ -281,6 +288,7 @@ export class DataSync extends Component {
       return;
     }
     const store = this.store;
+    const pendingChanges = this.committing?.changes;
     const values = store && (await this.readOwnedValues());
     if (!store || !values) {
       this.invalidate();
@@ -289,6 +297,7 @@ export class DataSync extends Component {
     if (!this.isCurrent() || this.invalid) return;
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(values)) {
+      if (pendingChanges?.has(key)) continue;
       const json = JSON.stringify(value);
       if (json === this.synced.get(key)) continue;
       this.synced.set(key, json);

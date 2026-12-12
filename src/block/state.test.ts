@@ -3,7 +3,6 @@ import { MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsid
 import { afterEach, expect, test, vi } from 'vitest';
 import { findJsonBlocks } from '../state/data-note';
 import { JsonRenderBlock } from './block';
-import { takeHandoff } from './handoff';
 
 const notices: { message: string; values?: string; retry?: () => void }[] = [];
 vi.mock('obsidian', async () => {
@@ -146,7 +145,7 @@ async function mount(
     beforeWrite.mockImplementationOnce(() => wait);
     return resume;
   };
-  const commit = vi.fn((_path: string, _text: string) => {});
+  const commit = vi.fn<(path: string, text: string) => void | Promise<void>>();
   const afterWrite = vi.fn();
   const vault = {
     on,
@@ -157,9 +156,9 @@ async function mount(
     process: async (file: { path: string }, edit: (text: string) => string) => {
       await beforeWrite(file.path);
       const result = edit(read(file));
-      commit(file.path, result);
+      await commit(file.path, result);
       notes[file.path] = result;
-      afterWrite(file.path);
+      await afterWrite(file.path);
     },
   };
   const metadata = { stateFrom: property };
@@ -206,7 +205,7 @@ async function mount(
         ? { parentElement: contentEl, hasClass: () => true }
         : null,
     doc,
-    appendChild: vi.fn(),
+    appendChild: vi.fn<(host: HTMLElement) => void>(),
     empty: () => {
       errors.length = 0;
     },
@@ -227,8 +226,12 @@ async function mount(
           }
         : null,
   } as unknown as MarkdownPostProcessorContext;
-  block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
-  block.load();
+  const mountCopy = (body: string) => {
+    const copy = new JsonRenderBlock(app, body, el as unknown as HTMLElement, ctx);
+    copy.load();
+    return copy;
+  };
+  block = mountCopy(source);
   await vi.advanceTimersByTimeAsync(0);
   expect(errors).toEqual([]);
   expect(store.get('/done')).toBe(stateFrom.length ? false : undefined);
@@ -243,10 +246,10 @@ async function mount(
     el,
     files,
     errors,
+    mountCopy,
     remount: async () => {
       const body = findJsonBlocks(notes.Source!, 'json-render')[0]!.body;
-      block = new JsonRenderBlock(app, body, el as unknown as HTMLElement, ctx);
-      block.load();
+      block = mountCopy(body);
       await vi.advanceTimersByTimeAsync(0);
     },
     commit,
@@ -1038,7 +1041,8 @@ async function remountAfterHandoffExpires(remount: () => Promise<void>) {
 }
 
 test('a rejected inline commit keeps the edit available for retry', async () => {
-  const { notes, commit } = await mount(undefined, []);
+  const { notes, commit, el, mountCopy, remount } = await mount(undefined, []);
+  const originalHost = el.appendChild.mock.lastCall![0];
   const original = notes.Source;
   let attemptedBody = '';
   commit.mockImplementationOnce((_path, text) => {
@@ -1048,12 +1052,16 @@ test('a rejected inline commit keeps the edit available for retry', async () => 
   store.update({ '/local': 42 });
   await vi.advanceTimersByTimeAsync(500);
   expect(notes.Source).toBe(original);
-  expect(takeHandoff('Source', attemptedBody, 'test')).toBeUndefined();
+  const copy = mountCopy(attemptedBody);
+  expect(el.appendChild.mock.lastCall![0]).not.toBe(originalHost);
+  copy.unload();
   expect(notices[0]?.message).toContain('Disk full');
   notices[0]!.retry!();
   await vi.advanceTimersByTimeAsync(0);
   expect(notes.Source).toContain('"local": 42');
-  expect(takeHandoff('Source', attemptedBody, 'test')?.live.store).toBe(store);
+  block.unload();
+  await remount();
+  expect(el.appendChild.mock.lastCall![0]).toBe(originalHost);
   expect(notices).toHaveLength(0);
 });
 
@@ -1095,19 +1103,51 @@ test.each(['/done', '/local'])(
   },
 );
 
-async function failWithQueuedEdit(key: string, first: unknown, latest: unknown) {
-  const { delayNextWrite, commit, remount, notes } = await mount();
-  const expected = { ...notes };
-  const resume = delayNextWrite();
-  commit.mockImplementationOnce(() => {
-    throw new Error('Disk full');
+test('a delayed event for A preserves a newer edit while B awaits confirmation', async () => {
+  const { notes, emit, afterWrite, remount } = await mount();
+  notes.B = fence('{"count":0}');
+  await emit('modify', 'B');
+  let confirm!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    confirm = resolve;
   });
+  afterWrite.mockReturnValueOnce(pending);
+  store.update({ '/count': 1 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.B).toBe(fence('{"count":1}'));
+  store.update({ '/count': 2 });
+  notes.A = fence('{"done":true}');
+  await emit('modify', 'A');
+  expect(store.get('/done')).toBe(true);
+  expect(store.get('/count')).toBe(2);
+  confirm();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.B).toBe(fence('{"count":2}'));
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toEqual({ count: 2, done: true, local: false });
+});
+
+async function failWithQueuedEdit(key: string, first: unknown, latest: unknown) {
+  const { commit, remount, notes } = await mount();
+  const expected = { ...notes };
+  let reject!: (error: Error) => void;
+  commit.mockReturnValueOnce(
+    new Promise<void>((_, fail) => {
+      reject = fail;
+    }),
+  );
   store.update({ [key]: first });
   await vi.advanceTimersByTimeAsync(500);
+  const proposed = commit.mock.calls[0]![1];
+  expect(proposed.replaceAll(' ', '')).toContain(
+    JSON.stringify(key.slice(1)) + ':' + JSON.stringify(first),
+  );
   store.update({ [key]: latest });
   await vi.advanceTimersByTimeAsync(500);
-  resume();
+  reject(new Error('Disk full'));
   await vi.advanceTimersByTimeAsync(0);
+  expect(notes).toEqual(expected);
+  expect(store.get(key)).toBe(latest);
   return { notes, expected, remount };
 }
 
@@ -1115,6 +1155,8 @@ test.each(['/local', '/done'])(
   'a rejected save of %s retains a newer queued value',
   async (key) => {
     const { remount } = await failWithQueuedEdit(key, 1, 2);
+    expect(notices[0]?.message).toContain('Disk full');
+    expect(JSON.parse(notices[0]!.values!)).toHaveProperty(key.slice(1), 2);
     notices[0]!.retry!();
     await vi.advanceTimersByTimeAsync(0);
     await remountAfterHandoffExpires(remount);

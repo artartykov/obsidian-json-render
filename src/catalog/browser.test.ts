@@ -121,9 +121,15 @@ test('repeated labels follow their keyed todos after removal', async () => {
 
 test('compiled typography follows the note and the popup interface independently', async () => {
   await withCatalog(async (page) => {
+    const headingStyles = [
+      ['h1', 'First', '29px', '700', 'rgb(1, 0, 0)'],
+      ['h2', 'Second', '26px', '600', 'rgb(0, 2, 0)'],
+      ['h3', 'Third', '23px', '500', 'rgb(0, 0, 3)'],
+      ['h4', 'Fourth', '21px', '400', 'rgb(4, 4, 4)'],
+    ] as const;
     await page.setContent(`
       <style>
-        body { font:16px/24px sans-serif; --font-interface:monospace; --font-ui-small:13px }
+        body { font:16px/24px sans-serif; --font-interface:monospace; --font-ui-small:13px; --input-height:30px }
         article {
           font:20px/32px serif;
           --font-interface:serif;
@@ -132,13 +138,13 @@ test('compiled typography follows the note and the popup interface independently
           --link-color:blue;
           --link-color-hover:red;
           --link-decoration:line-through;
-          ${[1, 2, 3, 4]
+          ${headingStyles
             .map(
-              (i) => `
-            --h${i}-size:${30 - i}px;
-            --h${i}-weight:${i * 100};
-            --h${i}-font:Heading${i};
-            --h${i}-color:rgb(${i},0,0);
+              ([tag, font, size, weight, color]) => `
+            --${tag}-size:${size};
+            --${tag}-weight:${weight};
+            --${tag}-font:${font};
+            --${tag}-color:${color};
           `,
             )
             .join('')}
@@ -160,6 +166,10 @@ test('compiled typography follows the note and the popup interface independently
       const elements = {
         body: { type: 'Text', props: { text: 'Hello 123' } },
         lead: { type: 'Text', props: { text: 'Lead', variant: 'lead' } },
+        combo: {
+          type: 'Combobox',
+          props: { label: 'Country', name: 'country', options: ['Italy'] },
+        },
         button: { type: 'Button', props: { label: 'Save' } },
         input: { type: 'Input', props: { name: 'name', label: 'Name' } },
         select: { type: 'Select', props: { name: 'choice', label: 'Choice', options: ['One'] } },
@@ -172,21 +182,20 @@ test('compiled typography follows the note and the popup interface independently
         link: { type: 'Link', props: { label: 'Follow', href: '#target' } },
         code: { type: 'Text', props: { text: 'Code', variant: 'code' } },
       };
-      document
-        .querySelectorAll<HTMLElement>('.json-render, .json-render-portals')
-        .forEach((target) => {
-          fixture.mount(
-            {
-              root: 'list',
-              elements: {
-                list: { type: 'Stack', props: {}, children: Object.keys(elements) },
-                ...elements,
-              },
-            },
-            target,
-          );
-          target.shadowRoot!.adoptedStyleSheets = [sheet];
-        });
+      const spec = {
+        root: 'list',
+        elements: {
+          list: { type: 'Stack', props: {}, children: Object.keys(elements) },
+          ...elements,
+        },
+      };
+      const popup = document.querySelector<HTMLElement>('.json-render-portals')!;
+      const note = document.querySelector<HTMLElement>('.json-render')!;
+      fixture.mount(spec, popup);
+      popup.shadowRoot!.adoptedStyleSheets = [sheet];
+      const portals = popup.shadowRoot!.querySelector<HTMLElement>('.json-render-root')!;
+      fixture.mount(spec, note, portals);
+      note.shadowRoot!.adoptedStyleSheets = [sheet];
     }, css);
     const styles = (selector: string) =>
       page.locator(selector).evaluateAll((nodes) =>
@@ -215,14 +224,38 @@ test('compiled typography follows the note and the popup interface independently
     const controls = () => styles('.json-render :is(button, input:not([type=hidden]))');
     await expect
       .poll(controls)
-      .toMatchObject(Array(3).fill({ fontFamily: 'sans-serif', fontSize: '15px', height: '34px' }));
+      .toMatchObject(Array(4).fill({ fontFamily: 'sans-serif', fontSize: '15px', height: '34px' }));
     await page.setViewportSize({ width: 390, height: 800 });
     await expect
       .poll(controls)
-      .toMatchObject(Array(3).fill({ fontFamily: 'sans-serif', fontSize: '17px', height: '44px' }));
-    expect(await styles('.json-render-portals button[data-slot=button]')).toMatchObject([
+      .toMatchObject(Array(4).fill({ fontFamily: 'sans-serif', fontSize: '17px', height: '44px' }));
+    expect(
+      await styles('.json-render-portals button[data-slot=button]:not([role=combobox])'),
+    ).toMatchObject([{ fontFamily: 'monospace', fontSize: '13px' }]);
+
+    await page
+      .locator('.json-render button[role=combobox]:not([data-slot=select-trigger])')
+      .click();
+    const search = page.locator('.json-render-portals [data-slot=command-input]');
+    const checkSearch = async () => {
+      const room = await search.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (
+          el.clientHeight -
+          parseFloat(style.paddingTop) -
+          parseFloat(style.paddingBottom) -
+          parseFloat(style.lineHeight)
+        );
+      });
+      expect(room).toBeGreaterThanOrEqual(0);
+    };
+    expect(await styles('.json-render-portals [data-slot=command-input]')).toMatchObject([
       { fontFamily: 'monospace', fontSize: '13px' },
     ]);
+    await checkSearch();
+    await search.fill('Italy');
+    await checkSearch();
+    await search.press('Escape');
 
     const headings = page.locator('.json-render :is(h1,h2,h3,h4)');
     expect(
@@ -232,15 +265,7 @@ test('compiled typography follows the note and the popup interface independently
           return [el.localName, fontFamily, fontSize, fontWeight, color];
         }),
       ),
-    ).toEqual(
-      [1, 2, 3, 4, 2, 2].map((i) => [
-        'h' + i,
-        'Heading' + i,
-        30 - i + 'px',
-        String(i * 100),
-        'rgb(' + i + ', 0, 0)',
-      ]),
-    );
+    ).toEqual([...headingStyles, headingStyles[1], headingStyles[1]]);
     const link = page.locator('.json-render a');
     expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe(
       'line-through',

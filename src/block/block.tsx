@@ -9,7 +9,7 @@ import {
   type MarkdownViewModeType,
   type TFile,
 } from 'obsidian';
-import { findJsonBlocks, sameOwners } from '../state/data-note';
+import { sameOwners } from '../state/data-note';
 import { DataSync } from '../state/data-sync';
 import {
   closeModeOffers,
@@ -163,8 +163,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
       if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text)) {
-        const line = this.source.section()?.lineStart;
-        const current = findJsonBlocks(text, 'json-render').find((block) => block.open === line);
+        const current = this.source.blockForDiagnostics(text);
         if (current) {
           const result = parseSpec(current.body, current.open + 2);
           if (!result.ok) return this.renderErrors(result.errors);

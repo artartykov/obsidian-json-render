@@ -1873,7 +1873,8 @@ test.each(invalidNotes)(
 test.each(invalidNotes)(
   'introducing $replacement cancels both pending saves',
   async ({ path, original, replacement, error }) => {
-    const { notes, errors } = await mount(['[[A]]']);
+    const { notes, errors, el } = await mount(['[[A]]']);
+    el.hasSection = false;
     store.update({ '/done': true, '/local': true });
     notes[path] = notes[path]!.replace(original, replacement);
     const expected = { ...notes };

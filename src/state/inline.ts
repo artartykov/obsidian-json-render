@@ -19,6 +19,11 @@ export class InlineSource {
     return section;
   }
 
+  blockForDiagnostics(text: string) {
+    const line = this.section()?.lineStart ?? this.lastKnownStartLine;
+    return findJsonBlocks(text, 'json-render').find((block) => block.open === line);
+  }
+
   capture() {
     const section = this.section();
     const line = this.lastKnownStartLine;

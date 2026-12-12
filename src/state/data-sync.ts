@@ -16,6 +16,10 @@ export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors
 export class DataSync extends Component {
   private invalid = false;
   private stale = false;
+  private deadline = Infinity;
+  get expired(): boolean {
+    return Date.now() >= this.deadline;
+  }
 
   private readonly revisions = new Map<TFile, { mtime: number; size: number }>();
   private files: TFile[] = [];
@@ -94,7 +98,7 @@ export class DataSync extends Component {
     this.invalid = true;
   }
 
-  private invalidate(): false {
+  invalidate(): false {
     if (!this.invalid) {
       this.invalid = true;
       this.restart();
@@ -105,6 +109,10 @@ export class DataSync extends Component {
   validateOrRestart(destination?: TFile): boolean {
     if (this.invalid) return false;
     if (!this.resolutionMatches()) return this.invalidate();
+    if (this.expired) {
+      this.stale = true;
+      return false;
+    }
     for (const [file, { mtime, size }] of this.revisions) {
       if (file !== destination && (file.stat.mtime !== mtime || file.stat.size !== size)) {
         this.stale = true;
@@ -114,36 +122,22 @@ export class DataSync extends Component {
     return true;
   }
 
-  private async preflight(
-    validateSource: (text?: string) => Promise<boolean>,
-    destination?: TFile,
+  async write(
+    snapshot: StateSnapshot,
+    validateSource: () => Promise<boolean>,
+    validityMs: number,
   ): Promise<boolean> {
-    if (destination && !this.validateOrRestart(destination)) return false;
-    const staged = new Map<TFile, string>();
-    if (destination) {
-      await this.app.vault.process(destination, (text) => {
-        staged.set(destination, text);
-        return text;
-      });
-    }
     this.stale = false;
+    this.deadline = Infinity;
     this.revisions.clear();
     if (!this.validateOrRestart()) return false;
     const source = this.app.vault.getFileByPath(this.sourcePath);
     if (!source) return this.invalidate();
     for (const file of [source, ...this.files]) this.revisions.set(file, { ...file.stat });
-    if (!(await validateSource(staged.get(source)))) return this.invalidate();
-    const result = await this.read(staged);
+    if (!(await validateSource())) return this.invalidate();
+    const result = await this.read(true);
     if (!result?.ok || !sameOwners(result.owners, this.owners)) return this.invalidate();
-    return this.validateOrRestart();
-  }
-
-  async write(
-    snapshot: StateSnapshot,
-    validateSource: (text?: string) => Promise<boolean>,
-    inlineDirty: boolean,
-  ): Promise<boolean> {
-    if (!(await this.preflight(validateSource))) return false;
+    this.deadline = Date.now() + validityMs;
     for (const file of this.files) {
       const owned = Object.entries(this.owners).filter(([, owner]) => owner.path === file.path);
       const changes = Object.fromEntries(
@@ -152,15 +146,14 @@ export class DataSync extends Component {
           .map(([key]) => [key, snapshot[key]]),
       );
       if (Object.keys(changes).length === 0) continue;
-      if (!(await this.preflight(validateSource, file))) return false;
+      if (!this.validateOrRestart(file)) return false;
       let accepted = false;
       await this.app.vault.process(file, (text) => {
-        if (!this.validateOrRestart(file)) return text;
         const updated = writeDataNote(text, changes, {
           path: file.path,
           owners: Object.fromEntries(owned),
         });
-        if (!updated.accepted) return text;
+        if (!updated.accepted || !this.validateOrRestart(file)) return text;
         accepted = true;
         for (const [key, value] of Object.entries(changes))
           this.synced.set(key, JSON.stringify(value));
@@ -170,23 +163,21 @@ export class DataSync extends Component {
       if (!accepted) return this.invalidate();
       this.revisions.set(file, { ...file.stat });
     }
-    if (!inlineDirty) return true;
-    const source = this.app.vault.getFileByPath(this.sourcePath);
-    return source ? this.preflight(validateSource, source) : this.invalidate();
+    return true;
   }
 
   private changed(key: string, value: unknown): boolean {
     return JSON.stringify(value) !== this.synced.get(key);
   }
 
-  private async read(staged?: Map<TFile, string>): Promise<CollectedState | null> {
+  private async read(forWrite = false): Promise<CollectedState | null> {
     const sources: DataSource[] = [];
     const errors: string[] = [];
     for (const file of this.files) {
-      const text = staged
-        ? (staged.get(file) ?? (await this.app.vault.read(file)))
+      const text = forWrite
+        ? await this.app.vault.read(file)
         : await this.app.vault.cachedRead(file);
-      if (!staged && !this.isCurrent()) return null;
+      if (!forWrite && !this.isCurrent()) return null;
       const note = readDataNote(text);
       if (note.ok) sources.push({ path: file.path, blocks: note.blocks });
       else errors.push(...note.errors.map((error) => `${file.path}: ${error}`));

@@ -86,15 +86,18 @@ export class StateWriter extends Component {
     const snapshot = this.store.getSnapshot();
     const canWrite = () => !this.invalid && (this.data?.validateOrRestart() ?? true);
     const inline = this.inline.prepare(snapshot, canWrite);
+    const reject = () => {
+      this.data?.invalidate();
+      this.invalidate();
+    };
     const write = async () => {
       if (this.invalid || !this.isDirty(snapshot)) return;
+      let validityMs = WRITE_DELAY_MS;
       do {
-        if (
-          this.data &&
-          !(await this.data.write(snapshot, inline.validate, this.inline.isDirty(snapshot)))
-        )
-          continue;
-        if (canWrite() && this.inline.isDirty(snapshot)) await inline.save();
+        const accepted =
+          !this.data || (await this.data.write(snapshot, inline.validate, validityMs));
+        if (accepted && canWrite() && this.inline.isDirty(snapshot)) await inline.save(reject);
+        if (this.data?.expired) validityMs *= 2;
       } while (this.data?.needsRecheck);
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {

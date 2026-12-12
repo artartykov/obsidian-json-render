@@ -35,15 +35,18 @@ export class InlineState {
     const propertyMatches = () =>
       this.initialStateFromJson ===
       JSON.stringify(propertyStateFrom(this.app, this.ctx.sourcePath));
-    const validate = async (text?: string) =>
-      !!file && propertyMatches() && !!currentBlock(text ?? (await this.app.vault.read(file)));
-    const save = async () => {
+    const validate = async () =>
+      !!file && propertyMatches() && !!currentBlock(await this.app.vault.read(file));
+    const save = async (reject: () => void) => {
       if (!section || !file) return;
       const state = this.local(snapshot);
       await this.app.vault.process(file, (data) => {
-        if (!canWrite() || !propertyMatches()) return data;
         const block = currentBlock(data);
-        if (!block) return data;
+        if (!block || !propertyMatches()) {
+          reject();
+          return data;
+        }
+        if (!canWrite()) return data;
         const lines = data.split('\n');
         const body = this.source;
         const updated = setStateInSource(body, state);

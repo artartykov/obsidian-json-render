@@ -79,7 +79,20 @@ async function mount(frontmatter = '') {
     A: initial,
     B: fence('{}'),
   };
-  const files = new Map(Object.keys(notes).map((path) => [path, { path, stat: { mtime: 0 } }]));
+  const files = new Map(
+    Object.keys(notes).map((path) => [
+      path,
+      {
+        path,
+        stat: {
+          mtime: 0,
+          get size() {
+            return notes[path]!.length;
+          },
+        },
+      },
+    ]),
+  );
   const events = new Map<string, (file: { path: string }) => void>();
   const on = (name: string, fn: (file: { path: string }) => void) => {
     events.set(name, fn);
@@ -87,6 +100,15 @@ async function mount(frontmatter = '') {
   };
   const read = ({ path }: { path: string }) => notes[path] ?? '';
   const beforeWrite = vi.fn(async (_path: string) => {});
+  const delayNextWrite = () => {
+    let resume!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    beforeWrite.mockImplementationOnce(() => wait);
+    return resume;
+  };
+  const afterWrite = vi.fn();
   const vault = {
     on,
     read,
@@ -95,6 +117,7 @@ async function mount(frontmatter = '') {
     process: async (file: { path: string }, edit: (text: string) => string) => {
       await beforeWrite(file.path);
       notes[file.path] = edit(read(file));
+      afterWrite(file.path);
     },
   };
   const app = {
@@ -135,6 +158,8 @@ async function mount(frontmatter = '') {
     files,
     errors,
     beforeWrite,
+    delayNextWrite,
+    afterWrite,
     emit: async (name = 'modify', path = 'A') => {
       events.get(name)?.({ path });
       await vi.advanceTimersByTimeAsync(0);
@@ -161,14 +186,8 @@ test('a duplicate fence cancels both saves and correction recovers the block', a
 test.each(['A', 'Source'])(
   'invalidation cancels a delayed %s write and the next queued save',
   async (path) => {
-    const { notes, beforeWrite, emit } = await mount();
-    let resume!: () => void;
-    beforeWrite.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          resume = resolve;
-        }),
-    );
+    const { notes, beforeWrite, delayNextWrite, emit } = await mount();
+    const resume = delayNextWrite();
     store.update(path === 'A' ? { '/done': true } : { '/local': true });
     await vi.advanceTimersByTimeAsync(500);
     expect(beforeWrite).toHaveBeenCalledWith(path);
@@ -225,12 +244,12 @@ test.each(['missing', 'self'])('rejects a %s note and recovers on resolution', a
   store.update({ '/done': true, '/local': true });
   const expected = { ...notes };
   if (kind === 'missing') files.delete('B');
-  else files.set('B', { path: 'Source', stat: { mtime: 0 } });
+  else files.set('B', { path: 'Source', stat: { mtime: 0, size: 0 } });
   await emit('rename');
   expect(errors.join(' ')).toContain(kind === 'missing' ? 'not found' : 'this note');
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
-  files.set('B', { path: 'B', stat: { mtime: 0 } });
+  files.set('B', { path: 'B', stat: { mtime: 0, size: 0 } });
   await emit('create');
   expect(errors).toEqual([]);
   expect(store.get('/done')).toBe(false);
@@ -367,17 +386,14 @@ test('saves external edits after an inline save changes the section length on th
 test.each(['/local', '/done'])(
   'rejects a delayed %s save when a sibling gains a duplicate without a timestamp or event',
   async (key) => {
-    const { notes, errors, beforeWrite } = await mount();
-    let resume!: () => void;
-    beforeWrite.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          resume = resolve;
-        }),
-    );
+    const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
+    notes.B = fence('{"test":false}');
+    await emit('modify', 'B');
+    const resume = delayNextWrite();
     store.update({ [key]: true });
     await vi.advanceTimersByTimeAsync(500);
     expect(beforeWrite).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(500);
     notes.B = initial;
     const expected = { ...notes };
     resume();
@@ -398,4 +414,46 @@ test('a rejected later destination leaves the first save intact and skips inline
   store.update({ '/done': true, '/count': 2, '/local': true });
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
+});
+
+test('a rejected inline destination cancels a queued external edit even if restored', async () => {
+  const { notes, delayNextWrite, afterWrite } = await mount();
+  const expected = { ...notes };
+  const resume = delayNextWrite();
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.Source = notes.Source!.replace('"local":false', '"done":false');
+  afterWrite.mockImplementationOnce(() => {
+    notes.Source = expected.Source!;
+  });
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test.each(['/local', '/done'])(
+  'checks sibling size without a timestamp change while saving %s',
+  async (key) => {
+    const { notes, beforeWrite } = await mount();
+    const expected = { ...notes, B: initial };
+    beforeWrite.mockImplementationOnce(async () => {
+      notes.B = initial;
+    });
+    store.update({ [key]: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test('a slow valid final save succeeds after rechecking the notes', async () => {
+  const { notes, delayNextWrite } = await mount();
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  block.unload();
+  await vi.advanceTimersByTimeAsync(600);
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.A).toBe(fence('{"done":true}'));
 });

@@ -23,8 +23,7 @@ export class DataSync extends Component {
   readonly errors: string[];
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
-  private readonly synced = new Map<string, string>();
-  private preciseValues = new Map<string, string>();
+  private readonly synced = new Map<string, { store: string; file: string }>();
   private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
@@ -84,10 +83,9 @@ export class DataSync extends Component {
     if (!this.isCurrent()) return null;
     if (!result.ok) return result;
     this.owners = result.owners;
-    this.preciseValues = result.preciseValues;
     for (const [key, value] of Object.entries(result.values)) {
       const json = canonicalJson(value);
-      this.synced.set(key, json);
+      this.synced.set(key, { store: json, file: result.preciseValues.get(key) ?? json });
     }
     return result;
   }
@@ -103,13 +101,13 @@ export class DataSync extends Component {
 
   isDirty(snapshot: StateSnapshot): boolean {
     return Object.keys(this.owners).some(
-      (key) => canonicalJson(snapshot[key]) !== this.synced.get(key),
+      (key) => canonicalJson(snapshot[key]) !== this.synced.get(key)?.store,
     );
   }
 
   refreshRevertedKeys(snapshot: StateSnapshot): void {
     for (const key of this.deferred) {
-      if (canonicalJson(snapshot[key]) !== this.synced.get(key)) continue;
+      if (canonicalJson(snapshot[key]) !== this.synced.get(key)?.store) continue;
       this.startRefresh(false);
       return;
     }
@@ -120,8 +118,8 @@ export class DataSync extends Component {
     for (const key of Object.keys(this.owners)) {
       const value = snapshot[key];
       const baseline = this.synced.get(key);
-      if (baseline === undefined || canonicalJson(value) === baseline) continue;
-      edits.set(key, { baseline: this.preciseValues.get(key) ?? baseline, value });
+      if (baseline === undefined || canonicalJson(value) === baseline.store) continue;
+      edits.set(key, { baseline: baseline.file, value });
     }
     return edits;
   }
@@ -252,8 +250,8 @@ export class DataSync extends Component {
           text: updated.text,
           confirm: () => {
             for (const [key, { value }] of changes) {
-              this.synced.set(key, canonicalJson(value));
-              this.preciseValues.delete(key);
+              const json = canonicalJson(value);
+              this.synced.set(key, { store: json, file: json });
               this.deferred.delete(key);
               edits.delete(key);
             }
@@ -279,10 +277,7 @@ export class DataSync extends Component {
       else errors.push(...note.errors.map((error) => `${path}: ${error}`));
     }
     if (errors.length > 0) return { ok: false as const, errors };
-    const preciseValues = new Map(
-      sources.flatMap(({ blocks }) => blocks.flatMap((block) => [...(block.preciseValues ?? [])])),
-    );
-    return { ...collectState(sources, this.inlineKeys), preciseValues };
+    return collectState(sources, this.inlineKeys);
   }
 
   private async readOwnedValues() {
@@ -336,17 +331,14 @@ export class DataSync extends Component {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
       const json = canonicalJson(value);
       const baseline = this.synced.get(key);
+      const file = result.preciseValues.get(key) ?? json;
       this.deferred.delete(key);
-      if (canonicalJson(store.get(pointer(key))) !== baseline) {
-        if (json !== baseline || result.preciseValues.get(key) !== this.preciseValues.get(key))
-          this.deferred.add(key);
+      if (canonicalJson(store.get(pointer(key))) !== baseline?.store) {
+        if (file !== baseline?.file) this.deferred.add(key);
         continue;
       }
-      const precise = result.preciseValues.get(key);
-      if (precise !== undefined) this.preciseValues.set(key, precise);
-      else this.preciseValues.delete(key);
-      if (json === baseline) continue;
-      this.synced.set(key, json);
+      this.synced.set(key, { store: json, file });
+      if (json === baseline?.store) continue;
       updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);

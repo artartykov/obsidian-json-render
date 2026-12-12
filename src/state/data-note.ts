@@ -25,7 +25,13 @@ export interface DataSource {
 export type Owners = Readonly<Record<string, string>>;
 
 export type CollectedState =
-  { ok: true; values: Record<string, unknown>; owners: Owners } | { ok: false; errors: string[] };
+  | {
+      ok: true;
+      values: Record<string, unknown>;
+      owners: Owners;
+      preciseValues: Map<string, string>;
+    }
+  | { ok: false; errors: string[] };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*?)\r?$/;
 
@@ -134,11 +140,13 @@ export function readDataNote(text: string): NoteData {
 }
 
 export function collectState(sources: DataSource[], inlineKeys: string[]): CollectedState {
+  const preciseValues = new Map<string, string>();
   const places = new Map<string, string[]>(inlineKeys.map((key) => [key, ["this block's state"]]));
   const values = Object.create(null) as Record<string, unknown>;
   const owners = Object.create(null) as Record<string, string>;
   for (const { path, blocks } of sources) {
-    for (const { line, values: blockValues } of blocks) {
+    for (const { line, values: blockValues, preciseValues: exact } of blocks) {
+      for (const [key, value] of exact ?? []) preciseValues.set(key, value);
       for (const [key, value] of Object.entries(blockValues)) {
         places.set(key, [...(places.get(key) ?? []), `${path} line ${line}`]);
         values[key] = value;
@@ -149,7 +157,7 @@ export function collectState(sources: DataSource[], inlineKeys: string[]): Colle
   const errors = [...places]
     .filter(([, where]) => where.length > 1)
     .map(([key, where]) => `Key "${key}" is defined in more than one place: ${where.join(', ')}`);
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, values, owners };
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, values, owners, preciseValues };
 }
 
 export function sameOwners(a: Owners, b: Owners): boolean {
@@ -158,15 +166,15 @@ export function sameOwners(a: Owners, b: Owners): boolean {
 }
 
 export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    isRecord(item)
-      ? Object.fromEntries(
-          Object.keys(item)
-            .sort()
-            .map((key) => [key, item[key]]),
-        )
-      : item,
-  );
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (isRecord(value)) {
+    const members = Object.keys(value)
+      .sort()
+      .map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key]));
+    return '{' + members.join(',') + '}';
+  }
+  return JSON.stringify(value);
 }
 
 export interface DataEdit {

@@ -100,6 +100,7 @@ describe('collectState', () => {
     expect(result).toEqual({
       ok: true,
       values: { todos: [], habits: [], streak: 1 },
+      preciseValues: new Map(),
       owners: { todos: 'A.md', habits: 'B.md', streak: 'B.md' },
     });
   });

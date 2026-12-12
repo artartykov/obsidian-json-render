@@ -1498,3 +1498,27 @@ test('a clean refresh confirms exact nested numbers even when the store value is
   await remountAfterHandoffExpires(remount);
   expect(store.get('/done')).toEqual([{ id: 42, active: false }]);
 });
+
+test('clean refreshes distinguish null from overflowing JSON numbers in both directions', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"done":null}');
+  await emit();
+  expect(store.get('/done')).toBeNull();
+  notes.A = fence('{"done":1e400}');
+  await emit();
+  expect(store.get('/done')).toBe(Infinity);
+  notes.A = fence('{"done":null}');
+  await emit();
+  expect(store.get('/done')).toBeNull();
+});
+
+test('saves null over an unchanged overflowing number', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"done":1e400}');
+  await emit();
+  store.update({ '/done': null });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBeNull();
+});

@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.12.0](https://github.com/artartykov/obsidian-json-render/compare/0.11.0...0.12.0) (2026-12-12)
+
+
+### Features
+
+* add funnel, scatter and waffle charts ([#55](https://github.com/artartykov/obsidian-json-render/issues/55)) ([3be9a1c](https://github.com/artartykov/obsidian-json-render/commit/3be9a1c9f9ffc28a5ab0cd80bf5991e1e42d292a))
+* add gauge, sparkline, heatmap and gantt components ([#53](https://github.com/artartykov/obsidian-json-render/issues/53)) ([a1dd0e5](https://github.com/artartykov/obsidian-json-render/commit/a1dd0e5dce644560f172bd801f3e60cb28779cb9))
+* add radar and waterfall charts ([#54](https://github.com/artartykov/obsidian-json-render/issues/54)) ([ad7c24d](https://github.com/artartykov/obsidian-json-render/commit/ad7c24d7887da16a20323117a36801a1edcec173))
+* add stacked, horizontal, donut and composed charts ([#51](https://github.com/artartykov/obsidian-json-render/issues/51)) ([a32229f](https://github.com/artartykov/obsidian-json-render/commit/a32229fa1c6fb4209fdb8575f01d8f4b6ad3cad1))
+
+
+### Bug Fixes
+
+* apply item visibility filters to repeated children in PNG previews ([#103](https://github.com/artartykov/obsidian-json-render/issues/103)) ([87e3fa6](https://github.com/artartykov/obsidian-json-render/commit/87e3fa61cac0a2d87c99084fb5f6f6855be2a5b0))
+* associate repeated form labels with their own controls ([#92](https://github.com/artartykov/obsidian-json-render/issues/92)) ([646ac6c](https://github.com/artartykov/obsidian-json-render/commit/646ac6cbb56dc31ee16c3bb957059435f46f89b1))
+* bound pagination and validate grid columns in both renderers ([#94](https://github.com/artartykov/obsidian-json-render/issues/94)) ([f5f1a98](https://github.com/artartykov/obsidian-json-render/commit/f5f1a98f949ff3e7b78dc8c5ec266f8e75310e68))
+* cancel pending writes when data ownership changes ([#88](https://github.com/artartykov/obsidian-json-render/issues/88)) ([f40caff](https://github.com/artartykov/obsidian-json-render/commit/f40caffd391a07c7db60cf1914e0ebaad631fd96))
+* follow Obsidian theme colors in blocks and popups ([#97](https://github.com/artartykov/obsidian-json-render/issues/97)) ([c94b59b](https://github.com/artartykov/obsidian-json-render/commit/c94b59bf0eee3293ba7a96474b339995b42658b2))
+* follow Obsidian typography in blocks and popups ([#104](https://github.com/artartykov/obsidian-json-render/issues/104)) ([2752780](https://github.com/artartykov/obsidian-json-render/commit/2752780f2e7df56e3f3d2514693e941a9e441bff))
+* honor defaultValue for unset bound tabs ([#93](https://github.com/artartykov/obsidian-json-render/issues/93)) ([254195b](https://github.com/artartykov/obsidian-json-render/commit/254195b4bd595520fefe2ed6f74f837759377dda))
+* honor initial selections in radio, slider, button and toggle groups ([#112](https://github.com/artartykov/obsidian-json-render/issues/112)) ([896abb1](https://github.com/artartykov/obsidian-json-render/commit/896abb12c1b34cf53bddff216a6f230f7b6f229b))
+* honor initial values in unbound form fields ([#102](https://github.com/artartykov/obsidian-json-render/issues/102)) ([33d59ca](https://github.com/artartykov/obsidian-json-render/commit/33d59ca1df2435084e62d1f654982a60fce8df4d))
+* isolate catalog browser startup from interaction deadlines ([#111](https://github.com/artartykov/obsidian-json-render/issues/111)) ([3291323](https://github.com/artartykov/obsidian-json-render/commit/3291323a493f754e0c0be12eb48aaf2c40da0368))
+* keep avatar and image PNG previews offline ([#96](https://github.com/artartykov/obsidian-json-render/issues/96)) ([8c0e49c](https://github.com/artartykov/obsidian-json-render/commit/8c0e49cd55701da644bdd7aff1196cfe542ba770))
+* mount blocks only in the shown view mode ([#61](https://github.com/artartykov/obsidian-json-render/issues/61)) ([5d1a874](https://github.com/artartykov/obsidian-json-render/commit/5d1a874fa6aa0ad71c7f69450b9030fb95232d11))
+* preserve empty string options in Radio and Select ([#108](https://github.com/artartykov/obsidian-json-render/issues/108)) ([0e0af57](https://github.com/artartykov/obsidian-json-render/commit/0e0af57f636ff8e3a2ae9d37404f08e2f68e3d69))
+* preserve empty strings in bound single toggle groups ([#106](https://github.com/artartykov/obsidian-json-render/issues/106)) ([ba2e24b](https://github.com/artartykov/obsidian-json-render/commit/ba2e24b88c9ab3d3072557bbcea005e517ffb468))
+* preserve multiple toggle group values ([#91](https://github.com/artartykov/obsidian-json-render/issues/91)) ([d00c0bd](https://github.com/artartykov/obsidian-json-render/commit/d00c0bdb37fd54c59cba6ee54f552aaf2299b980))
+* preserve unsaved edits after failed vault writes ([#113](https://github.com/artartykov/obsidian-json-render/issues/113)) ([74926fe](https://github.com/artartykov/obsidian-json-render/commit/74926fe5cead57c552e4433f21ff9f877d65d2fb))
+* prevent PNG output collisions and isolate CLI batch failures ([#95](https://github.com/artartykov/obsidian-json-render/issues/95)) ([e55820a](https://github.com/artartykov/obsidian-json-render/commit/e55820a38dd13d887c99590e6e3a494a4bb2c0a8))
+* refresh the CLI guide and preserve numeric constraints ([#89](https://github.com/artartykov/obsidian-json-render/issues/89)) ([317581a](https://github.com/artartykov/obsidian-json-render/commit/317581a9f565f585ed3b46b89fea8778ed2eb183))
+* reject cyclic child references and malformed repeats ([#90](https://github.com/artartykov/obsidian-json-render/issues/90)) ([717418f](https://github.com/artartykov/obsidian-json-render/commit/717418f505adfb51afab739f246b762b3520f070))
+* release both carousel event listeners on cleanup ([#101](https://github.com/artartykov/obsidian-json-render/issues/101)) ([85e6b6d](https://github.com/artartykov/obsidian-json-render/commit/85e6b6d536c0ce74d02a43d65e5b9d454b83e3d0))
+* stabilize the repeated labels browser test in CI ([#107](https://github.com/artartykov/obsidian-json-render/issues/107)) ([2cc97ad](https://github.com/artartykov/obsidian-json-render/commit/2cc97ad3b35072156d49946981b751ba6f4ecfb8))
+* validate bound toggles, Radio and Select on blur ([#110](https://github.com/artartykov/obsidian-json-render/issues/110)) ([52036b5](https://github.com/artartykov/obsidian-json-render/commit/52036b5e4f85bb4935c06e28e9f5a9b346d1548a))
+* verify preview highlights and exclude fixture styles ([#99](https://github.com/artartykov/obsidian-json-render/issues/99)) ([b26fe07](https://github.com/artartykov/obsidian-json-render/commit/b26fe07b60849ef623a369e47a9b138b7918f97c))
+
 ## [0.11.0](https://github.com/artartykov/obsidian-json-render/compare/0.10.1...0.11.0) (2026-12-07)
 
 

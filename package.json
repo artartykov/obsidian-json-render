@@ -64,6 +64,7 @@
     "lint-staged": "^17.6.3",
     "lucide-react": "0.564.0",
     "obsidian": "latest",
+    "playwright-core": "1.66.0",
     "prettier": "^3.10.1",
     "radix-ui": "1.8.1",
     "react": "^19.3.1",

@@ -30,3 +30,7 @@ Before writing or editing a `json-render` block:
 ```
 
 Using the plugin's version keeps the guide, the validator and the preview in sync with the installed plugin.
+
+## Running tests
+
+Run `pnpm test` with Google Chrome installed or Chromium available at `/usr/bin/chromium`. The form label test runs headlessly in a real browser.

@@ -1,5 +1,5 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
@@ -21,6 +21,7 @@ export const Radio = defineComponent({
   description:
     'Radio button group. Use { $bindState } on value for binding. Use checks for validation. validateOn controls timing (default: change).',
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const rawOptions = props.options ?? [];
     const options = rawOptions.map((opt) => (typeof opt === 'string' ? opt : String(opt ?? '')));
     const [boundValue, setBoundValue] = useBoundProp<string>(
@@ -41,8 +42,9 @@ export const Radio = defineComponent({
 
     return (
       <div className="space-y-2">
-        {props.label && <Label>{props.label}</Label>}
+        {props.label && <Label id={id}>{props.label}</Label>}
         <RadioGroup
+          aria-labelledby={props.label ? id : undefined}
           className={toggleSizeClass(props.size)}
           value={value}
           onValueChange={(v) => {
@@ -53,8 +55,8 @@ export const Radio = defineComponent({
         >
           {options.map((opt, idx) => (
             <div key={`${idx}-${opt}`} className="flex items-center space-x-2">
-              <RadioGroupItem value={opt || `option-${idx}`} id={`${props.name}-${idx}-${opt}`} />
-              <Label htmlFor={`${props.name}-${idx}-${opt}`} className="cursor-pointer">
+              <RadioGroupItem value={opt || `option-${idx}`} id={`${id}-${idx}`} />
+              <Label htmlFor={`${id}-${idx}`} className="cursor-pointer">
                 {opt}
               </Label>
             </div>

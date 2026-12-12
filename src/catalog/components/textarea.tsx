@@ -24,7 +24,7 @@ export const Textarea = defineComponent({
       props.value as string | undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState('');
+    const [localValue, setLocalValue] = useState(props.value ?? '');
     const isBound = !!bindings?.value;
     const value = isBound ? (boundValue ?? '') : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;

@@ -29,7 +29,7 @@ export const ToggleGroup = defineComponent({
       type === 'multiple' ? items.slice(0, 1).map((item) => item.value) : (items[0]?.value ?? ''),
     );
     const isBound = !!bindings?.value;
-    const value = isBound ? (boundValue ?? '') : localValue;
+    const value = isBound ? boundValue : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;
 
     if (type === 'multiple') {
@@ -51,19 +51,20 @@ export const ToggleGroup = defineComponent({
       );
     }
 
+    const prefix = isBound ? 'item:' : '';
     return (
       <ToggleGroupPrimitive
         type="single"
-        value={typeof value === 'string' ? value : ''}
+        value={typeof value === 'string' ? prefix + value : ''}
         onValueChange={(v) => {
           if (v) {
-            setValue(v);
+            setValue(v.slice(prefix.length));
             emit('change');
           }
         }}
       >
         {items.map((item) => (
-          <ToggleGroupItem key={item.value} value={item.value}>
+          <ToggleGroupItem key={item.value} value={prefix + item.value}>
             {item.label}
           </ToggleGroupItem>
         ))}

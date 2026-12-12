@@ -21,7 +21,7 @@ export const ButtonGroup = defineComponent({
       props.selected as string | undefined,
       bindings?.selected,
     );
-    const [localValue, setLocalValue] = useState(buttons[0]?.value ?? '');
+    const [localValue, setLocalValue] = useState(props.selected ?? buttons[0]?.value ?? '');
     const isBound = !!bindings?.selected;
     const value = isBound ? (boundSelected ?? '') : localValue;
     const setValue = isBound ? setBoundSelected : setLocalValue;

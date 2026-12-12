@@ -1,3 +1,4 @@
+import { EmbeddedImage } from '../../render/embedded-image';
 import { type Preview, text } from '../preview';
 import type { Avatar } from './avatar';
 
@@ -12,14 +13,14 @@ export const AvatarSatori: Preview<typeof Avatar.definition> = (props) => {
     .join('')
     .slice(0, 2)
     .toUpperCase();
-  if (text(props.src))
-    return <img src={text(props.src)} width={size} height={size} tw="rounded-full" />;
   return (
-    <div
-      style={{ width: size, height: size }}
-      tw="flex items-center justify-center rounded-full bg-muted text-sm"
-    >
-      {initials}
-    </div>
+    <EmbeddedImage src={props.src} width={size} height={size} tw="rounded-full">
+      <div
+        style={{ width: size, height: size }}
+        tw="flex items-center justify-center rounded-full bg-muted text-sm"
+      >
+        {initials}
+      </div>
+    </EmbeddedImage>
   );
 };

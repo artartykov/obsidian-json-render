@@ -1,10 +1,10 @@
 import { type Preview, text, num } from '../preview';
 import type { Slider } from './slider';
 
-export const SliderSatori: Preview<typeof Slider.definition> = (props, _children, { bindings }) => {
+export const SliderSatori: Preview<typeof Slider.definition> = (props) => {
   const min = num(props.min) ?? 0;
   const max = num(props.max) ?? 100;
-  const value = bindings.value ? (num(props.value) ?? min) : min;
+  const value = num(props.value) ?? min;
   const percent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
   return (
     <div style={{ gap: 8 }} tw="flex flex-col w-full">

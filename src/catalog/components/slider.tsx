@@ -20,7 +20,7 @@ export const Slider = defineComponent({
       props.value as number | undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState(props.min ?? 0);
+    const [localValue, setLocalValue] = useState(props.value ?? props.min ?? 0);
     const isBound = !!bindings?.value;
     const value = isBound ? (boundValue ?? props.min ?? 0) : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;

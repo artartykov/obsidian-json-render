@@ -37,7 +37,7 @@ Used unmodified, except that they are embedded in the CLI bundle.`,
   },
 ];
 
-const licenseFile = /^(licen[cs]e|copying|notice)(\..*)?$/i;
+const licenseFile = /^(licen[cs]e|copying|notice|third-party)(\..*)?$/i;
 
 function packageDir(input) {
   const match = input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//);

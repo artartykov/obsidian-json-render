@@ -12,6 +12,7 @@ import interLatin700 from '@fontsource/inter/files/inter-latin-700-normal.woff';
 import resvgWasm from '@resvg/resvg-wasm/index_bg.wasm';
 import emoji from 'virtual:emoji';
 import { colors, tailwindConfig } from '../catalog/styles/preview-theme';
+import { imageDataUrl, PREVIEW_SCALE } from './embedded-image';
 
 const fonts = [
   ['Inter', interLatin400, 400],
@@ -31,14 +32,18 @@ function emojiSvg(segment: string): string | undefined {
 
 async function loadAdditionalAsset(code: string, segment: string): Promise<string> {
   const svg = code === 'emoji' ? emojiSvg(segment) : undefined;
-  return svg ? `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` : '';
+  return svg ? imageDataUrl('svg+xml', Buffer.from(svg)) : '';
 }
 
 export const PADDING = 16;
 
 let ready: Promise<void> | null = null;
 
-export async function renderPng(node: ReactNode, width: number, scale = 2): Promise<Uint8Array> {
+export async function renderPng(
+  node: ReactNode,
+  width: number,
+  scale = PREVIEW_SCALE,
+): Promise<Uint8Array> {
   ready ??= initWasm(resvgWasm);
   await ready;
   const svg = await satori(

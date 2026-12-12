@@ -7,7 +7,9 @@ export const ButtonGroupSatori: Preview<typeof ButtonGroup.definition> = (
   { bindings },
 ) => {
   const buttons = options(props.buttons);
-  const value = bindings.selected ? text(props.selected) : (buttons[0]?.value ?? '');
+  const value = bindings.selected
+    ? text(props.selected)
+    : (props.selected ?? buttons[0]?.value ?? '');
   return (
     <div tw="flex rounded-md border border-border overflow-hidden">
       {buttons.map((button, i) => (

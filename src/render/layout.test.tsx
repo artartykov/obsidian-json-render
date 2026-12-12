@@ -58,15 +58,32 @@ function mount(
   return { container, store, preview };
 }
 
+function expectCurrentPage({ container, preview }: ReturnType<typeof mount>, page: number) {
+  const current = container.querySelectorAll('[aria-current="page"]');
+  expect(Array.from(current, (link) => link.textContent)).toEqual([String(page)]);
+  const png = preview();
+  const boxes = Array.from(png.querySelectorAll('[tw]'));
+  const bordered = boxes.filter((box) => box.matches('[tw~="border"]'));
+  const raised = boxes.filter((box) =>
+    box
+      .getAttribute('tw')
+      ?.split(/\s+/)
+      .some((token) => token.startsWith('shadow-') && token !== 'shadow-none'),
+  );
+  expect(bordered.map((box) => box.textContent)).toEqual([String(page)]);
+  expect(raised).toEqual(bordered);
+  return png;
+}
+
 test('uses the last page after the total shrinks', async () => {
-  const { container, store, preview } = mount(
+  const pagination = mount(
     'Pagination',
     { page: { $bindState: '/page' }, totalPages: { $state: '/total' } },
     { page: 9, total: 10 },
   );
+  const { container, store } = pagination;
   act(() => store.set('/total', 8));
-  expect(container.querySelector('[aria-current]')?.textContent).toBe('8');
-  expect(preview().querySelector('[tw~="bg-background"]')?.textContent).toBe('8');
+  expectCurrentPage(pagination, 8);
   const click = async (direction: string) => {
     const link = container.querySelector<HTMLAnchorElement>(
       `[aria-label="Go to ${direction} page"]`,
@@ -120,16 +137,15 @@ test.each([
   [max - 3, max, max - 3, [1, '…', max - 4, max - 3, max - 2, '…', max]],
   [max, max, max, [1, '…', max - 1, max]],
 ] as const)('renders page %s of %s in React and PNG', (page, totalPages, active, expected) => {
-  const { container, preview } = mount('Pagination', { page, totalPages });
-  const png = preview();
+  const pagination = mount('Pagination', { page, totalPages });
+  const { container } = pagination;
+  const png = expectCurrentPage(pagination, active);
   const links = Array.from(container.querySelectorAll('li')).slice(1, -1);
   const boxes = Array.from(png.querySelectorAll('[tw~="w-9"]'));
   expect(links.map((link) => link.querySelector('a')?.textContent ?? '…')).toEqual(
     expected.map(String),
   );
   expect(boxes.map((box) => box.textContent)).toEqual(expected.map(String));
-  expect(container.querySelector('[aria-current]')?.textContent).toBe(String(active));
-  expect(png.querySelector('[tw~="bg-background"]')?.textContent).toBe(String(active));
 });
 
 test.each([

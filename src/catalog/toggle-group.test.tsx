@@ -1,3 +1,4 @@
+import { hasBackground, markupItems } from './preview-test';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { Window } from 'happy-dom';
@@ -37,6 +38,7 @@ function mount(type: string, state?: Record<string, unknown>) {
   render();
   return {
     render,
+    preview: () => renderToStaticMarkup(renderSpec(spec, store.getSnapshot(), 688)),
     store,
     unmount: () => act(() => root.unmount()),
     pressed: () =>
@@ -113,10 +115,10 @@ test.each([
   { selection: 'x,y', labels: ['x,y'] },
 ])('PNG preview highlights $selection', ({ selection, labels }) => {
   const type = Array.isArray(selection) ? 'multiple' : 'single';
-  const props = { items, type, value: { $bindState: '/selection' } };
-  const spec = { root: 'group', elements: { group: { type: 'ToggleGroup', props, children: [] } } };
-  const html = renderToStaticMarkup(renderSpec(spec, { selection }, 688));
-  expect(Array.from(html.matchAll(/bg-accent [^>]*>([^<]*)</g), (match) => match[1])).toEqual(
-    labels,
-  );
+  const group = mount(type, { selection });
+  expect(group.pressed()).toEqual(labels);
+  const buttons = markupItems(group.preview(), 'body > div > div');
+  expect(buttons.map((button) => button.textContent)).toEqual(items.map((item) => item.label));
+  expect(buttons.filter(hasBackground).map((button) => button.textContent)).toEqual(labels);
+  group.unmount();
 });

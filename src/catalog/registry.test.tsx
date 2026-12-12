@@ -1,3 +1,4 @@
+import { hasBackground, markupItems } from './preview-test';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -210,9 +211,12 @@ describe('Tabs', () => {
     ({ state, value = binding, defaultValue = 'settings', expected }) => {
       const props = { tabs, defaultValue, value };
       const spec = { root: 't', elements: { t: { type: 'Tabs', props } }, state };
-      expect(/aria-selected="true"[^>]*>([^<]*)</.exec(render(spec))?.[1]).toBe(expected);
+      const selected = markupItems(render(spec), '[role="tab"][aria-selected="true"]');
+      expect(selected.map((tab) => tab.textContent)).toEqual([expected]);
       const preview = renderToStaticMarkup(renderSpec(spec, state, 688));
-      expect(/bg-background[^>]*>([^<]*)</.exec(preview)?.[1]).toBe(expected);
+      const items = markupItems(preview, 'body > div > div > div');
+      expect(items.map((item) => item.textContent)).toEqual(tabs.map((tab) => tab.label));
+      expect(items.filter(hasBackground).map((item) => item.textContent)).toEqual([expected]);
     },
   );
 
@@ -220,6 +224,7 @@ describe('Tabs', () => {
     const props = { tabs: [], value: binding };
     const spec = { root: 't', elements: { t: { type: 'Tabs', props } } };
     expect(render(spec)).not.toContain('role="tab"');
-    expect(renderToStaticMarkup(renderSpec(spec, {}, 688))).not.toContain('bg-background');
+    const preview = renderToStaticMarkup(renderSpec(spec, {}, 688));
+    expect(markupItems(preview, 'body > div > div > div')).toEqual([]);
   });
 });

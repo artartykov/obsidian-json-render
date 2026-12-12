@@ -4,13 +4,15 @@ import { createRoot } from 'react-dom/client';
 import { setStateInSource } from '../state/source';
 import { registry } from './registry';
 
-export function mount(spec: Spec) {
+export function mount(spec: Spec, target = document.body) {
   const store = createStateStore(spec.state ?? {});
-  const shadow = document.body.attachShadow({ mode: 'open' });
+  const shadow = target.attachShadow({ mode: 'open' });
   createRoot(shadow).render(
-    <JSONUIProvider registry={registry} store={store}>
-      <Renderer spec={spec} registry={registry} />
-    </JSONUIProvider>,
+    <div className="json-render-root">
+      <JSONUIProvider registry={registry} store={store}>
+        <Renderer spec={spec} registry={registry} />
+      </JSONUIProvider>
+    </div>,
   );
   let source = JSON.stringify(spec);
   store.subscribe(() => {

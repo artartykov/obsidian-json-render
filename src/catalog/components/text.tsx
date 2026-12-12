@@ -18,7 +18,7 @@ export const Text = defineComponent({
             ? 'text-xl text-muted-foreground'
             : props.variant === 'code'
               ? 'font-mono text-sm bg-muted px-1.5 py-0.5 rounded'
-              : 'text-sm';
+              : '';
 
     if (props.variant === 'code') {
       return <code className={`${textClass} text-left`}>{props.text}</code>;

@@ -105,6 +105,7 @@ const SATORI_REPLACEMENTS: Record<string, string> = {
   grid: 'flex flex-col',
   'w-fit': 'self-start',
   'shadow-xs': 'shadow-sm',
+  'h-(--jr-control-height)': 'h-9',
 };
 
 const SATORI_UNSUPPORTED =

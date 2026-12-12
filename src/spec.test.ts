@@ -169,3 +169,20 @@ describe('parseSpec', () => {
     });
   });
 });
+
+test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 1e20])(
+  'rejects invalid pagination value %s',
+  (value) => {
+    expect(parseSpec(single('Pagination', { totalPages: value })).ok).toBe(false);
+    expect(parseSpec(single('Pagination', { totalPages: 8, page: value })).ok).toBe(false);
+  },
+);
+
+test('requires a pagination total', () => {
+  expect(parseSpec(single('Pagination', {})).ok).toBe(false);
+  expect(parseSpec(single('Pagination', { totalPages: null })).ok).toBe(false);
+});
+
+test.each([0, -1, 1.5, 7, 1e20])('rejects invalid Grid columns %s', (columns) => {
+  expect(parseSpec(single('Grid', { columns })).ok).toBe(false);
+});

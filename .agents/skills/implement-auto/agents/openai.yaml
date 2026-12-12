@@ -1,0 +1,3 @@
+interface:
+  display_name: "Implement Auto"
+  short_description: "Implement a ready issue and publish a reviewed PR"

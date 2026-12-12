@@ -1,0 +1,3 @@
+interface:
+  display_name: "Triage Auto"
+  short_description: "Classify one issue and publish a brief or questions"

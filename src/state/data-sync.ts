@@ -165,8 +165,7 @@ export class DataSync extends Component {
       }));
       if (this.hasData) {
         if (!(await inline.validate())) return false;
-        const result = await this.read();
-        if (!result.ok || !sameOwners(result.owners, this.owners)) return false;
+        if (!(await this.readOwnedValues())) return false;
       }
       const deadline = Date.now() + validityMs;
       const check = (destination: TFile): WriteResult => {
@@ -229,6 +228,11 @@ export class DataSync extends Component {
     return collectState(sources, this.inlineKeys);
   }
 
+  private async readOwnedValues() {
+    const result = await this.read();
+    return result.ok && sameOwners(result.owners, this.owners) ? result.values : null;
+  }
+
   private onModify(file: TAbstractFile): void {
     const sourceChanged = file.path === this.sourcePath;
     if (this.invalid || (!sourceChanged && !this.files.has(file.path))) return;
@@ -248,18 +252,14 @@ export class DataSync extends Component {
       return;
     }
     const store = this.store;
-    if (!store) {
-      this.invalidate();
-      return;
-    }
-    const result = await this.read();
-    if (!result.ok || !sameOwners(result.owners, this.owners)) {
+    const values = store && (await this.readOwnedValues());
+    if (!store || !values) {
       this.invalidate();
       return;
     }
     if (!this.isCurrent() || this.invalid) return;
     const updates: StateSnapshot = {};
-    for (const [key, value] of Object.entries(result.values)) {
+    for (const [key, value] of Object.entries(values)) {
       const json = JSON.stringify(value);
       if (json === this.synced.get(key)) continue;
       this.remember(key, json);

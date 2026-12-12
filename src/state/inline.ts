@@ -4,27 +4,48 @@ import type { DataSync } from './data-sync';
 import { setStateInSource } from './source';
 import type { StateSnapshot, WriteResult } from './writer';
 
-export function findSourceBlock(text: string, source: string, line?: number) {
-  const matches = findJsonBlocks(text, 'json-render').filter((block) => block.body === source);
-  if (line === undefined) return matches.length === 1 ? matches[0] : undefined;
-  return matches.find((block) => block.open === line);
+export class InlineSource {
+  private lastLine?: number;
+
+  constructor(
+    private readonly ctx: MarkdownPostProcessorContext,
+    private readonly el: HTMLElement,
+    public body: string,
+  ) {}
+
+  section() {
+    const section = this.ctx.getSectionInfo(this.el);
+    if (section) this.lastLine = section.lineStart;
+    return section;
+  }
+
+  capture() {
+    const section = this.section();
+    const line = this.lastLine;
+    return (text: string) => {
+      if (line === undefined) return;
+      const current = this.el.isConnected ? this.ctx.getSectionInfo(this.el) : null;
+      if (current && current.lineStart !== line) return;
+      const matches = findJsonBlocks(text, 'json-render').filter(
+        (block) => block.body === this.body,
+      );
+      if ((!section || !current) && matches.length !== 1) return;
+      return matches.find((block) => block.open === line);
+    };
+  }
 }
 
 export class InlineState {
-  private lastLine: number | undefined;
   private readonly externalKeys: ReadonlySet<string>;
 
   constructor(
     private readonly app: App,
-    private readonly ctx: MarkdownPostProcessorContext,
-    private readonly el: HTMLElement,
-    private source: string,
+    private readonly source: InlineSource,
     private persisted: StateSnapshot,
     private readonly data: DataSync,
     private readonly onWrite: (source: string) => void,
   ) {
     this.externalKeys = data.keys;
-    this.lastLine = ctx.getSectionInfo(el)?.lineStart;
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -32,16 +53,11 @@ export class InlineState {
   }
 
   private destination() {
-    const section = this.ctx.getSectionInfo(this.el);
-    if (section) this.lastLine = section.lineStart;
-    const line = this.lastLine;
+    const locate = this.source.capture();
     const file = this.data.source;
     const currentBlock = (text: string) => {
       if (this.data.sourceErrors(text).length) return;
-      const current = this.el.isConnected ? this.ctx.getSectionInfo(this.el) : null;
-      if (current && current.lineStart !== line) return;
-      const block = findSourceBlock(text, this.source, section && current ? line : undefined);
-      return block?.open === line ? block : undefined;
+      return locate(text);
     };
     const validate = async () => !!file && !!currentBlock(await this.app.vault.read(file));
     return { file, currentBlock, validate };
@@ -64,11 +80,11 @@ export class InlineState {
         outcome = check(file);
         if (outcome !== 'accepted') return data;
         const lines = data.split('\n');
-        const body = this.source;
+        const body = block.body;
         const updated = setStateInSource(body, state);
         if (updated === body) return data;
         this.persisted = state;
-        this.source = updated;
+        this.source.body = updated;
         this.onWrite(updated);
         return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join('\n');
       });

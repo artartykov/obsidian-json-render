@@ -1,5 +1,5 @@
 import type { StateStore } from '@json-render/core';
-import type { App, MarkdownPostProcessorContext } from 'obsidian';
+import { MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
 import { afterEach, expect, test, vi } from 'vitest';
 import { JsonRenderBlock } from './block';
 
@@ -64,6 +64,7 @@ vi.mock('@json-render/core', async (importOriginal) => {
 });
 
 const fence = (body: string) => '~~~json\n' + body + '\n~~~';
+const phases = ['refresh', 'preflight', 'commit'] as const;
 const initial = fence('{"done":false}');
 let block: JsonRenderBlock;
 afterEach(async () => {
@@ -73,7 +74,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(property?: string[], stateFrom = ['A', 'B']) {
+async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false) {
   const frontmatter = property ? '---\nstateFrom: ' + JSON.stringify(property) + '\n---\n' : '';
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
@@ -133,9 +134,17 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
     },
   };
   const metadata = { stateFrom: property };
+  const contentEl = {};
+  const view = Object.assign(Object.create(MarkdownView.prototype) as object, {
+    contentEl,
+    containerEl: { isConnected: true },
+    file: files.get('Source'),
+    getMode: () => 'preview',
+    getViewData: () => notes.Source,
+  });
   const app = {
     vault,
-    workspace: { getLeavesOfType: () => [] },
+    workspace: { getLeavesOfType: () => (inTab ? [{ view }] : []) },
     metadataCache: {
       on,
       getFileCache: () => ({ frontmatter: metadata }),
@@ -162,7 +171,10 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
   const el = {
     isConnected: true,
     hasSection: true,
-    closest: () => null,
+    closest: (selector: string) =>
+      inTab && selector.startsWith('.view-content')
+        ? { parentElement: contentEl, hasClass: () => true }
+        : null,
     doc,
     appendChild: vi.fn(),
     empty: () => {
@@ -177,7 +189,7 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
     sourcePath: 'Source',
     getSectionInfo: () =>
       el.isConnected && el.hasSection
-        ? { lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 }
+        ? { text: notes.Source, lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 }
         : null,
   } as unknown as MarkdownPostProcessorContext;
   block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
@@ -185,6 +197,10 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
   await vi.advanceTimersByTimeAsync(0);
   expect(errors).toEqual([]);
   expect(store.get('/done')).toBe(stateFrom.length ? false : undefined);
+  const emit = async (name = 'modify', path = 'A') => {
+    for (const listener of [...(events.get(name) ?? [])]) listener({ path });
+    await vi.advanceTimersByTimeAsync(0);
+  };
   return {
     notes,
     metadata,
@@ -201,9 +217,13 @@ async function mount(property?: string[], stateFrom = ['A', 'B']) {
     beforeWrite,
     delayNextWrite,
     afterWrite,
-    emit: async (name = 'modify', path = 'A') => {
-      for (const listener of [...(events.get(name) ?? [])]) listener({ path });
-      await vi.advanceTimersByTimeAsync(0);
+    emit,
+    changeAt: async (phase: (typeof phases)[number], change: () => void) => {
+      if (phase === 'commit') beforeWrite.mockImplementationOnce(async () => change());
+      else {
+        change();
+        if (phase === 'refresh') await emit();
+      }
     },
   };
 }
@@ -377,23 +397,17 @@ test('refreshes values in place and reloads moved keys without replaying edits',
   expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: false });
 });
 
-test.each(['refresh', 'preflight', 'commit'])(
+test.each(phases)(
   'saves a key in its current JSON block in the same note during %s',
   async (phase) => {
-    const { notes, emit, beforeWrite } = await mount();
+    const { notes, emit, changeAt } = await mount();
     notes.A = initial + '\n' + fence('{}');
     await emit();
     const original = store;
     store.update({ '/done': true, '/local': true });
-    const moved = fence('{}') + '\n' + initial;
-    if (phase === 'commit') {
-      beforeWrite.mockImplementationOnce(async () => {
-        notes.A = moved;
-      });
-    } else {
-      notes.A = moved;
-      if (phase === 'refresh') await emit();
-    }
+    await changeAt(phase, () => {
+      notes.A = fence('{}') + '\n' + initial;
+    });
     await vi.advanceTimersByTimeAsync(1000);
     expect(store).toBe(original);
     expect(notes.A).toBe(fence('{}') + '\n' + fence('{"done":true}'));
@@ -401,24 +415,16 @@ test.each(['refresh', 'preflight', 'commit'])(
   },
 );
 
-test.each(['refresh', 'preflight', 'commit'])(
+test.each(phases)(
   'cancels both edits when the same key moves to another note during %s',
   async (phase) => {
-    const { notes, emit, beforeWrite } = await mount();
+    const { notes, changeAt } = await mount();
     const expected = { ...notes, A: fence('{}'), B: initial };
-    const move = () => {
+    store.update({ '/done': true, '/local': true });
+    await changeAt(phase, () => {
       notes.A = expected.A;
       notes.B = expected.B;
-    };
-    store.update({ '/done': true, '/local': true });
-    if (phase === 'commit') {
-      beforeWrite.mockImplementationOnce(async () => {
-        move();
-      });
-    } else {
-      move();
-      if (phase === 'refresh') await emit();
-    }
+    });
     await vi.advanceTimersByTimeAsync(1000);
     expect(notes).toEqual(expected);
     expect(store.getSnapshot()).toEqual({ local: false, done: false });
@@ -907,10 +913,14 @@ test('an invalidated inline-only save does not survive a handoff', async () => {
   expect(store.get('/local')).toBe(true);
 });
 
-test.each([true, false])(
-  'a source duplicate shows an error and recovers with section info %s',
-  async (hasSection) => {
-    const { notes, emit, errors, el } = await mount();
+test.each([
+  { inTab: false, hasSection: true },
+  { inTab: false, hasSection: false },
+  { inTab: true, hasSection: false },
+])(
+  'a source duplicate recovers with inTab=$inTab and hasSection=$hasSection',
+  async ({ inTab, hasSection }) => {
+    const { notes, emit, errors, el } = await mount(undefined, ['A', 'B'], inTab);
     el.hasSection = hasSection;
     const expected = { ...notes };
     store.update({ '/done': true });
@@ -923,5 +933,31 @@ test.each([true, false])(
     expect(errors).toEqual([]);
     expect(notes).toEqual(expected);
     expect(store.get('/done')).toBe(false);
+    store.update({ '/done': true, '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A).toBe(fence('{"done":true}'));
+    expect(notes.Source).toContain('"local": true');
+  },
+);
+
+test.each(['missing section', 'outdated end line'])(
+  'a visible tab recovers from an external duplicate despite %s',
+  async (kind) => {
+    const { notes, emit, errors, el } = await mount(undefined, ['A', 'B'], true);
+    if (kind === 'missing section') el.hasSection = false;
+    else {
+      store.update({ '/local': [1, 2] });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(notes.Source!.split('\n').length).toBeGreaterThan(3);
+    }
+    notes.B = initial;
+    await emit('modify', 'B');
+    expect(errors.join(' ')).toContain('more than one place');
+    notes.B = fence('{}');
+    await emit('modify', 'B');
+    expect(errors).toEqual([]);
+    store.update({ '/done': true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A).toBe(fence('{"done":true}'));
   },
 );

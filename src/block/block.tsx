@@ -22,7 +22,7 @@ import {
   type ModeHandoff,
   type ModeKey,
 } from './handoff';
-import { findSourceBlock, InlineState } from '../state/inline';
+import { InlineSource, InlineState } from '../state/inline';
 import { createLiveBlock } from './live-block';
 import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 import { parseSpec, structureErrors } from '../spec';
@@ -35,15 +35,17 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   private handoff?: ModeHandoff;
   private writer?: StateWriter;
   private data?: DataSync;
+  private readonly source: InlineSource;
   private session: Component | null = null;
 
   constructor(
     private readonly app: App,
-    private source: string,
+    source: string,
     containerEl: HTMLElement,
     private readonly ctx: MarkdownPostProcessorContext,
   ) {
     super(containerEl);
+    this.source = new InlineSource(ctx, containerEl, source);
   }
 
   static reconcile(this: void): void {
@@ -64,6 +66,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private connect(): void {
+    const section = this.source.section();
     const root = this.containerEl.closest(
       '.view-content > :is(.markdown-reading-view, .markdown-source-view)',
     );
@@ -81,7 +84,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         direct:
           (sourceFile === null || sourceFile === tab.file) &&
           !this.containerEl.closest('.internal-embed, .markdown-embed') &&
-          isTopLevelFence(this.ctx.getSectionInfo(this.containerEl)),
+          isTopLevelFence(section),
       };
     }
     JsonRenderBlock.copies.add(this);
@@ -99,22 +102,25 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   private modeKey(requireFresh = true): ModeKey | undefined {
     if (!this.view?.direct) return undefined;
     const { tab, file } = this.view;
-    const section = this.ctx.getSectionInfo(this.containerEl);
-    if (!section || (requireFresh && !isFreshSection(section, tab.getViewData(), this.source)))
+    const section = this.source.section();
+    if (!section || (requireFresh && !isFreshSection(section, tab.getViewData(), this.source.body)))
       return undefined;
-    return { tab, file, line: section.lineStart, source: this.source };
+    return { tab, file, line: section.lineStart, source: this.source.body };
   }
 
   private start(recheck = false): void {
-    const key = this.modeKey();
-    if (this.session || (this.view?.direct && !key)) return;
+    if (this.session) return;
+    const key = recheck ? undefined : this.modeKey();
+    if (!recheck && this.view?.direct && !key) return;
     const session = this.addChild(new Component());
     this.session = session;
-    this.handoff =
-      (key ? takeMode(key) : undefined) ??
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId);
-    if (this.handoff) this.handoff.live.owner = this;
-    const result = parseSpec(this.source);
+    if (!recheck) {
+      this.handoff =
+        (key ? takeMode(key) : undefined) ??
+        takeHandoff(this.ctx.sourcePath, this.source.body, this.ctx.docId);
+      if (this.handoff) this.handoff.live.owner = this;
+    }
+    const result = parseSpec(this.source.body);
     if (!result.ok) {
       this.renderErrors(result.errors);
       return;
@@ -134,38 +140,31 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     data.load();
     if (data.errors.length) this.renderErrors(data.errors);
     else if (!recheck && !data.hasData && !this.handoff?.drain)
-      this.show(session, result.spec, inline, data);
-    else void this.mountWithData(session, result.spec, inline, data, recheck);
+      this.mount(session, result.spec, inline, data);
+    else void this.mountWithData(session, result.spec, data, recheck);
   }
 
   private async mountWithData(
     session: Component,
     spec: Spec,
-    inline: StateSnapshot,
     data: DataSync,
     recheck: boolean,
   ): Promise<void> {
     if (this.handoff?.drain) await this.handoff.drain;
-    if (this.session !== session || (this.view?.direct && !this.modeKey())) return;
+    if (this.session !== session || !this.isShown()) return;
+    const loaded = await data.loadState();
+    if (!loaded || this.session !== session || !this.isShown()) return;
     if (recheck && data.source) {
+      const locate = this.source.capture();
       const text = await this.app.vault.read(data.source);
-      if (this.session !== session) return;
+      if (this.session !== session || !this.isShown()) return;
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
-      const section = this.ctx.getSectionInfo(this.containerEl);
-      if (!findSourceBlock(text, this.source, section?.lineStart))
+      if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
         return this.renderErrors(['The source block changed']);
-    }
-    const loaded = await data.loadState();
-    if (!loaded || this.session !== session || (this.view?.direct && !this.modeKey())) return;
+    } else if (this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
-    else this.show(session, spec, { ...inline, ...loaded.values }, data);
-  }
-
-  private show(session: Component, spec: Spec, state: StateSnapshot, data: DataSync): void {
-    const errors = structureErrors({ ...spec, state });
-    if (errors.length > 0) this.renderErrors(errors);
-    else this.mount(session, spec, state, data);
+    else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);
   }
 
   private restart(session: Component): void {
@@ -177,32 +176,25 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   private mount(session: Component, spec: Spec, state: StateSnapshot, data: DataSync): void {
+    const errors = structureErrors({ ...spec, state });
+    if (errors.length) return this.renderErrors(errors);
     const owners = data.ownership;
     if (this.handoff && (this.handoff.invalid || !sameOwners(this.handoff.owners, owners)))
       this.release(true);
     const carried = this.handoff;
     const live = carried?.live ?? createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
-    const handoff: ModeHandoff = carried ?? { live, owners, source: this.source };
+    const handoff: ModeHandoff = carried ?? { live, owners, source: this.source.body };
     this.handoff = handoff;
     this.containerEl.appendChild(live.host);
     if (!live.portalHost.isConnected) this.containerEl.doc.body.appendChild(live.portalHost);
-    const inline = new InlineState(
-      this.app,
-      this.ctx,
-      this.containerEl,
-      this.source,
-      spec.state ?? {},
-      data,
-      (written) => {
-        this.source = written;
-        handoff.source = written;
-        const owner = live.owner;
-        const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
-        if (key) offerMode(key, handoff);
-        else offerHandoff(this.ctx.sourcePath, this.ctx.docId, this.containerEl, handoff);
-      },
-    );
+    const inline = new InlineState(this.app, this.source, spec.state ?? {}, data, (written) => {
+      handoff.source = written;
+      const owner = live.owner;
+      const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
+      if (key) offerMode(key, handoff);
+      else offerHandoff(this.ctx.sourcePath, this.ctx.docId, this.containerEl, handoff);
+    });
     data.attach(live.store, () => inline.validate(), carried ? state : undefined);
     this.writer = session.addChild(
       new StateWriter(this.containerEl, live.store, inline, data, () => {

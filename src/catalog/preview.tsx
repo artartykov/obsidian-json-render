@@ -26,12 +26,38 @@ export const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 export function embeddedImageSource(value: unknown): string | null {
   const src = text(value);
+  if (!src.startsWith('data:image/')) return null;
   const comma = src.indexOf(',');
-  if (comma < 0 || !src.slice(comma + 1).trim()) return null;
+  if (comma < 0) return null;
   const header = src.slice(0, comma);
-  const raster = /^data:image\/(?:png|apng|jpeg|gif|webp)(?:;[^;=]+=[^;]+)*;base64$/;
-  const svg = /^data:image\/svg\+xml(?:;[^;=]+=[^;]+)*(?:;utf8|;base64)?$/;
-  return raster.test(header) || svg.test(header) ? src : null;
+  const payload = src.slice(comma + 1).trim();
+  if (!payload) return null;
+  try {
+    if (/^data:image\/svg\+xml(?:;[^;=]+=[^;]+)*(?:;utf8|;base64)?$/.test(header)) {
+      const svg = header.endsWith(';base64') ? atob(payload) : decodeURIComponent(payload);
+      return /<svg\b/i.test(svg) ? src : null;
+    }
+    const format = /^data:image\/(png|apng|jpeg|gif|webp)(?:;[^;=]+=[^;]+)*;base64$/.exec(
+      header,
+    )?.[1];
+    if (!format) return null;
+    const bytes = atob(payload);
+    switch (format) {
+      case 'png':
+      case 'apng':
+        return bytes.length >= 24 && bytes.startsWith('\x89PNG\r\n\x1a\n') ? src : null;
+      case 'jpeg':
+        return bytes.startsWith('\xff\xd8\xff') && bytes.includes('\xff\xd9') ? src : null;
+      case 'gif':
+        return bytes.length >= 10 && bytes.startsWith('GIF8') ? src : null;
+      case 'webp':
+        return bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP' ? src : null;
+      default:
+        return null;
+    }
+  } catch {
+    return null;
+  }
 }
 
 export const num = (value: unknown) => (typeof value === 'number' ? value : null);

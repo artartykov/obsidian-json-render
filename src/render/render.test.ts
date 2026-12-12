@@ -1,11 +1,9 @@
 import dns from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { components } from '../catalog';
 import { renderNote } from '../cli/render-note';
-import { renderSpec } from './render-spec';
 
 const fixture = new URL('fixtures/all-components.md', import.meta.url);
 
@@ -45,8 +43,10 @@ describe('renderNote', () => {
     ['empty', '', ''],
     ['unsupported', 'data:image/bmp;base64,Qk0=', 'data:image/bmp;base64,Qk0='],
     ['empty payload', 'data:image/png;base64,', 'data:image/png;base64,'],
+    ['mismatched', 'data:image/png;base64,Qk0=', 'data:image/png;base64,Qk0='],
+    ['malformed', 'data:image/png;base64,not-valid', 'data:image/png;base64,not-valid'],
     ['embedded', png, png],
-  ] as const)('previews %s sources without DNS or fetch', async (_, avatar, image) => {
+  ] as const)('previews %s sources without DNS or fetch', async (source, avatar, image) => {
     const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
     syncBuiltinESMExports();
     const fetch = vi.fn().mockRejectedValue(new Error('Unexpected fetch'));
@@ -65,22 +65,9 @@ describe('renderNote', () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(block?.errors).toEqual([]);
     expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
-    const markup = renderToStaticMarkup(renderSpec(spec, {}, 688));
-    expect(markup).toContain('>Unsized<');
-    if (avatar === png) {
-      const images = markup.match(/<img [^>]*>/g) ?? [];
-      expect(images).toHaveLength(2);
-      for (const img of images) expect(img).toContain(png);
-      expect(images[0]).toContain('width="48"');
-      expect(images[0]).toContain('height="48"');
-      expect(images[1]).toContain('width="80"');
-      expect(images[1]).toContain('height="60"');
-    } else {
-      expect(markup).toContain('>JD<');
-      expect(markup).toContain('width:48px');
-      expect(markup).toContain('height:48px');
-      expect(markup).toContain('>Photo<');
-    }
+    const expected = source === 'embedded' ? 'embedded' : 'fallback';
+    const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
+    expect(block?.png).toEqual(new Uint8Array(await readFile(snapshot)));
   });
 
   test('reports invalid blocks without an image', async () => {

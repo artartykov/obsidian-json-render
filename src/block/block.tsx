@@ -38,7 +38,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   constructor(
     private readonly app: App,
-    private readonly source: string,
+    private source: string,
     containerEl: HTMLElement,
     private readonly ctx: MarkdownPostProcessorContext,
   ) {
@@ -201,6 +201,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       spec.state ?? {},
       data?.keys ?? new Set(),
       (written) => {
+        this.source = written;
         handoff.source = written;
         const owner = live.owner;
         const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();

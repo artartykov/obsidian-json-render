@@ -349,3 +349,53 @@ test('rejects all changes in a destination when one key loses its owner', async 
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
 });
+
+test('saves external edits after an inline save changes the section length on the same mount', async () => {
+  const { notes } = await mount();
+  const original = store;
+  store.update({ '/local': [1, 2] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.Source!.split('\n').length).toBeGreaterThan(3);
+  const saved = notes.Source;
+  store.update({ '/done': true });
+  block.unload();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store).toBe(original);
+  expect(notes).toEqual({ Source: saved, A: fence('{"done":true}'), B: fence('{}') });
+});
+
+test.each(['/local', '/done'])(
+  'rejects a delayed %s save when a sibling gains a duplicate without a timestamp or event',
+  async (key) => {
+    const { notes, errors, beforeWrite } = await mount();
+    let resume!: () => void;
+    beforeWrite.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resume = resolve;
+        }),
+    );
+    store.update({ [key]: true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(beforeWrite).toHaveBeenCalledOnce();
+    notes.B = initial;
+    const expected = { ...notes };
+    resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+    expect(errors.join(' ')).toContain('more than one place');
+  },
+);
+
+test('a rejected later destination leaves the first save intact and skips inline state', async () => {
+  const { notes, emit, beforeWrite } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  const expected = { ...notes, A: fence('{"done":true}'), B: fence('{bad}') };
+  beforeWrite.mockImplementation(async (path) => {
+    if (path === 'B') notes.B = expected.B;
+  });
+  store.update({ '/done': true, '/count': 2, '/local': true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});

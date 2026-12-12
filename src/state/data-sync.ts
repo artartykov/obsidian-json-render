@@ -3,7 +3,7 @@ import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
   matchesBaseline,
   recoveryValues,
-  dataBaseline,
+  baselineForKey,
   collectState,
   readDataNote,
   writeDataNote,
@@ -85,8 +85,8 @@ export class DataSync extends Component {
     if (!this.isCurrent()) return null;
     if (!result.ok) return result;
     this.owners = result.owners;
-    for (const [key, value] of Object.entries(result.values)) {
-      this.synced.set(key, dataBaseline(value, result.preciseValues.get(key)));
+    for (const key of Object.keys(result.values)) {
+      this.synced.set(key, baselineForKey(result, key));
     }
     return result;
   }
@@ -333,16 +333,16 @@ export class DataSync extends Component {
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(result.values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
-      const next = dataBaseline(value, result.preciseValues.get(key));
+      const next = baselineForKey(result, key);
       const baseline = this.synced.get(key);
       this.deferred.delete(key);
       const local = store.get(pointer(key));
       if (!matchesBaseline(local, baseline)) {
-        if (next.file !== baseline?.file) this.deferred.add(key);
+        if (next.fileKey !== baseline?.fileKey) this.deferred.add(key);
         continue;
       }
-      this.synced.set(key, next.store === baseline?.store ? { ...next, value: local } : next);
-      if (next.store === baseline?.store) continue;
+      this.synced.set(key, next.storeKey === baseline?.storeKey ? { ...next, value: local } : next);
+      if (next.storeKey === baseline?.storeKey) continue;
       updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);

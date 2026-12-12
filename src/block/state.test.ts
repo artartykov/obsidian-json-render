@@ -1614,3 +1614,27 @@ test('does not assign a single rounded ID to two possible destinations', async (
   expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
   expect(notices[0]?.values).toContain('9007199254740993');
 });
+
+test('moving a row between lists in one key preserves its exact ID', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":{"todo":[{"id":9007199254740993}],"done":[]}}');
+  await emit();
+  const row = store.get('/tasks/todo/0');
+  store.set('/tasks', { todo: [], done: [row] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
+});
+
+test('ambiguous recovery distinguishes a retained overflowing ID from a cleared ID', async () => {
+  const { notes, emit } = await mount();
+  const source = '[{"id":1e400},{"id":2e400}]';
+  notes.A = fence('{"tasks":' + source + '}');
+  await emit();
+  store.set('/tasks', [{ id: Infinity }, { id: null }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain(source);
+  expect(notices[0]?.values).toContain('[{"id":"Infinity"},{"id":null}]');
+  store.set('/tasks', [{ id: null }, { id: Infinity }]);
+  expect(notices[0]?.values).toContain('[{"id":null},{"id":"Infinity"}]');
+});

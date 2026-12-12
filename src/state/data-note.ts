@@ -169,24 +169,31 @@ export function sameOwners(a: Owners, b: Owners): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
-export function canonicalJson(value: unknown): string {
+function storeFingerprint(value: unknown): string {
   if (typeof value === 'number') return String(value);
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (Array.isArray(value)) return '[' + value.map(storeFingerprint).join(',') + ']';
   if (isRecord(value)) {
     const members = Object.keys(value)
       .sort()
-      .map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key]));
+      .map((key) => JSON.stringify(key) + ':' + storeFingerprint(value[key]));
     return '{' + members.join(',') + '}';
   }
   return JSON.stringify(value);
 }
 
 export function dataBaseline(value: unknown, literals: NumericLiteral[] = []) {
-  const store = canonicalJson(value);
+  const storeKey = storeFingerprint(value);
   const numbers = literals
     .map(({ path, raw }) => JSON.stringify([path, normalizedDecimal(raw)]))
     .sort();
-  return { value, store, file: JSON.stringify([store, numbers]), literals };
+  return { value, storeKey, fileKey: JSON.stringify([storeKey, numbers]), literals };
+}
+
+export function baselineForKey(
+  data: { values: Record<string, unknown>; preciseValues: Map<string, NumericLiteral[]> },
+  key: string,
+) {
+  return dataBaseline(data.values[key], data.preciseValues.get(key));
 }
 
 export interface DataEdit {
@@ -199,33 +206,31 @@ interface Candidate {
   path: JSONPath;
 }
 
-function arrayCandidates(before: unknown[], after: unknown[], path: JSONPath) {
-  const originals = new Map<unknown, Candidate>();
-  const remaining: Candidate[] = [];
-  const retained = new Set(after);
-  before.forEach((value, index) => {
-    const candidate = { value, path: [...path, index] };
-    if (value !== null && typeof value === 'object') {
-      originals.set(value, candidate);
-      if (retained.has(value)) return;
-    }
-    remaining.push(candidate);
-  });
-  return (value: unknown, index: number) => {
-    const original = before === after ? { value, path: [...path, index] } : originals.get(value);
-    return original ? [original] : remaining;
-  };
+function referencePaths(root: unknown) {
+  const paths = new Map<unknown, JSONPath>();
+  function walk(value: unknown, path: JSONPath) {
+    if (value === null || typeof value !== 'object') return;
+    paths.set(value, path);
+    if (Array.isArray(value)) value.forEach((item, i) => walk(item, [...path, i]));
+    else for (const [key, item] of Object.entries(value)) walk(item, [...path, key]);
+  }
+  walk(root, []);
+  return paths;
 }
 
 function proposalNumbers({ baseline, value }: DataEdit) {
   const literals: NumericLiteral[] = [];
-  let ambiguous = false;
+  const unresolved: JSONPath[] = [];
   if (!baseline.literals.length || baseline.value === value)
-    return { literals: baseline.literals, ambiguous };
+    return { literals: baseline.literals, unresolved };
+  const originalPaths = referencePaths(baseline.value);
+  const retained = referencePaths(value);
   const rawByPath = new Map(baseline.literals.map(({ path, raw }) => [JSON.stringify(path), raw]));
   const rounded = new Set(baseline.literals.map(({ raw }) => Number(raw)));
   const matches = new Map<string, { raw: string; capacity: number; targets: JSONPath[] }>();
   function visit(next: unknown, path: JSONPath, candidates: Candidate[]) {
+    const originalPath = originalPaths.get(next);
+    if (originalPath) candidates = [{ value: next, path: originalPath }];
     if (typeof next === 'number' && rounded.has(next)) {
       const choices = new Map<string, string>();
       const origins: string[] = [];
@@ -236,7 +241,7 @@ function proposalNumbers({ baseline, value }: DataEdit) {
         const raw = rawByPath.get(origin) ?? String(next);
         choices.set(normalizedDecimal(raw), raw);
       }
-      if (choices.size > 1) ambiguous = true;
+      if (choices.size > 1) unresolved.push(path);
       else
         for (const raw of choices.values()) {
           if (raw === String(next)) continue;
@@ -250,14 +255,18 @@ function proposalNumbers({ baseline, value }: DataEdit) {
           matches.set(group, match);
         }
     } else if (Array.isArray(next)) {
-      const sources = candidates.flatMap((c) =>
-        Array.isArray(c.value) ? [arrayCandidates(c.value, next, c.path)] : [],
+      const remaining = candidates.flatMap(({ value, path }) =>
+        Array.isArray(value)
+          ? value.flatMap((item: unknown, i) =>
+              retained.has(item) ? [] : [{ value: item, path: [...path, i] }],
+            )
+          : [],
       );
       next.forEach((item, i) =>
         visit(
           item,
           [...path, i],
-          sources.flatMap((source) => source(item, i)),
+          originalPath ? [{ value: item, path: [...originalPath, i] }] : remaining,
         ),
       );
     } else if (isRecord(next)) {
@@ -274,10 +283,10 @@ function proposalNumbers({ baseline, value }: DataEdit) {
   }
   visit(value, [], [{ value: baseline.value, path: [] }]);
   for (const { raw, capacity, targets } of matches.values()) {
-    if (targets.length > capacity) ambiguous = true;
+    if (targets.length > capacity) unresolved.push(...targets);
     else for (const path of targets) literals.push({ path, raw });
   }
-  return { literals, ambiguous };
+  return { literals, unresolved };
 }
 
 export function matchesBaseline(
@@ -286,10 +295,10 @@ export function matchesBaseline(
 ): boolean {
   if (!baseline) return false;
   if (value === baseline.value) return true;
-  if (canonicalJson(value) !== baseline.store) return false;
+  if (storeFingerprint(value) !== baseline.storeKey) return false;
   if (!baseline.literals.length) return true;
-  const { literals, ambiguous } = proposalNumbers({ value, baseline });
-  return !ambiguous && dataBaseline(value, literals).file === baseline.file;
+  const { literals, unresolved } = proposalNumbers({ value, baseline });
+  return !unresolved.length && dataBaseline(value, literals).fileKey === baseline.fileKey;
 }
 
 function replaceValue(
@@ -306,20 +315,26 @@ export function recoveryValues(
   snapshot: Record<string, unknown>,
   synced: ReadonlyMap<string, DataEdit['baseline']>,
 ): string {
-  let json = JSON.stringify(snapshot);
+  let json = JSON.stringify(snapshot, (_key, value: unknown) =>
+    typeof value === 'number' && !Number.isFinite(value) ? String(value) : value,
+  );
+  const paths: JSONPath[] = [];
   const sources: string[] = [];
   for (const [key, baseline] of synced) {
     if (!baseline.literals.length) continue;
-    const { literals, ambiguous } = proposalNumbers({ baseline, value: snapshot[key] });
+    const { literals, unresolved } = proposalNumbers({ baseline, value: snapshot[key] });
     json = restoreNumbers(json, key, literals);
-    if (ambiguous)
+    for (const path of unresolved) paths.push([key, ...path]);
+    if (unresolved.length)
       sources.push(
         restoreNumbers(JSON.stringify({ [key]: baseline.value }), key, baseline.literals),
       );
   }
   return sources.length
-    ? 'Pending changes (ambiguous numbers are rounded):\n' +
+    ? 'Pending changes (unresolved numbers are rounded or shown as strings):\n' +
         json +
+        '\nUnresolved number paths: ' +
+        JSON.stringify(paths) +
         '\nExact original values:\n' +
         sources.join('\n')
     : json;
@@ -359,18 +374,18 @@ export function writeDataNote(
       if (!remaining.delete(key)) return rejected;
       const edit = changes.get(key);
       if (!edit) continue;
-      const current = dataBaseline(result.values[key], result.preciseValues.get(key));
-      const { literals, ambiguous } = proposalNumbers(edit);
-      if (ambiguous)
+      const current = baselineForKey(result, key);
+      const { literals, unresolved } = proposalNumbers(edit);
+      if (unresolved.length)
         throw new Error(
           `Conflict on key "${key}": rounded numbers are ambiguous. Compare the pending changes with the exact original values.`,
         );
       const proposal = dataBaseline(edit.value, literals);
-      if (current.file === proposal.file) {
+      if (current.fileKey === proposal.fileKey) {
         confirmed.set(key, proposal);
         continue;
       }
-      if (current.file !== edit.baseline.file) {
+      if (current.fileKey !== edit.baseline.fileKey) {
         conflict = key;
         continue;
       }
@@ -383,8 +398,8 @@ export function writeDataNote(
       for (const key of Object.keys(result.values)) {
         const expected = confirmed.get(key);
         if (!expected) continue;
-        const actual = dataBaseline(saved.values[key], saved.preciseValues.get(key));
-        if (actual.file !== expected.file)
+        const actual = baselineForKey(saved, key);
+        if (actual.fileKey !== expected.fileKey)
           throw new Error('Cannot save key ' + key + ' without losing data');
       }
       lines.splice(block.open + 1, block.close - block.open - 1, body);

@@ -188,34 +188,40 @@ test('compiled typography follows the note and the popup interface independently
           target.shadowRoot!.adoptedStyleSheets = [sheet];
         });
     }, css);
-    const font = (selector: string) =>
-      page.locator(selector).evaluate((el) => {
-        const { fontFamily, fontSize, lineHeight } = getComputedStyle(el);
-        return [fontFamily, fontSize, lineHeight];
-      });
-    expect(await font('.json-render p:first-child')).toEqual(['serif', '20px', '32px']);
-    expect(await font('.json-render-portals p:first-child')).toEqual(['monospace', '13px', '24px']);
-    expect((await font('.json-render code'))[0]).toMatch(/mono/i);
-    expect((await font('.json-render p:nth-child(2)'))[1]).toBe('25px');
-    await page.addStyleTag({ content: 'article { font:24px/36px sans-serif }' });
-    expect(await font('.json-render p:first-child')).toEqual(['sans-serif', '24px', '36px']);
-    expect((await font('.json-render p:nth-child(2)'))[1]).toBe('30px');
-    expect(await font('.json-render-portals p:first-child')).toEqual(['monospace', '13px', '24px']);
-    const controls = page.locator('.json-render :is(button, input:not([type=hidden]))');
-    const sizes = () =>
-      controls.evaluateAll((nodes) =>
+    const styles = (selector: string) =>
+      page.locator(selector).evaluateAll((nodes) =>
         nodes.map((el) => {
-          const { fontFamily, fontSize, height } = getComputedStyle(el);
-          return [fontFamily, fontSize, height];
+          const { fontFamily, fontSize, lineHeight, height } = getComputedStyle(el);
+          return { fontFamily, fontSize, lineHeight, height };
         }),
       );
-    await expect.poll(sizes).toEqual(Array(3).fill(['sans-serif', '15px', '34px']));
-    await page.setViewportSize({ width: 390, height: 800 });
+    const body = () => styles('.json-render p:first-child');
+    const popup = () => styles('.json-render-portals p:first-child');
+    const popupFont = { fontFamily: 'monospace', fontSize: '13px', lineHeight: '24px' };
+    const lead = () => styles('.json-render p:nth-child(2)');
+    await expect
+      .poll(body)
+      .toMatchObject([{ fontFamily: 'serif', fontSize: '20px', lineHeight: '32px' }]);
+    await expect.poll(popup).toMatchObject([popupFont]);
+    expect((await styles('.json-render code'))[0]?.fontFamily).toMatch(/mono/i);
+    expect(await lead()).toMatchObject([{ fontSize: '25px' }]);
+    await page.addStyleTag({ content: 'article { font:24px/36px sans-serif }' });
+    expect(await body()).toMatchObject([
+      { fontFamily: 'sans-serif', fontSize: '24px', lineHeight: '36px' },
+    ]);
+    expect(await lead()).toMatchObject([{ fontSize: '30px' }]);
+    expect(await popup()).toMatchObject([popupFont]);
 
-    await expect.poll(sizes).toEqual(Array(3).fill(['sans-serif', '17px', '44px']));
-    expect((await font('.json-render-portals button[data-slot=button]')).slice(0, 2)).toEqual([
-      'monospace',
-      '13px',
+    const controls = () => styles('.json-render :is(button, input:not([type=hidden]))');
+    await expect
+      .poll(controls)
+      .toMatchObject(Array(3).fill({ fontFamily: 'sans-serif', fontSize: '15px', height: '34px' }));
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect
+      .poll(controls)
+      .toMatchObject(Array(3).fill({ fontFamily: 'sans-serif', fontSize: '17px', height: '44px' }));
+    expect(await styles('.json-render-portals button[data-slot=button]')).toMatchObject([
+      { fontFamily: 'monospace', fontSize: '13px' },
     ]);
 
     const headings = page.locator('.json-render :is(h1,h2,h3,h4)');

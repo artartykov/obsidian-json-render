@@ -1,3 +1,4 @@
+import { invalidResolvedProps } from './invalid-props.fixture';
 import { hasBackground, markupItems } from './preview-test';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
@@ -34,11 +35,8 @@ const form = (state: Record<string, unknown>) => ({
 });
 
 describe('registry', () => {
-  test.each([
-    ['Select', { label: 'Pick', name: 'pick', options: { $state: '/bad' } }, 'bad', 'options'],
-    ['Table', { columns: ['Name'], rows: { $state: '/bad' } }, [['ok'], 'bad'], 'rows.1'],
-  ] as const)('reports invalid resolved %s props', (type, props, bad, path) => {
-    const html = render({ root: 'field', state: { bad }, elements: { field: { type, props } } });
+  test.each(invalidResolvedProps)('reports invalid resolved $type props', ({ spec, path }) => {
+    const html = render(spec);
     expect(html).toContain('role="alert"');
     expect(html).toContain('elements.field.props.' + path);
   });

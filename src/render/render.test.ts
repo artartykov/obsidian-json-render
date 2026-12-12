@@ -1,3 +1,4 @@
+import { invalidResolvedProps } from '../catalog/invalid-props.fixture';
 import dns from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -21,15 +22,15 @@ afterEach(() => {
 });
 
 describe('renderNote', () => {
-  test.each([
-    ['Select', { label: 'Pick', name: 'pick', options: { $state: '/bad' } }, 'bad', 'options'],
-    ['Table', { columns: ['Name'], rows: { $state: '/bad' } }, [['ok'], 'bad'], 'rows.1'],
-  ] as const)('reports invalid resolved %s props', async (type, props, bad, path) => {
-    const text = note({ root: 'field', state: { bad }, elements: { field: { type, props } } });
-    const [block] = await renderNote(fixture.pathname, text);
-    expect(block?.png).toBeNull();
-    expect(block?.errors.join()).toContain('elements.field.props.' + path);
-  });
+  test.each(invalidResolvedProps)(
+    'reports invalid resolved $type props',
+    async ({ spec, path }) => {
+      const text = note(spec);
+      const [block] = await renderNote(fixture.pathname, text);
+      expect(block?.png).toBeNull();
+      expect(block?.errors.join()).toContain('elements.field.props.' + path);
+    },
+  );
 
   test('renders every catalog component without warnings', async () => {
     const text = await readFile(fixture, 'utf8');

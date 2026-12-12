@@ -123,7 +123,13 @@ describe('parseSpec', () => {
     [{ $index: 42 }, '$index'],
     [{ $template: [] }, '$template'],
     [{ $cond: true, $then: 'yes' }, '$cond'],
-    [{ $cond: { $index: 2 }, $then: 'a', $else: 'b' }, '$cond'],
+    [{ $cond: { $index: 2 }, $then: 'a', $else: 'b' }, '$cond.$index'],
+    [{ $cond: { $state: '/x', eq: { $state: 1 } }, $then: 'a', $else: 'b' }, '$cond.eq.$state'],
+    [
+      { $cond: { $or: [{ $state: '/x', eq: { $staet: '/y' } }] }, $then: 'a', $else: 'b' },
+      '$cond.$or.0.eq.$staet',
+    ],
+    [{ $cond: { $state: '/x', eq: 1, neq: 2 }, $then: 'a', $else: 'b' }, '$cond.neq'],
     [{ $cond: true, $then: 'ok', $else: { $oops: true } }, '$else.$oops'],
     [{ $state: '/name', $index: true }, '$index'],
   ])('rejects malformed prop expression %j', (text, directive) => {

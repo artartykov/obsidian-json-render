@@ -12,6 +12,43 @@ const argumentsByDirective = new Map<string, z.ZodType>([
   ['$template', z.string()],
 ]);
 
+const comparison = z.strictObject({ $state: statePath });
+const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'];
+
+function conditionError(value: unknown, path: string): string | undefined {
+  if (Array.isArray(value)) {
+    for (const [index, child] of value.entries()) {
+      const error = conditionError(child, path + '.' + index);
+      if (error) return error;
+    }
+    return;
+  }
+  if (!isRecord(value)) return;
+  const directives = Object.keys(value).filter((key) => key.startsWith('$'));
+  const [directive, extra] = directives;
+  if (extra) return path + '.' + extra;
+  if (!directive) return path;
+  const field = path + '.' + directive;
+  if (directive === '$and' || directive === '$or') {
+    const children = value[directive];
+    return Array.isArray(children) ? conditionError(children, field) : field;
+  }
+  if (
+    !['$state', '$item', '$index'].includes(directive) ||
+    !argumentsByDirective.get(directive)?.safeParse(value[directive]).success
+  )
+    return field;
+  const [operator, other] = operators.filter((key) => key in value);
+  if (other) return path + '.' + other;
+  if (!operator) return;
+  const operand = value[operator];
+  if (isRecord(operand) && !comparison.safeParse(operand).success) {
+    const key = Object.keys(operand).find((name) => name !== '$state') ?? '$state';
+    return path + '.' + operator + '.' + key;
+  }
+  return undefined;
+}
+
 export function checkExpression(value: unknown, path: string, errors: string[]): boolean {
   if (!isRecord(value) && !Array.isArray(value)) return false;
   const keys = Object.keys(value);
@@ -24,11 +61,12 @@ export function checkExpression(value: unknown, path: string, errors: string[]):
     return dynamic;
   }
   if ('$cond' in value) {
-    if (
-      !('$then' in value && '$else' in value) ||
-      !VisibilityConditionStrictSchema.safeParse(value.$cond).success
-    ) {
-      errors.push(path + '.$cond: expected a condition with $then and $else');
+    if (!('$then' in value && '$else' in value))
+      errors.push(path + '.$cond: expected $then and $else');
+    const conditionPath = path + '.$cond';
+    const invalid = conditionError(value.$cond, conditionPath);
+    if (invalid || !VisibilityConditionStrictSchema.safeParse(value.$cond).success) {
+      errors.push((invalid ?? conditionPath) + ': invalid condition');
     }
     for (const branch of ['$then', '$else'])
       checkExpression(value[branch], path + '.' + branch, errors);

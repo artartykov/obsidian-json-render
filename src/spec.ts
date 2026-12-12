@@ -22,7 +22,7 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
     return { ok: false, errors: [`state: expected an object at line ${line}`] };
   }
   const { stateFrom, rest } = takeStateFrom(getNodeValue(tree));
-  const candidate = withDefaultChildren(rest);
+  const candidate = prepareElements(rest);
   const structure = catalog.validate(candidate);
   const errors = [
     ...(stateFrom ? [] : ['stateFrom: expected an array of note names']),
@@ -63,7 +63,7 @@ function formatZodError(error: ZodError | undefined, prefix = ''): string[] {
   });
 }
 
-function withDefaultChildren(value: unknown): unknown {
+function prepareElements(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.elements)) return value;
   const elements = Object.fromEntries(
     Object.entries(value.elements).map(([key, element]) => [

@@ -1831,3 +1831,70 @@ test('discarding an ambiguous copy retires its refreshed source before the next 
   expect(notices).toHaveLength(0);
   expect(notes.A).toContain('9007199254740992');
 });
+
+const invalidNotes = [
+  {
+    path: 'Source',
+    original: '{"local":false}',
+    replacement: '["a","b"]',
+    error: 'state: expected an object at line 5',
+  },
+  {
+    path: 'Source',
+    original: '"local":false',
+    replacement: '"local":false,"local":true',
+    error: 'Duplicate key "local" at line 5',
+  },
+  {
+    path: 'A',
+    original: '"done":false',
+    replacement: '"done":true,"done":false',
+    error: 'A: Duplicate key "done" at line 2',
+  },
+];
+
+test.each(invalidNotes)(
+  'opening $replacement leaves all notes untouched',
+  async ({ path, original, replacement, error }) => {
+    const { notes, errors, remount, commit } = await mount(['[[A]]']);
+    block.unload();
+    notes[path] = notes[path]!.replace(original, replacement);
+    const expected = { ...notes };
+    await remount();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(errors).toContain(error);
+    block.unload();
+    await vi.runAllTimersAsync();
+    expect(commit).not.toHaveBeenCalled();
+    expect(notes).toEqual(expected);
+  },
+);
+
+test.each(invalidNotes)(
+  'introducing $replacement cancels both pending saves',
+  async ({ path, original, replacement, error }) => {
+    const { notes, errors, el } = await mount(['[[A]]']);
+    el.hasSection = false;
+    store.update({ '/done': true, '/local': true });
+    notes[path] = notes[path]!.replace(original, replacement);
+    const expected = { ...notes };
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+    expect(errors).toContain(error);
+  },
+);
+
+test.each(invalidNotes)(
+  'reports $replacement when flushing on unload',
+  async ({ path, original, replacement, error }) => {
+    const { notes, el } = await mount(['[[A]]']);
+    store.update({ '/done': true, '/local': true });
+    notes[path] = notes[path]!.replace(original, replacement);
+    const expected = { ...notes };
+    el.isConnected = false;
+    block.unload();
+    await vi.runAllTimersAsync();
+    expect(notes).toEqual(expected);
+    expect(notices[0]?.message).toContain(error);
+  },
+);

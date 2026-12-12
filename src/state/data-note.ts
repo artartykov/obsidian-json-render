@@ -6,9 +6,8 @@ import {
   getNodeValue,
   parseTree,
   type Node,
-  type ParseError,
 } from 'jsonc-parser';
-import { formatSyntaxError } from '../spec';
+import { parseJsonTree } from '../json';
 import { isRecord } from '../utils/is-record';
 import { setValueInSource } from './source';
 
@@ -105,23 +104,19 @@ function collectLiterals(node: Node, body: string, literals: NumericLiteral[]): 
 }
 
 function parseDataBlock({ open, body }: JsonBlock) {
-  const syntaxErrors: ParseError[] = [];
-  const tree = parseTree(body, syntaxErrors, { disallowComments: true });
-  if (syntaxErrors.length) {
-    const errors = syntaxErrors.map((error) => formatSyntaxError(body, error, open + 2));
-    return { ok: false as const, errors: [...new Set(errors)] };
-  }
-  const value: unknown = tree && getNodeValue(tree);
+  const result = parseJsonTree(body, open + 2);
+  if (!result.ok) return result;
+  const { tree } = result;
+  const value: unknown = getNodeValue(tree);
   if (!isRecord(value))
     return { ok: false as const, errors: [`json block at line ${open + 1} is not an object`] };
   const preciseValues = new Map<string, NumericLiteral[]>();
-  for (const property of tree?.children ?? []) {
+  for (const property of tree.children ?? []) {
     const [key, child] = property.children ?? [];
     if (!key || !child) continue;
     const literals: NumericLiteral[] = [];
     collectLiterals(child, body, literals);
     if (literals.length) preciseValues.set(String(key.value), literals);
-    else preciseValues.delete(String(key.value));
   }
   return { ok: true as const, values: value, preciseValues };
 }

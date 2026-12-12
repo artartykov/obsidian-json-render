@@ -120,7 +120,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         takeHandoff(this.ctx.sourcePath, this.source.body, this.ctx.docId);
       if (this.handoff) this.handoff.live.owner = this;
     }
-    const result = parseSpec(this.source.body);
+    const section = this.source.section();
+    const result = parseSpec(this.source.body, section ? section.lineStart + 2 : 1);
     if (!result.ok) {
       this.renderErrors(result.errors);
       return;
@@ -162,7 +163,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       const errors = data.sourceErrors(text);
       if (errors.length) return this.renderErrors(errors);
       if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
-        return this.renderErrors(['The source block changed']);
+        return this.renderErrors(this.source.changeErrors(text));
     } else if (this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);

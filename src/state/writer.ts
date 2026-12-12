@@ -52,7 +52,10 @@ export class StateWriter extends Component {
   invalidate(): void {
     if (!this.isDirty(this.store.getSnapshot())) this.clearNotice();
     else if (!this.invalid || !this.notice)
-      this.report('The block or its data notes could not be verified.', false);
+      this.report(
+        this.data.validationError ?? 'The block or its data notes could not be verified.',
+        false,
+      );
     this.invalid = true;
     this.data.cancel();
     this.cancel();

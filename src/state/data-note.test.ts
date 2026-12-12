@@ -212,3 +212,17 @@ describe('writeDataNote', () => {
     });
   });
 });
+
+test.each([
+  ['{"a":1,\n"\\u0061":2}', 'a'],
+  ['{"a":[{"id":1,\n"id":1}]}', 'id'],
+])('rejects duplicate data properties on read and write in %s', (body, key) => {
+  const text = '# Data\n~~~json\n' + body + '\n~~~';
+  expect(readDataNote(text)).toEqual({ ok: false, errors: [`Duplicate key "${key}" at line 4`] });
+  const changes = captureEdits({ a: 3 }, new Map([['a', dataBaseline(2)]]));
+  expect(writeDataNote(text, changes, ['a'])).toEqual({ accepted: false, text });
+});
+
+test('allows the same field in separate data rows', () => {
+  expect(readDataNote('~~~json\n{"rows":[{"id":1},{"id":2}]}\n~~~').ok).toBe(true);
+});

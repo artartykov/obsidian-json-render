@@ -46,7 +46,8 @@ test('repeated labels follow their keyed todos after removal', async () => {
     },
   };
   const deadline = performance.now() + 16000;
-  const stepTimeout = () => Math.max(1, Math.min(6000, Math.ceil(deadline - performance.now())));
+  const stepTimeout = (limit = 6000) =>
+    Math.max(1, Math.min(limit, Math.ceil(deadline - performance.now())));
   const step = <T>(name: string, run: () => Promise<T>) => timed(name, stepTimeout(), run);
   const bundle = await step('bundle fixture', () =>
     build({
@@ -58,10 +59,10 @@ test('repeated labels follow their keyed todos after removal', async () => {
     }),
   );
   const browser = await chromium.launch({
-    ...(existsSync('/usr/bin/chromium')
+    ...(!existsSync('/opt/google/chrome/chrome') && existsSync('/usr/bin/chromium')
       ? { executablePath: '/usr/bin/chromium' }
       : { channel: 'chrome' }),
-    timeout: stepTimeout(),
+    timeout: stepTimeout(10000),
   });
   onTestFinished(() => timed('close browser', 3000, () => browser.close()));
   const page = await step('create browser page', () =>

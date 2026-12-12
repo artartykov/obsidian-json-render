@@ -1,5 +1,5 @@
 import { type Preview, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { Checkbox } from './checkbox';
 
 export const CheckboxSatori: Preview<typeof Checkbox.definition> = (props) => {
@@ -9,7 +9,7 @@ export const CheckboxSatori: Preview<typeof Checkbox.definition> = (props) => {
     <div style={{ gap: 8 }} tw="flex items-center">
       <div
         style={{ width: size, height: size }}
-        tw={`flex items-center justify-center rounded border text-xs ${checked ? 'bg-primary border-primary text-primary-foreground' : 'border-input'}`}
+        tw={`flex items-center justify-center rounded border text-xs ${checked ? 'bg-primary border-primary text-primary-foreground' : 'border-border'}`}
       >
         {checked && (
           <svg

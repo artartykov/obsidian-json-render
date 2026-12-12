@@ -19,7 +19,7 @@ import {
   type Series,
 } from '../chart-layout';
 import { type Preview, records } from '../preview';
-import { chartColorValues, colors } from '../preview-theme';
+import { chartColorValues, colors } from '../styles/preview-theme';
 import type { Chart } from './chart';
 
 const percent = (value: number, total: number) => `${(value / total) * 100}%`;
@@ -192,7 +192,7 @@ function FunnelPreview({
             height: 16,
             justifyContent: stage.text.inside ? 'center' : 'flex-start',
             padding: stage.text.inside ? '0 8px' : 0,
-            color: stage.text.inside ? '#ffffff' : colors['muted-foreground'],
+            color: stage.text.inside ? colors['primary-foreground'] : colors['muted-foreground'],
           }}
           tw={stage.text.inside ? 'flex text-xs font-medium' : 'flex text-xs'}
         >
@@ -360,7 +360,7 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
                   key={i}
                   d={slice.path}
                   fill={chartColorValues[slice.color]}
-                  stroke={colors.background}
+                  stroke={colors.surface}
                   strokeWidth={2}
                 />
               ))}

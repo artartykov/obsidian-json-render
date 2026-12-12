@@ -11,7 +11,7 @@ export const TabsSatori: Preview<typeof Tabs.definition> = (props, children, { b
         {tabs.map((tab) => (
           <div
             key={tab.value}
-            tw={`flex h-full items-center justify-center rounded-md px-2 text-sm font-medium ${tab.value === active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}
+            tw={`flex h-full items-center justify-center rounded-md px-2 text-sm font-medium ${tab.value === active ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground'}`}
           >
             {tab.label}
           </div>

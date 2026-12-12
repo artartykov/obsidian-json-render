@@ -21,7 +21,7 @@ export const SliderSatori: Preview<typeof Slider.definition> = (props, _children
         <div style={{ position: 'absolute', left: 0, right: 16, top: 0, bottom: 0 }} tw="flex">
           <div
             style={{ position: 'absolute', left: `${percent}%`, width: 16, height: 16 }}
-            tw="flex rounded-full border border-primary bg-white shadow-sm"
+            tw="flex rounded-full border border-primary bg-slider-thumb shadow-sm"
           />
         </div>
       </div>

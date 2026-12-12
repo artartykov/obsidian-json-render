@@ -13,7 +13,7 @@ export const ButtonGroupSatori: Preview<typeof ButtonGroup.definition> = (
       {buttons.map((button, i) => (
         <div
           key={button.value}
-          tw={`flex px-3 py-1.5 text-sm ${value === button.value ? 'bg-primary text-primary-foreground' : 'bg-background'} ${i > 0 ? 'border-l border-border' : ''}`}
+          tw={`flex px-3 py-1.5 text-sm ${value === button.value ? 'bg-primary text-primary-foreground' : 'bg-transparent'} ${i > 0 ? 'border-l border-border' : ''}`}
         >
           {button.label}
         </div>

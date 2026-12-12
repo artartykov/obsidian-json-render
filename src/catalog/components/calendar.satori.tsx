@@ -49,7 +49,7 @@ const CalendarGrid = ({ value, locale }: { value: unknown; locale: unknown }) =>
             const tone = picked
               ? 'bg-primary text-primary-foreground'
               : sameDay(today, day)
-                ? 'bg-accent text-accent-foreground'
+                ? 'bg-hover text-foreground'
                 : outside
                   ? 'text-muted-foreground'
                   : '';
@@ -70,7 +70,7 @@ const CalendarGrid = ({ value, locale }: { value: unknown; locale: unknown }) =>
 };
 
 export const CalendarSatori: Preview<typeof Calendar.definition> = (props) => (
-  <div tw="flex self-start rounded-md border border-border bg-background">
+  <div tw="flex self-start rounded-md border border-border bg-transparent">
     <CalendarGrid value={props.value} locale={props.locale} />
   </div>
 );

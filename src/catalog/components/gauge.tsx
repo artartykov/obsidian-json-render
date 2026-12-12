@@ -1,5 +1,6 @@
+import { chartColor } from '../styles/chart-color';
 import { z } from 'zod';
-import { chartColorSchema, chartColors, isColor } from '../chart-layout';
+import { chartColorSchema } from '../chart-layout';
 import { defineComponent } from '../define-component';
 import { gaugeLayout } from '../gauge-layout';
 
@@ -18,7 +19,7 @@ export const Gauge = defineComponent({
   example: { value: 7, max: 10, label: 'Books this year' },
   render: ({ props }) => {
     const layout = gaugeLayout(props);
-    const color = `var(--color-${isColor(props.color) ? props.color : chartColors[0]})`;
+    const color = chartColor(props.color);
     return (
       <div className="flex flex-col items-center gap-2">
         <div className="relative" style={{ width: layout.width, height: layout.height }}>

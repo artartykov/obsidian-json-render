@@ -42,3 +42,22 @@ describe('utility classes', () => {
     expect(generated.charAt(index + selector.length)).toMatch(/[^\w-]/);
   });
 });
+
+test('built colors follow inherited theme variables without overriding them', () => {
+  expect(generated.includes(':host-context')).toBe(false);
+  const palette = generated
+    .replace(/#0000\b/g, 'transparent')
+    .replaceAll('--tw-ring-offset-color:#fff', '')
+    .replace(/@property --tw-ring-offset-color\{[^}]*initial-value:#fff\}/g, '');
+  expect(
+    palette.match(
+      /(?:oklch|oklab|lab|lch|hsla?|rgba?)\(\s*[\d.]|#[\da-f]{3,8}\b|:(?:black|white)\b/gi,
+    ),
+  ).toBeNull();
+  const inherited = new Set([...source.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]));
+  const declarations = [...generated.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]);
+  expect(declarations.filter((name) => inherited.has(name))).toEqual([]);
+  expect(
+    generated.match(/\.bg-primary(?:,[^{}]+)?\{background-color:var\(--interactive-accent\)/),
+  ).toBeTruthy();
+});

@@ -228,3 +228,91 @@ describe('Tabs', () => {
     expect(markupItems(preview, 'body > div > div > div')).toEqual([]);
   });
 });
+
+describe('repeat visibility', () => {
+  const tasks = [
+    { title: 'Done', done: true },
+    { title: 'Write', done: false },
+    { title: 'Read', done: false },
+  ];
+  const unfinished = { $item: 'done', eq: false };
+  const list = {
+    type: 'Card',
+    props: { title: 'Tasks' },
+    repeat: { statePath: '/tasks' },
+    visible: unfinished,
+    children: ['title'],
+  };
+  const title = { type: 'Text', props: { text: { $item: 'title' } } };
+
+  function expectContent(spec: Spec, expected: string) {
+    const content = (html: string) =>
+      markupItems(html, 'body > *')
+        .map((item) => item.textContent)
+        .join('');
+    expect(content(render(spec))).toBe(expected);
+    expect(content(renderToStaticMarkup(renderSpec(spec, spec.state ?? {}, 688)))).toBe(expected);
+  }
+
+  test('shows unfinished tasks in source order after skipping the first task', () => {
+    expectContent({ root: 'list', state: { tasks }, elements: { list, title } }, 'TasksWriteRead');
+  });
+
+  test.each([true, false])('gates the container when show is %s', (show) => {
+    const visible = { $and: [{ $state: '/show' }, unfinished] };
+    expectContent(
+      { root: 'list', state: { tasks, show }, elements: { list: { ...list, visible }, title } },
+      show ? 'TasksWriteRead' : '',
+    );
+  });
+
+  test('keeps the card title when no items match', () => {
+    expectContent(
+      { root: 'list', state: { tasks: tasks.slice(0, 1) }, elements: { list, title } },
+      'Tasks',
+    );
+  });
+
+  const boundTitle = { type: 'Text', props: { text: { $bindItem: 'title' } } };
+
+  test('keeps the original index and bound title after filtering by index', () => {
+    expectContent(
+      {
+        root: 'list',
+        state: { tasks },
+        elements: {
+          list: { ...list, visible: { $index: true, eq: 1 } },
+          title: { ...boundTitle, visible: { $index: true, gt: 0 } },
+        },
+      },
+      'TasksWrite',
+    );
+  });
+
+  test('gates a nested repeat in the parent scope and binds to that task’s subtasks', () => {
+    expectContent(
+      {
+        root: 'list',
+        state: {
+          tasks: [
+            { done: true, expanded: true, subtasks: [{ title: 'Skipped' }] },
+            { done: false, expanded: true, subtasks: [{ title: 'Draft' }] },
+            { done: false, expanded: false, subtasks: [{ title: 'Hidden' }] },
+          ],
+        },
+        elements: {
+          list: { ...list, children: ['subtasks'] },
+          subtasks: {
+            type: 'Stack',
+            props: {},
+            repeat: { statePath: { $item: 'subtasks' } },
+            visible: { $item: 'expanded' },
+            children: ['title'],
+          },
+          title: boundTitle,
+        },
+      },
+      'TasksDraft',
+    );
+  });
+});

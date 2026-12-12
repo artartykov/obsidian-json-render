@@ -3,7 +3,9 @@ import {
   getByPath,
   resolveBindings,
   resolveElementProps,
+  resolveRepeatItemStatePath,
   resolveRepeatStatePath,
+  splitRepeatVisibility,
   type PropResolutionContext,
   type Spec,
 } from '@json-render/core';
@@ -38,7 +40,11 @@ export function renderSpec(
   const render = (key: string, scope: PropResolutionContext, width: number): ReactNode => {
     const element = spec.elements[key];
     if (!element) return null;
-    if (!evaluateVisibility(element.visible, scope)) return null;
+    const { container, itemFilter } =
+      element.repeat && scope.repeatBasePath === undefined
+        ? splitRepeatVisibility(element.visible)
+        : { container: element.visible, itemFilter: undefined };
+    if (!evaluateVisibility(container, scope)) return null;
     const bindings = resolveBindings(element.props ?? {}, scope) ?? {};
     const props = resolveElementProps(element.props ?? {}, scope);
     if (typeof props.className === 'string')
@@ -48,7 +54,13 @@ export function renderSpec(
       if (!openPath || getByPath(state, openPath) !== true) return null;
     }
     const childWidth = Math.max(0, CONTENT_WIDTH[element.type]?.(props, width) ?? width);
-    const children = renderChildren(element.children ?? [], element.repeat, scope, childWidth);
+    const children = renderChildren(
+      element.children ?? [],
+      element.repeat,
+      itemFilter,
+      scope,
+      childWidth,
+    );
     const preview = previewByType[element.type];
     return preview ? (
       <Slot key={key}>{preview(props, children, { bindings, width, rootWidth })}</Slot>
@@ -58,31 +70,26 @@ export function renderSpec(
   const renderChildren = (
     keys: string[],
     repeat: Spec['elements'][string]['repeat'],
+    itemFilter: Spec['elements'][string]['visible'],
     scope: PropResolutionContext,
     width: number,
   ): ReactNode[] => {
-    if (!repeat)
-      return keys.map((key) => render(key, scope, width)).filter((child) => child !== null);
+    const renderKeys = (context: PropResolutionContext) =>
+      keys.map((key) => render(key, context, width)).filter((child) => child !== null);
+    if (!repeat) return renderKeys(scope);
     const path = resolveRepeatStatePath(repeat.statePath, scope.repeatBasePath);
     if (!path) return [];
     const items = getByPath(state, path);
     if (!Array.isArray(items)) return [];
-    return items.flatMap((item: unknown, index) =>
-      keys
-        .map((key) =>
-          render(
-            key,
-            {
-              stateModel: state,
-              repeatItem: item,
-              repeatIndex: index,
-              repeatBasePath: `${path}/${index}`,
-            },
-            width,
-          ),
-        )
-        .filter((child) => child !== null),
-    );
+    return items.flatMap((item: unknown, index) => {
+      const itemScope = {
+        stateModel: state,
+        repeatItem: item,
+        repeatIndex: index,
+        repeatBasePath: resolveRepeatItemStatePath(path, index),
+      };
+      return evaluateVisibility(itemFilter, itemScope) ? renderKeys(itemScope) : [];
+    });
   };
 
   return render(spec.root, { stateModel: state }, rootWidth);

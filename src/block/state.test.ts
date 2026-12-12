@@ -74,7 +74,7 @@ async function mount() {
     A: initial,
     B: fence('{}'),
   };
-  const files = new Map(Object.keys(notes).map((path) => [path, { path }]));
+  const files = new Map(Object.keys(notes).map((path) => [path, { path, stat: { mtime: 0 } }]));
   const events = new Map<string, (file: { path: string }) => void>();
   const on = (name: string, fn: (file: { path: string }) => void) => {
     events.set(name, fn);
@@ -219,12 +219,12 @@ test.each(['missing', 'self'])('rejects a %s note and recovers on resolution', a
   store.update({ '/done': true, '/local': true });
   const expected = { ...notes };
   if (kind === 'missing') files.delete('B');
-  else files.set('B', { path: 'Source' });
+  else files.set('B', { path: 'Source', stat: { mtime: 0 } });
   await emit('rename');
   expect(errors.join(' ')).toContain(kind === 'missing' ? 'not found' : 'this note');
   await vi.advanceTimersByTimeAsync(1000);
   expect(notes).toEqual(expected);
-  files.set('B', { path: 'B' });
+  files.set('B', { path: 'B', stat: { mtime: 0 } });
   await emit('create');
   expect(errors).toEqual([]);
   expect(store.get('/done')).toBe(false);
@@ -246,6 +246,7 @@ test('refreshes values in place and reloads moved keys without replaying edits',
   expect(notes).toEqual(expected);
   expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: false });
 });
+
 test('does not follow a key to a different fence in the same note', async () => {
   const { notes, emit, beforeWrite } = await mount();
   notes.A = initial + '\n' + fence('{}');
@@ -259,3 +260,37 @@ test('does not follow a key to a different fence in the same note', async () => 
   expect(notes.A).toBe(moved);
   expect(store.get('/done')).toBe(false);
 });
+
+test('rejects external edits if the source now also owns the key', async () => {
+  const { notes } = await mount();
+  store.update({ '/done': true });
+  notes.Source = notes.Source!.replace('"local":false', '"local":false,"done":false');
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('a valid unchanged destination keeps the session and the inline edit', async () => {
+  const { notes } = await mount();
+  const original = store;
+  store.update({ '/done': true, '/local': true });
+  notes.A = fence('{"done":true}');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(store).toBe(original);
+  expect(notes.Source).toContain('true');
+});
+
+test.each(['/local', '/done'])(
+  'checks other note revisions while saving %s before events arrive',
+  async (key) => {
+    const { notes, files, beforeWrite } = await mount();
+    store.update({ [key]: true });
+    const expected = { ...notes, B: initial };
+    beforeWrite.mockImplementationOnce(async () => {
+      notes.B = initial;
+      files.get('B')!.stat.mtime++;
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);

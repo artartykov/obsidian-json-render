@@ -147,10 +147,10 @@ describe('collectState', () => {
 describe('writeDataNote', () => {
   test('rejects the whole edit beside malformed JSON', () => {
     const text = note + '\n~~~json\n{bad}\n~~~';
-    expect(writeDataNote(text, { streak: 4 })).toBe(text);
+    expect(writeDataNote(text, { streak: 4 })).toEqual({ accepted: false, text });
   });
   test('writes each key into its own block and leaves the rest of the note untouched', () => {
-    const result = writeDataNote(note, { todos: [{ id: '1' }], streak: 4 });
+    const { text: result } = writeDataNote(note, { todos: [{ id: '1' }], streak: 4 });
     const read = readDataNote(result);
     expect(read.ok && read.blocks.map((block) => block.values)).toEqual([
       { todos: [{ id: '1' }] },
@@ -162,11 +162,11 @@ describe('writeDataNote', () => {
   });
 
   test('ignores keys that no block owns', () => {
-    expect(writeDataNote(note, { missing: 1 })).toBe(note);
+    expect(writeDataNote(note, { missing: 1 })).toEqual({ accepted: false, text: note });
   });
 
   test('leaves invalid blocks untouched', () => {
     const text = '```json\n{ "a": 1,, }\n```';
-    expect(writeDataNote(text, { a: 2 })).toBe(text);
+    expect(writeDataNote(text, { a: 2 })).toEqual({ accepted: false, text });
   });
 });

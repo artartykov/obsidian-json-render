@@ -114,18 +114,18 @@ export function sameOwners(a: Owners, b: Owners): boolean {
 export function writeDataNote(
   text: string,
   changes: Record<string, unknown>,
-  path = '',
-  expected?: Owners,
-): string {
+  destination?: { path: string; owners: Owners },
+): { accepted: boolean; text: string } {
+  const rejected = { accepted: false, text };
   const note = readDataNote(text);
-  if (!note.ok) return text;
-  const state = collectState([{ path, blocks: note.blocks }], []);
+  if (!note.ok) return rejected;
+  const state = collectState([{ path: destination?.path ?? '', blocks: note.blocks }], []);
   if (
     !state.ok ||
-    (expected && !sameOwners(state.owners, expected)) ||
+    (destination && !sameOwners(state.owners, destination.owners)) ||
     Object.keys(changes).some((key) => !Object.prototype.hasOwnProperty.call(state.owners, key))
   )
-    return text;
+    return rejected;
   const lines = text.split('\n');
   for (const [index, block] of [...findJsonBlocks(text).entries()].reverse()) {
     let body = block.body;
@@ -134,5 +134,5 @@ export function writeDataNote(
     }
     if (body !== block.body) lines.splice(block.open + 1, block.close - block.open - 1, body);
   }
-  return lines.join('\n');
+  return { accepted: true, text: lines.join('\n') };
 }

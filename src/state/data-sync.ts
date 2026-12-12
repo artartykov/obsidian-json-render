@@ -15,6 +15,7 @@ export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors
 
 export class DataSync extends Component {
   private invalid = false;
+  private readonly revisions = new Map<TFile, number>();
   private files: TFile[] = [];
   private resolved: (string | null)[] = [];
   private owners: Owners = {};
@@ -95,12 +96,22 @@ export class DataSync extends Component {
     return false;
   }
 
-  canWrite(): boolean {
-    return !this.invalid && (this.resolutionMatches() || this.invalidate());
+  validateOrRestart(destination?: TFile): boolean {
+    if (this.invalid) return false;
+    if (!this.resolutionMatches()) return this.invalidate();
+    for (const [file, mtime] of this.revisions) {
+      if (file !== destination && file.stat.mtime !== mtime) return this.invalidate();
+    }
+    return true;
   }
 
-  async write(snapshot: StateSnapshot): Promise<boolean> {
-    if (!this.canWrite()) return false;
+  async write(snapshot: StateSnapshot, validateSource: () => Promise<boolean>): Promise<boolean> {
+    this.revisions.clear();
+    if (!this.validateOrRestart()) return false;
+    const source = this.app.vault.getFileByPath(this.sourcePath);
+    if (!source) return this.invalidate();
+    for (const file of [source, ...this.files]) this.revisions.set(file, file.stat.mtime);
+    if (!(await validateSource())) return this.invalidate();
     const result = await this.read(true);
     if (!result?.ok || !sameOwners(result.owners, this.owners)) return this.invalidate();
     for (const file of this.files) {
@@ -111,18 +122,22 @@ export class DataSync extends Component {
           .map(([key]) => [key, snapshot[key]]),
       );
       if (Object.keys(changes).length === 0) continue;
-      if (!this.canWrite()) return false;
+      if (!this.validateOrRestart(file)) return false;
       let accepted = false;
       await this.app.vault.process(file, (text) => {
-        if (!this.canWrite()) return text;
-        const updated = writeDataNote(text, changes, file.path, Object.fromEntries(owned));
-        if (updated === text) return text;
+        if (!this.validateOrRestart(file)) return text;
+        const updated = writeDataNote(text, changes, {
+          path: file.path,
+          owners: Object.fromEntries(owned),
+        });
+        if (!updated.accepted) return text;
         accepted = true;
         for (const [key, value] of Object.entries(changes))
           this.synced.set(key, JSON.stringify(value));
-        return updated;
+        return updated.text;
       });
       if (!accepted) return this.invalidate();
+      this.revisions.set(file, file.stat.mtime);
     }
     return true;
   }

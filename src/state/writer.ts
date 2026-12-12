@@ -33,7 +33,7 @@ export class StateWriter extends Component {
       if (this.dirty && isTextField(event.composedPath()[0] ?? null)) this.schedule();
     });
     const snapshot = this.store.getSnapshot();
-    if (this.inline.isDirty(snapshot) || this.data?.isDirty(snapshot)) {
+    if (this.isDirty(snapshot)) {
       this.dirty = true;
       this.schedule();
     }
@@ -76,16 +76,20 @@ export class StateWriter extends Component {
     return isTextField(active);
   }
 
+  private isDirty(snapshot: StateSnapshot): boolean {
+    return this.inline.isDirty(snapshot) || !!this.data?.isDirty(snapshot);
+  }
+
   private flush(): void {
     if (this.invalid || !this.dirty) return;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
-    const canWrite = () => !this.invalid && (this.data?.canWrite() ?? true);
-    const saveInline = this.inline.prepare(snapshot, canWrite);
+    const canWrite = () => !this.invalid && (this.data?.validateOrRestart() ?? true);
+    const inline = this.inline.prepare(snapshot, canWrite);
     const write = async () => {
-      if (!canWrite() || (!this.data?.isDirty(snapshot) && !this.inline.isDirty(snapshot))) return;
-      if (this.data && !(await this.data.write(snapshot))) return;
-      if (canWrite() && this.inline.isDirty(snapshot)) await saveInline();
+      if (this.invalid || !this.isDirty(snapshot)) return;
+      if (this.data && !(await this.data.write(snapshot, inline.validate))) return;
+      if (canWrite() && this.inline.isDirty(snapshot)) await inline.save();
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
       if (this.pending === pending) this.pending = undefined;

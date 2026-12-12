@@ -254,12 +254,12 @@ function proposalNumbers({ baseline: { origin }, value }: DataEdit) {
       const raw = rawByPath.get(JSON.stringify(source.path));
       if (raw) literals.push({ path: target.path, raw });
     }
-    if (!pending.length || !remaining.size) continue;
+    if (!pending.length) continue;
     const byField = new Map<
       string,
       { choices: Map<string, string>; capacity: number; targets: JSONPath[] }
     >();
-    for (const source of remaining) {
+    for (const source of sources) {
       const raw = rawByPath.get(JSON.stringify(source.path)) ?? String(number);
       const field = fieldPath(source.path);
       const group = byField.get(field) ?? {
@@ -268,14 +268,13 @@ function proposalNumbers({ baseline: { origin }, value }: DataEdit) {
         targets: [] as JSONPath[],
       };
       group.choices.set(normalizedDecimal(raw), raw);
-      group.capacity++;
+      if (remaining.has(source)) group.capacity++;
       byField.set(field, group);
     }
     for (const { path } of pending) {
       const group = byField.get(fieldPath(path));
       if (group) group.targets.push(path);
-      else if ([...remaining].some((source) => rawByPath.has(JSON.stringify(source.path))))
-        unresolved.push(path);
+      else unresolved.push(path);
     }
     for (const { choices, capacity, targets } of byField.values()) {
       const [raw] = choices.values();

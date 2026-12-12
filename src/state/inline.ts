@@ -1,13 +1,12 @@
-import type { App, MarkdownPostProcessorContext, TFile } from 'obsidian';
+import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { findJsonBlocks } from './data-note';
-import { propertyStateFrom, sourceStateFrom } from './state-from';
+import type { DataSync } from './data-sync';
 import { setStateInSource } from './source';
 import type { StateSnapshot } from './writer';
 
 export class InlineState {
-  private readonly file: TFile | null;
   private lastLine: number | undefined;
-  private readonly initialStateFromJson: string;
+  private readonly externalKeys: ReadonlySet<string>;
 
   constructor(
     private readonly app: App,
@@ -15,41 +14,36 @@ export class InlineState {
     private readonly el: HTMLElement,
     private source: string,
     private persisted: StateSnapshot,
-    private readonly externalKeys: ReadonlySet<string>,
+    private readonly data: DataSync,
     private readonly onWrite: (source: string) => void,
   ) {
-    this.file = app.vault.getFileByPath(ctx.sourcePath);
+    this.externalKeys = data.keys;
     this.lastLine = ctx.getSectionInfo(el)?.lineStart;
-    this.initialStateFromJson = JSON.stringify(propertyStateFrom(app, ctx.sourcePath));
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
     return JSON.stringify(this.local(snapshot)) !== JSON.stringify(this.persisted);
   }
 
-  prepare(snapshot: StateSnapshot, canWrite: () => boolean) {
+  prepare(snapshot: StateSnapshot) {
     const section = this.ctx.getSectionInfo(this.el);
     if (section) this.lastLine = section.lineStart;
-    const detached = !section && !this.el.isConnected;
-    const line = detached ? this.lastLine : section?.lineStart;
-    const file = this.file;
-    const sameFile = () => this.app.vault.getFileByPath(this.ctx.sourcePath) === file;
+    const line = this.lastLine;
+    const file = this.data.source;
     const currentBlock = (text: string) => {
-      if (!sameFile()) return;
-      const property = propertyStateFrom(this.app, this.ctx.sourcePath);
-      if (JSON.stringify(property) !== this.initialStateFromJson) return;
-      if (JSON.stringify(sourceStateFrom(text)) !== this.initialStateFromJson) return;
+      if (!this.data.matchesSource(text)) return;
       const matches = findJsonBlocks(text, 'json-render').filter(
         (block) => block.body === this.source,
       );
-      if (detached && matches.length !== 1) return;
+      const current = this.el.isConnected ? this.ctx.getSectionInfo(this.el) : null;
+      if (current && current.lineStart !== line) return;
+      if ((!section || !current) && matches.length !== 1) return;
       return matches.find((block) => block.open === line);
     };
-    const validate = async () =>
-      !!file && sameFile() && !!currentBlock(await this.app.vault.read(file));
-    const save = async (reject: () => void) => {
-      if (!this.isDirty(snapshot)) return;
-      if (line === undefined || !file || !sameFile()) return reject();
+    const validate = async () => !!file && !!currentBlock(await this.app.vault.read(file));
+    const save = async (canWrite: () => boolean) => {
+      if (!this.isDirty(snapshot)) return true;
+      if (line === undefined || !file) return false;
       const state = this.local(snapshot);
       let rejected = false;
       await this.app.vault.process(file, (data) => {
@@ -68,7 +62,7 @@ export class InlineState {
         this.onWrite(updated);
         return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join('\n');
       });
-      if (rejected) reject();
+      return !rejected;
     };
     return { validate, save };
   }

@@ -72,7 +72,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(frontmatter = '', stateFrom = ['A', 'B']) {
+async function mount(property?: string[], stateFrom = ['A', 'B']) {
+  const frontmatter = property ? '---\nstateFrom: ' + JSON.stringify(property) + '\n---\n' : '';
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   const source = JSON.stringify({
@@ -130,12 +131,13 @@ async function mount(frontmatter = '', stateFrom = ['A', 'B']) {
       afterWrite(file.path);
     },
   };
+  const metadata = { stateFrom: property };
   const app = {
     vault,
     workspace: { getLeavesOfType: () => [] },
     metadataCache: {
       on,
-      getFileCache: () => null,
+      getFileCache: () => ({ frontmatter: metadata }),
       getFirstLinkpathDest: (name: string) => files.get(name) ?? null,
     },
   } as unknown as App;
@@ -181,6 +183,8 @@ async function mount(frontmatter = '', stateFrom = ['A', 'B']) {
   expect(store.get('/done')).toBe(stateFrom.length ? false : undefined);
   return {
     notes,
+    metadata,
+    events,
     el,
     files,
     errors,
@@ -289,7 +293,7 @@ test.each(['ambiguous', 'moved'])('detached unload rejects a %s source', async (
 });
 
 test('detached inline edits cannot follow a replacement file at the same path', async () => {
-  const { notes, files, el } = await mount('', []);
+  const { notes, files, el } = await mount(undefined, []);
   const expected = { ...notes };
   store.update({ '/local': true });
   el.isConnected = false;
@@ -300,7 +304,7 @@ test('detached inline edits cannot follow a replacement file at the same path', 
 });
 
 test('an inline-only block accepts fresh edits after a temporary source mismatch', async () => {
-  const { notes, beforeWrite, afterWrite } = await mount('', []);
+  const { notes, beforeWrite, afterWrite } = await mount(undefined, []);
   const source = notes.Source!;
   beforeWrite.mockImplementationOnce(async () => {
     notes.Source = source.replace('Hello', 'World');
@@ -319,7 +323,7 @@ test('an inline-only block accepts fresh edits after a temporary source mismatch
 });
 
 test('rejecting an inline-only save also drops edits queued behind it', async () => {
-  const { notes, delayNextWrite, afterWrite } = await mount('', []);
+  const { notes, delayNextWrite, afterWrite } = await mount(undefined, []);
   const source = notes.Source!;
   const resume = delayNextWrite();
   store.update({ '/local': true });
@@ -418,7 +422,7 @@ test.each(['/local', '/done'])(
 );
 
 test('checks source frontmatter even before metadata refresh', async () => {
-  const { notes } = await mount('---\nstateFrom: []\n---\n');
+  const { notes } = await mount([]);
   store.update({ '/done': true, '/local': true });
   notes.Source = notes.Source!.replace('stateFrom: []', 'stateFrom: ["[[Missing]]"]');
   const expected = { ...notes };
@@ -480,7 +484,11 @@ test('saves external edits after an inline save changes the section length on th
   expect(notes).toEqual({ Source: saved, A: fence('{"done":true}'), B: fence('{}') });
 });
 
-async function saveWithDuplicate(key: string, delay: number, notify: boolean | 'unload' = false) {
+async function saveWithDuplicate(
+  key: string,
+  delay: number,
+  eventMode: 'silent' | 'modify' | 'unload' = 'silent',
+) {
   const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
   notes.B = fence('{"test":false}');
   await emit('modify', 'B');
@@ -488,11 +496,11 @@ async function saveWithDuplicate(key: string, delay: number, notify: boolean | '
   store.update({ [key]: true });
   await vi.advanceTimersByTimeAsync(500);
   expect(beforeWrite).toHaveBeenCalledOnce();
-  if (notify === 'unload') block.unload();
+  if (eventMode === 'unload') block.unload();
   await vi.advanceTimersByTimeAsync(delay);
   notes.B = initial;
   const expected = { ...notes };
-  const event = notify ? emit('modify', 'B') : undefined;
+  const event = eventMode !== 'silent' ? emit('modify', 'B') : undefined;
   resume();
   await event;
   await vi.advanceTimersByTimeAsync(1000);
@@ -502,7 +510,7 @@ async function saveWithDuplicate(key: string, delay: number, notify: boolean | '
 test.each(['/local', '/done'])(
   'rejects a %s save if a sibling modification is delivered just before commit',
   async (key) => {
-    const { notes, expected, errors } = await saveWithDuplicate(key, 100, true);
+    const { notes, expected, errors } = await saveWithDuplicate(key, 100, 'modify');
     expect(notes).toEqual(expected);
     expect(errors.join(' ')).toContain('more than one place');
   },
@@ -676,4 +684,130 @@ test('an inline save does not repeat after its own modification event', async ()
   store.update({ '/local': true });
   await vi.advanceTimersByTimeAsync(1000);
   expect(afterWrite).toHaveBeenCalledOnce();
+});
+
+test('a retry cannot turn a refreshed sibling value into an edit', async () => {
+  const { notes, emit, delayNextWrite, beforeWrite } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  const resume = delayNextWrite();
+  store.update({ '/count': 2 });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.A = fence('{"done":true}');
+  await emit();
+  expect(store.get('/done')).toBe(true);
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.B).toBe(fence('{"count":2}'));
+  expect(notes.A).toBe(fence('{"done":true}'));
+  expect(beforeWrite).not.toHaveBeenCalledWith('A');
+});
+
+test.each([
+  { links: ['[[B]]', '[[A]]'] },
+  { links: ['[[A]]', '[[B]]', '[[A]]'] },
+  { links: ['[[B]]'] },
+])('preserves pending edits for equivalent stateFrom $links', async ({ links }) => {
+  const original = ['[[A]]', '[[B]]'];
+  const { notes, emit, metadata } = await mount(original, ['A']);
+  store.update({ '/done': true, '/local': true });
+  notes.Source = notes.Source!.replace(JSON.stringify(original), JSON.stringify(links));
+  metadata.stateFrom = links;
+  await emit('changed', 'Source');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(fence('{"done":true}'));
+  expect(notes.Source).toContain('"local": true');
+});
+
+test.each(['refresh', 'preflight', 'commit'])(
+  'does not follow a key to another fence with the same JSON index during %s',
+  async (phase) => {
+    const { notes, emit, beforeWrite } = await mount();
+    notes.A = initial + '\n' + fence('{}');
+    await emit();
+    store.update({ '/done': true, '/local': true });
+    const moved = initial.replace('~~~json', '~~~text') + '\n' + initial;
+    const expected = { ...notes, A: moved };
+    if (phase === 'commit')
+      beforeWrite.mockImplementationOnce(async () => {
+        notes.A = moved;
+      });
+    else notes.A = moved;
+    if (phase === 'refresh') await emit();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test.each([true, false])(
+  'rejects an ambiguous destination detached during process with external state %s',
+  async (external) => {
+    const { notes, el, delayNextWrite } = await mount(undefined, external ? ['A', 'B'] : []);
+    const resume = delayNextWrite();
+    store.update({ '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    el.isConnected = false;
+    block.unload();
+    notes.Source += '\n' + notes.Source;
+    const expected = { ...notes };
+    resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test.each(['rename', 'duplicate'])(
+  'a temporary %s during unload cancels the delayed edit even after correction',
+  async (kind) => {
+    const { notes, files, emit, delayNextWrite } = await mount();
+    const expected = { ...notes };
+    const resume = delayNextWrite();
+    store.update({ '/done': true, '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    block.unload();
+    if (kind === 'rename') {
+      const file = files.get('B')!;
+      files.delete('B');
+      file.path = 'Away';
+      files.set('Away', file);
+      await emit('rename', 'Away');
+      files.delete('Away');
+      file.path = 'B';
+      files.set('B', file);
+      await emit('rename', 'B');
+    } else {
+      notes.B = initial;
+      await emit('modify', 'B');
+      notes.B = fence('{}');
+      await emit('modify', 'B');
+    }
+    resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes).toEqual(expected);
+  },
+);
+
+test('a surviving fence cannot inherit an edit from a deleted fence', async () => {
+  const { notes, emit } = await mount();
+  notes.A = initial + '\n' + fence('{}');
+  await emit();
+  store.update({ '/done': true });
+  notes.A = 'Old entry removed\n' + initial;
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes).toEqual(expected);
+});
+
+test('the queue preserves a second toggle and releases observers after unload', async () => {
+  const { notes, delayNextWrite, events, afterWrite } = await mount();
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': false });
+  block.unload();
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(afterWrite).toHaveBeenCalledTimes(2);
+  expect(notes.A).toBe(initial);
+  for (const listeners of events.values()) expect(listeners.size).toBe(0);
 });

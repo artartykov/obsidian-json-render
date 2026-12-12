@@ -4,12 +4,14 @@ import { isRecord } from '../utils/is-record';
 import { setValueInSource } from './source';
 
 export interface JsonBlock {
+  fence: number;
   open: number;
   close: number;
   body: string;
 }
 
 export interface DataBlock {
+  fence: number;
   line: number;
   values: Record<string, unknown>;
 }
@@ -23,7 +25,8 @@ export interface DataSource {
 
 interface Owner {
   path: string;
-  block: number;
+  jsonFenceCount: number;
+  fence: number;
 }
 
 export type Owners = Readonly<Record<string, Owner>>;
@@ -36,6 +39,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*?)\r?$/;
 export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
   const lines = text.split('\n');
   const blocks: JsonBlock[] = [];
+  let fence = 0;
   let open: { marker: string; line: number; json: boolean } | null = null;
   for (const [index, line] of lines.entries()) {
     const match = FENCE.exec(line);
@@ -54,10 +58,12 @@ export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
       continue;
     if (open.json)
       blocks.push({
+        fence,
         open: open.line,
         close: index,
         body: lines.slice(open.line + 1, index).join('\n'),
       });
+    fence++;
     open = null;
   }
   return blocks;
@@ -77,7 +83,7 @@ export function readDataNote(text: string): NoteData {
     } else if (!isRecord(value)) {
       errors.push(`json block at line ${line} is not an object`);
     } else {
-      blocks.push({ line, values: value });
+      blocks.push({ fence: block.fence, line, values: value });
     }
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, blocks };
@@ -88,11 +94,11 @@ export function collectState(sources: DataSource[], inlineKeys: string[]): Colle
   const values: Record<string, unknown> = {};
   const owners: Record<string, Owner> = {};
   for (const { path, blocks } of sources) {
-    for (const [block, { line, values: blockValues }] of blocks.entries()) {
+    for (const { fence, line, values: blockValues } of blocks) {
       for (const [key, value] of Object.entries(blockValues)) {
         places.set(key, [...(places.get(key) ?? []), `${path} line ${line}`]);
         values[key] = value;
-        owners[key] = { path, block };
+        owners[key] = { path, fence, jsonFenceCount: blocks.length };
       }
     }
   }
@@ -106,7 +112,10 @@ export function sameOwners(a: Owners, b: Owners): boolean {
   return (
     Object.keys(a).length === Object.keys(b).length &&
     Object.entries(a).every(
-      ([key, owner]) => owner.path === b[key]?.path && owner.block === b[key]?.block,
+      ([key, owner]) =>
+        owner.path === b[key]?.path &&
+        owner.fence === b[key]?.fence &&
+        owner.jsonFenceCount === b[key]?.jsonFenceCount,
     )
   );
 }
@@ -114,23 +123,23 @@ export function sameOwners(a: Owners, b: Owners): boolean {
 export function writeDataNote(
   text: string,
   changes: Record<string, unknown>,
-  destination?: { path: string; owners: Owners },
+  destination: { path: string; owners: Owners },
 ): { accepted: boolean; text: string } {
   const rejected = { accepted: false, text };
   const note = readDataNote(text);
   if (!note.ok) return rejected;
-  const state = collectState([{ path: destination?.path ?? '', blocks: note.blocks }], []);
+  const state = collectState([{ path: destination.path, blocks: note.blocks }], []);
   if (
     !state.ok ||
-    (destination && !sameOwners(state.owners, destination.owners)) ||
+    !sameOwners(state.owners, destination.owners) ||
     Object.keys(changes).some((key) => !Object.prototype.hasOwnProperty.call(state.owners, key))
   )
     return rejected;
   const lines = text.split('\n');
-  for (const [index, block] of [...findJsonBlocks(text).entries()].reverse()) {
+  for (const block of findJsonBlocks(text).reverse()) {
     let body = block.body;
     for (const [key, change] of Object.entries(changes)) {
-      if (state.owners[key]?.block === index) body = setValueInSource(body, [key], change);
+      if (state.owners[key]?.fence === block.fence) body = setValueInSource(body, [key], change);
     }
     if (body !== block.body) lines.splice(block.open + 1, block.close - block.open - 1, body);
   }

@@ -17,7 +17,7 @@ export class StateWriter extends Component {
     private readonly el: HTMLElement,
     private readonly store: StateStore,
     private readonly inline: InlineState,
-    private readonly data: DataSync | null,
+    private readonly data: DataSync,
     private readonly onRejected: () => void,
   ) {
     super();
@@ -46,7 +46,7 @@ export class StateWriter extends Component {
 
   invalidate(): void {
     this.invalid = true;
-    this.data?.cancel();
+    this.data.cancel();
     this.cancel();
   }
 
@@ -78,25 +78,21 @@ export class StateWriter extends Component {
   }
 
   private isDirty(snapshot: StateSnapshot): boolean {
-    return this.inline.isDirty(snapshot) || !!this.data?.isDirty(snapshot);
+    return this.inline.isDirty(snapshot) || this.data.isDirty(snapshot);
   }
 
   private flush(): void {
     if (this.invalid || !this.dirty) return;
     this.dirty = false;
     const snapshot = this.store.getSnapshot();
-    const canWrite = () => !this.invalid && (this.data?.validateOrRestart() ?? true);
-    const inline = this.inline.prepare(snapshot, canWrite);
-    const reject = () => {
-      if (this.invalid) return;
-      this.invalidate();
-      this.onRejected();
-    };
+    const edits = this.data.capture(snapshot);
+    const inline = this.inline.prepare(snapshot);
     const write = async () => {
-      if (this.invalid || !this.isDirty(snapshot)) return;
-      const saveInline = this.inline.isDirty(snapshot) ? () => inline.save(reject) : undefined;
-      if (!this.data) await saveInline?.();
-      else if (!(await this.data.write(snapshot, inline.validate, saveInline))) reject();
+      if (this.invalid || (!edits.size && !this.inline.isDirty(snapshot))) return;
+      if (!(await this.data.write(edits, inline)) && !this.invalid) {
+        this.invalidate();
+        this.onRejected();
+      }
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
       if (this.pending === pending) this.pending = undefined;

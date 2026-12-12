@@ -1,4 +1,4 @@
-import { getFrontMatterInfo, parseYaml, parseLinktext, type App } from 'obsidian';
+import { getFrontMatterInfo, parseYaml, parseLinktext, type App, type TFile } from 'obsidian';
 
 export type NoteNames = { ok: true; names: string[] } | { ok: false; errors: string[] };
 
@@ -37,4 +37,23 @@ export function linkPath(entry: string): string {
 
 function isNoteEntry(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
+}
+
+export function resolveSources(
+  app: App,
+  sourcePath: string,
+  blockNames: string[],
+  property = propertyStateFrom(app, sourcePath),
+) {
+  const files = new Map<string, TFile>();
+  const errors = property.ok ? [] : property.errors;
+  if (property.ok) {
+    for (const name of [...property.names, ...blockNames]) {
+      const file = app.metadataCache.getFirstLinkpathDest(name, sourcePath);
+      if (!file) errors.push(`Data note not found: ${name}`);
+      else if (file.path === sourcePath) errors.push(`Data note is this note: ${name}`);
+      else files.set(file.path, file);
+    }
+  }
+  return { files, errors };
 }

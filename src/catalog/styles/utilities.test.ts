@@ -46,14 +46,19 @@ describe('utility classes', () => {
 test('built colors follow inherited theme variables without overriding them', () => {
   expect(generated.includes(':host-context')).toBe(false);
   const palette = generated
+    .replaceAll('color:rgb(from red r g b)', '')
     .replace(/#0000\b/g, 'transparent')
     .replaceAll('--tw-ring-offset-color:#fff', '')
     .replace(/@property --tw-ring-offset-color\{[^}]*initial-value:#fff\}/g, '');
   expect(
-    palette.match(
-      /(?:oklch|oklab|lab|lch|hsla?|rgba?)\(\s*[\d.]|#[\da-f]{3,8}\b|:(?:black|white)\b/gi,
-    ),
+    palette.match(/\b(?:oklch|oklab|lab|lch|hsla?|rgba?|hwb|color)\(|#[\da-f]{3,8}\b/gi),
   ).toBeNull();
+  const namedColors = palette.matchAll(
+    /[;{](?:[\w-]*color|fill|stroke|background):([a-z]+)(?=[;}!])/gi,
+  );
+  for (const [, name] of namedColors) {
+    expect(['currentcolor', 'inherit', 'initial', 'transparent']).toContain(name?.toLowerCase());
+  }
   const inherited = new Set([...source.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]));
   const declarations = [...generated.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]);
   expect(declarations.filter((name) => inherited.has(name))).toEqual([]);

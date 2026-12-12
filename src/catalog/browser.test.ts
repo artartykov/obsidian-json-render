@@ -318,3 +318,71 @@ test('compiled typography follows the note and the popup interface independently
   await link.click();
   expect(page.url()).toContain('#target');
 }, 20000);
+
+test('wrapping controls grow to contain their labels at narrow widths', async () => {
+  const { page } = await openCatalog();
+  const css = readFileSync(new URL('./styles/tailwind.generated.css', import.meta.url), 'utf8');
+  await page.evaluate((css) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    fixture.mount({
+      root: 'stack',
+      elements: {
+        stack: { type: 'Stack', props: {}, children: ['section', 'period'] },
+        section: {
+          type: 'Collapsible',
+          props: {
+            defaultOpen: true,
+            title:
+              'Monthly spending by category including travel, restaurants and subscriptions for the entire family',
+          },
+          children: ['details'],
+        },
+        details: { type: 'Text', props: { text: 'Details' } },
+        period: {
+          type: 'ButtonGroup',
+          props: {
+            buttons: [
+              { label: 'Monthly spending by category', value: 'month' },
+              { label: 'Yearly spending by category', value: 'year' },
+            ],
+          },
+        },
+      },
+    });
+    document.body.shadowRoot!.adoptedStyleSheets = [sheet];
+  }, css);
+  const buttons = page.getByRole('button');
+  await expect.poll(() => buttons.count()).toBe(3);
+  for (const [height, size] of [
+    [30, 15],
+    [44, 17],
+  ] as const) {
+    await page.addStyleTag({
+      content: `body { --input-height:${height}px; --font-ui-small:${size}px }`,
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(
+      await buttons.evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().height)),
+    ).toEqual([height, height, height]);
+    await page.setViewportSize({ width: 320, height: 800 });
+    const bounds = await buttons.evaluateAll((nodes) =>
+      nodes.map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.firstChild!);
+        const label = range.getBoundingClientRect();
+        const button = el.getBoundingClientRect();
+        return { label, button };
+      }),
+    );
+    for (const { label, button } of bounds) {
+      expect.soft(button.height).toBeGreaterThan(height);
+      expect.soft(label.top).toBeGreaterThanOrEqual(button.top);
+      expect.soft(label.bottom).toBeLessThanOrEqual(button.bottom);
+    }
+    const details = await page
+      .getByText('Details')
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(details).toBeGreaterThanOrEqual(bounds[0]!.button.bottom);
+  }
+}, 20000);

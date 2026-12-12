@@ -46,6 +46,11 @@ describe('renderNote', () => {
     ['fallback', 'mismatched', 'data:image/png;base64,Qk0='],
     ['fallback', 'malformed', 'data:image/png;base64,not-valid'],
     ['fallback', 'dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
+    [
+      'fallback',
+      'unclosed SVG',
+      'data:image/svg+xml,%3Csvg%20width%3D%221%22%20height%3D%221%22%3E',
+    ],
     ['fallback', 'truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
     ['fallback', 'truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
     ['fallback', 'truncated PNG', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'],

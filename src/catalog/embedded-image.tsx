@@ -1,3 +1,4 @@
+import { Resvg } from '@resvg/resvg-wasm';
 import type { ReactElement } from 'react';
 import satori from 'satori';
 
@@ -13,9 +14,12 @@ function embeddedImageSource(value: unknown): string | null {
     if (/^data:image\/svg\+xml(?:;[^;=]+=[^;]+)*(?:;utf8|;base64)?$/.test(header)) {
       const svg = header.endsWith(';base64') ? atob(payload) : decodeURIComponent(payload);
       if (!/<svg\b/i.test(svg)) return null;
-      return header.endsWith(';base64')
-        ? 'data:image/svg+xml;base64,' + btoa(svg)
-        : 'data:image/svg+xml,' + encodeURIComponent(svg);
+      if (header.endsWith(';base64')) {
+        new Resvg(Uint8Array.from(svg, (character) => character.charCodeAt(0))).free();
+        return 'data:image/svg+xml;base64,' + btoa(svg);
+      }
+      new Resvg(svg).free();
+      return 'data:image/svg+xml,' + encodeURIComponent(svg);
     }
     const format = /^data:image\/(png|apng|jpeg|gif|webp)(?:;[^;=]+=[^;]+)*;base64$/.exec(
       header,

@@ -33,11 +33,17 @@ import { StateWriter, type StateSnapshot } from '../state/writer';
 
 export class JsonRenderBlock extends MarkdownRenderChild {
   private static readonly copies = new Set<JsonRenderBlock>();
-  private view?: { tab: MarkdownView; mode: MarkdownViewModeType; file: TFile; direct: boolean };
+  private view?: {
+    tab: MarkdownView;
+    mode: MarkdownViewModeType;
+    file: TFile;
+    direct: boolean | undefined;
+  };
   private handoff?: ModeHandoff;
   private writer?: StateWriter;
   private data?: DataSync;
   private readonly source: InlineSource;
+  private awaitingSection?: TFile;
   private session: Component | null = null;
 
   constructor(
@@ -86,7 +92,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         direct:
           (sourceFile === null || sourceFile === tab.file) &&
           !this.containerEl.closest('.internal-embed, .markdown-embed') &&
-          isTopLevelFence(section),
+          (section ? isTopLevelFence(section) : undefined),
       };
     }
     JsonRenderBlock.copies.add(this);
@@ -155,7 +161,36 @@ export class JsonRenderBlock extends MarkdownRenderChild {
 
   private start(recheck = false): void {
     if (this.session) return;
+    if (this.awaitingSection && !pendingSaves(this.awaitingSection)) {
+      const section = this.source.section();
+      if (!section || this.app.vault.getFileByPath(this.ctx.sourcePath) !== this.awaitingSection)
+        return;
+      if (this.view && this.view.direct === undefined) this.view.direct = isTopLevelFence(section);
+      const text = this.view?.direct ? this.view.tab.getViewData() : section.text;
+      const fence = findJsonBlocks(text, 'json-render').find(
+        ({ open }) => open === section.lineStart,
+      );
+      if (!fence || !isFreshSection(section, text, fence.body)) return;
+      this.source.body = fence.body;
+      this.awaitingSection = undefined;
+      recheck = true;
+    }
     const key = recheck ? undefined : this.currentKey();
+    if (!recheck && (!key || this.awaitingSection) && this.view?.direct !== false) {
+      const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
+      const saves = file && pendingSaves(file);
+      if (file && saves) {
+        const session = this.addChild(new Component());
+        this.session = session;
+        this.awaitingSection = file;
+        void saves.then(() => {
+          if (this.session !== session || !this.isShown()) return;
+          this.stop();
+          this.start();
+        });
+        return;
+      }
+    }
     if (!recheck && this.view?.direct && !key) return;
     const session = this.addChild(new Component());
     this.session = session;

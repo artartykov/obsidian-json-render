@@ -303,7 +303,7 @@ async function mount(
       mode = 'source';
       JsonRenderBlock.reconcile();
     },
-    switchMode: (missingOutgoing = false) => {
+    switchMode: (missingOutgoing = false, incomingReady = () => true) => {
       const editor = {
         ...el,
         appendChild: vi.fn(),
@@ -325,7 +325,11 @@ async function mount(
                 lineEnd: notes.Source!.split('\n').length - 1,
               }),
             }
-          : ctx,
+          : {
+              ...ctx,
+              getSectionInfo: (node: HTMLElement) =>
+                incomingReady() ? ctx.getSectionInfo(node) : null,
+            },
       );
       copy.load();
       expect(editor.appendChild).not.toHaveBeenCalled();
@@ -2033,3 +2037,35 @@ test('a fresh standalone mount reads the first inline save despite lagging secti
   expect(commit).toHaveBeenCalledTimes(1);
   expect(portals.size).toBe(1);
 });
+
+test.each([true, false])(
+  'a missing incoming section waits for a save and metadata (ready before save: %s)',
+  async (early) => {
+    const { notes, delayNextWrite, switchMode, portals, commit } = await mount(
+      undefined,
+      ['A'],
+      true,
+    );
+    let ready = false;
+    const resume = delayNextWrite();
+    store.update({ '/local': 42 });
+    await vi.advanceTimersByTimeAsync(500);
+    const editor = switchMode(false, () => ready);
+    await vi.advanceTimersByTimeAsync(0);
+    const mountedEarly = editor.appendChild.mock.calls.length;
+    ready = early;
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    if (!early) {
+      ready = true;
+      JsonRenderBlock.reconcile();
+    }
+    await vi.runAllTimersAsync();
+    expect(mountedEarly).toBe(0);
+    expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+    expect(store.get('/local')).toBe(42);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(editor.appendChild).toHaveBeenCalledTimes(1);
+    expect(portals.size).toBe(1);
+  },
+);

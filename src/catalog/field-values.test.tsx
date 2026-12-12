@@ -1,3 +1,4 @@
+import { parseSpec } from '../spec';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { act } from 'react';
@@ -347,4 +348,83 @@ test('Slider follows external updates and writes bound edits', async () => {
   expect(sliderValue()).toBe('40');
   await incrementSlider();
   expect(field.store.get('/level')).toBe(41);
+});
+
+function mountParsed(source: object) {
+  const result = parseSpec(JSON.stringify(source));
+  if (!result.ok) throw new Error(result.errors.join('\n'));
+  const root = createRoot(document.body);
+  onTestFinished(() => {
+    act(() => root.unmount());
+  });
+  const store = createStateStore(result.spec.state ?? {});
+  act(() =>
+    root.render(
+      <JSONUIProvider registry={registry} store={store}>
+        <Renderer spec={result.spec} registry={registry} />
+      </JSONUIProvider>,
+    ),
+  );
+  return store;
+}
+
+test('Select reports invalid refreshes and local edits and recovers in place', () => {
+  const store = mountParsed({
+    root: 'choice',
+    state: { options: ['A'] },
+    elements: {
+      choice: {
+        type: 'Select',
+        props: {
+          name: 'choice',
+          label: 'Choice',
+          options: { $state: '/options' },
+          value: { $bindState: '/unset' },
+        },
+      },
+    },
+  });
+  const alert = () => document.querySelector('[role="alert"]')?.textContent;
+  expect(document.querySelector('[role="combobox"]')).toBeTruthy();
+  act(() => store.update({ '/options': 'bad' }));
+  expect(alert()).toContain('elements.choice.props.options');
+  act(() => store.update({ '/options': ['B'] }));
+  expect(document.querySelector('[role="combobox"]')).toBeTruthy();
+  act(() => store.set('/options', 'bad'));
+  expect(alert()).toContain('elements.choice.props.options');
+});
+
+test('repeated checkboxes resolve labels and write to the selected item', async () => {
+  const store = mountParsed({
+    root: 'list',
+    state: {
+      tasks: [
+        { title: 'First', done: true },
+        { title: 'Second', done: false },
+      ],
+    },
+    elements: {
+      list: { type: 'Stack', props: {}, repeat: { statePath: '/tasks' }, children: ['task'] },
+      task: {
+        type: 'Checkbox',
+        props: {
+          name: 'task',
+          checked: { $bindItem: 'done' },
+          label: {
+            $cond: { $index: true, eq: 0 },
+            $then: { $item: 'title' },
+            $else: { $template: 'Task ${title}' },
+          },
+        },
+      },
+    },
+  });
+  expect(document.body.textContent).toContain('First');
+  expect(document.body.textContent).toContain('Task Second');
+  const boxes = document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]');
+  expect(boxes[0]?.getAttribute('aria-checked')).toBe('true');
+  expect(boxes[1]?.getAttribute('aria-checked')).toBe('false');
+  await act(async () => boxes[1]!.click());
+  expect(store.get('/tasks/1/done')).toBe(true);
+  expect(store.get('/tasks/0/done')).toBe(true);
 });

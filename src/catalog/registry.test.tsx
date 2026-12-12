@@ -34,6 +34,15 @@ const form = (state: Record<string, unknown>) => ({
 });
 
 describe('registry', () => {
+  test.each([
+    ['Select', { label: 'Pick', name: 'pick', options: { $state: '/bad' } }, 'bad', 'options'],
+    ['Table', { columns: ['Name'], rows: { $state: '/bad' } }, [['ok'], 'bad'], 'rows.1'],
+  ] as const)('reports invalid resolved %s props', (type, props, bad, path) => {
+    const html = render({ root: 'field', state: { bad }, elements: { field: { type, props } } });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('elements.field.props.' + path);
+  });
+
   test('shows bound values from the spec state', () => {
     const html = render(form({ name: 'Write docs', done: true }));
     expect(html).toContain('value="Write docs"');

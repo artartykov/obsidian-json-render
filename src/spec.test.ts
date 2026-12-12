@@ -114,6 +114,24 @@ describe('parseSpec', () => {
     expect(parseSpec(single('Progress', {})).ok).toBe(false);
   });
 
+  test.each([
+    [{ $staet: '/name' }, '$staet'],
+    [{ $state: 1 }, '$state'],
+    [{ $bindState: 'relative' }, '$bindState'],
+    [{ $item: false }, '$item'],
+    [{ $bindItem: 2 }, '$bindItem'],
+    [{ $index: 42 }, '$index'],
+    [{ $template: [] }, '$template'],
+    [{ $cond: true, $then: 'yes' }, '$cond'],
+    [{ $cond: { $index: 2 }, $then: 'a', $else: 'b' }, '$cond'],
+    [{ $cond: true, $then: 'ok', $else: { $oops: true } }, '$else.$oops'],
+    [{ $state: '/name', $index: true }, '$index'],
+  ])('rejects malformed prop expression %j', (text, directive) => {
+    const result = parseSpec(single('Text', { text }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join()).toContain('elements.a.props.text.' + directive);
+  });
+
   test('accepts expressions in place of prop values', () => {
     expect(
       parseSpec(single('Input', { label: 'Name', name: 'name', value: { $bindState: '/name' } }))

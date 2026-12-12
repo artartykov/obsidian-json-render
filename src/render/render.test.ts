@@ -21,6 +21,16 @@ afterEach(() => {
 });
 
 describe('renderNote', () => {
+  test.each([
+    ['Select', { label: 'Pick', name: 'pick', options: { $state: '/bad' } }, 'bad', 'options'],
+    ['Table', { columns: ['Name'], rows: { $state: '/bad' } }, [['ok'], 'bad'], 'rows.1'],
+  ] as const)('reports invalid resolved %s props', async (type, props, bad, path) => {
+    const text = note({ root: 'field', state: { bad }, elements: { field: { type, props } } });
+    const [block] = await renderNote(fixture.pathname, text);
+    expect(block?.png).toBeNull();
+    expect(block?.errors.join()).toContain('elements.field.props.' + path);
+  });
+
   test('renders every catalog component without warnings', async () => {
     const text = await readFile(fixture, 'utf8');
     for (const type of Object.keys(components)) expect(text).toContain(`"type": "${type}"`);

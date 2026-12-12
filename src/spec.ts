@@ -1,7 +1,9 @@
 import { validateSpec, type Spec } from '@json-render/core';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
-import { catalog, components } from './catalog';
+import { catalog, components } from './catalog/catalog';
+import { elementKey, isComponentName } from './catalog/resolved-props';
+import { checkExpression } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
 
@@ -61,23 +63,15 @@ function formatZodError(error: ZodError | undefined, prefix = ''): string[] {
   });
 }
 
-function isComponentName(type: unknown): type is keyof typeof components {
-  return typeof type === 'string' && Object.prototype.hasOwnProperty.call(components, type);
-}
-
 function withDefaultChildren(value: unknown): unknown {
   if (!isRecord(value) || !isRecord(value.elements)) return value;
   const elements = Object.fromEntries(
     Object.entries(value.elements).map(([key, element]) => [
       key,
-      isRecord(element) && element.children === undefined ? { ...element, children: [] } : element,
+      isRecord(element) ? { children: [], ...element, [elementKey]: key } : element,
     ]),
   );
   return { ...value, elements };
-}
-
-function isExpression(value: unknown): boolean {
-  return isRecord(value) && Object.keys(value).some((key) => key.startsWith('$'));
 }
 
 function repeatErrors(candidate: unknown): string[] {
@@ -107,7 +101,11 @@ function propErrors(candidate: unknown): string[] {
   return Object.entries(candidate.elements).flatMap(([key, element]) => {
     if (!isRecord(element) || !isComponentName(element.type)) return [];
     const props: Record<string, unknown> = isRecord(element.props) ? element.props : {};
-    const dynamic = Object.keys(props).filter((name) => isExpression(props[name]));
+    const errors: string[] = [];
+    const dynamic = Object.keys(props).filter((name) =>
+      checkExpression(props[name], `elements.${key}.props.${name}`, errors),
+    );
+    if (errors.length) return errors;
     const result = lenientProps(components[element.type].props, dynamic).safeParse(props);
     return result.success
       ? []

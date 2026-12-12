@@ -41,18 +41,29 @@ export const Select = defineComponent({
       hasValidation ? { checks: props.checks ?? [], validateOn } : undefined,
     );
 
+    const validateOnBlur = hasValidation && validateOn === 'blur' ? validate : undefined;
+
     return (
       <div className="space-y-2">
         <Label htmlFor={id}>{props.label}</Label>
         <SelectPrimitive
           value={selectedId}
+          onOpenChange={(open) => {
+            if (!open) validateOnBlur?.();
+          }}
           onValueChange={(v) => {
             select(v);
             if (hasValidation && validateOn === 'change') validate();
             emit('change');
           }}
         >
-          <SelectTrigger id={id} className="w-full">
+          <SelectTrigger
+            id={id}
+            className="w-full"
+            onBlur={(event) => {
+              if (event.currentTarget.getAttribute('aria-expanded') === 'false') validateOnBlur?.();
+            }}
+          >
             <SelectValue placeholder={props.placeholder ?? 'Select...'} />
           </SelectTrigger>
           <SelectContent>

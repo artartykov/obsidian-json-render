@@ -44,6 +44,7 @@ export const Checkbox = defineComponent({
             id={id}
             className={toggleSizeClass(props.size)}
             checked={checked}
+            onBlur={hasValidation && validateOn === 'blur' ? validate : undefined}
             onCheckedChange={(c) => {
               setChecked(c === true);
               if (hasValidation && validateOn === 'change') validate();

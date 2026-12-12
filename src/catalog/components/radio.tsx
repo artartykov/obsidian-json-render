@@ -43,6 +43,14 @@ export const Radio = defineComponent({
           aria-labelledby={props.label ? id : undefined}
           className={toggleSizeClass(props.size)}
           value={selectedId}
+          onBlur={(event) => {
+            if (
+              hasValidation &&
+              validateOn === 'blur' &&
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              validate();
+          }}
           onValueChange={(v) => {
             select(v);
             if (hasValidation && validateOn === 'change') validate();

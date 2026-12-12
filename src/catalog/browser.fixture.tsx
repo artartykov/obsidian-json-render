@@ -9,12 +9,26 @@ import { PortalContainerContext } from './ui/portal';
 export function mount(spec: Spec, target = document.body, portals: HTMLElement | null = null) {
   const store = createStateStore(spec.state ?? {});
   const shadow = target.attachShadow({ mode: 'open' });
+  const events = { checked: [] as unknown[], writes: 0, changes: 0 };
+  const present = (value: unknown) => {
+    events.checked.push(value);
+    return value != null;
+  };
   const root = createRoot(shadow);
   flushSync(() =>
     root.render(
       <div className="json-render-root">
         <PortalContainerContext.Provider value={portals}>
-          <JSONUIProvider registry={registry} store={store}>
+          <JSONUIProvider
+            registry={registry}
+            store={store}
+            validationFunctions={{ present }}
+            handlers={{
+              changed: async () => {
+                events.changes++;
+              },
+            }}
+          >
             <Renderer spec={spec} registry={registry} />
           </JSONUIProvider>
         </PortalContainerContext.Provider>
@@ -23,9 +37,10 @@ export function mount(spec: Spec, target = document.body, portals: HTMLElement |
   );
   let source = JSON.stringify(spec);
   store.subscribe(() => {
+    events.writes++;
     source = setStateInSource(source, store.getSnapshot());
   });
-  return { store, saved: () => source };
+  return { events, store, saved: () => source };
 }
 
 export function styleSheet(css: string) {

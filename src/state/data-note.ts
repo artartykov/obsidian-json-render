@@ -255,34 +255,25 @@ function proposalNumbers({ baseline: { origin }, value }: DataEdit) {
       if (raw) literals.push({ path: target.path, raw });
     }
     if (!pending.length) continue;
-    const byField = new Map<
-      string,
-      { choices: Map<string, string>; capacity: number; targets: JSONPath[] }
-    >();
+    const choices = new Map<string, string>();
+    const capacity = new Map<string, number>();
     for (const source of sources) {
       const raw = rawByPath.get(JSON.stringify(source.path)) ?? String(number);
-      const field = fieldPath(source.path);
-      const group = byField.get(field) ?? {
-        choices: new Map<string, string>(),
-        capacity: 0,
-        targets: [] as JSONPath[],
-      };
-      group.choices.set(normalizedDecimal(raw), raw);
-      if (remaining.has(source)) group.capacity++;
-      byField.set(field, group);
+      choices.set(normalizedDecimal(raw), raw);
+      if (remaining.has(source)) {
+        const field = fieldPath(source.path);
+        capacity.set(field, (capacity.get(field) ?? 0) + 1);
+      }
+    }
+    const [raw] = choices.values();
+    for (const { path } of pending) {
+      const field = fieldPath(path);
+      capacity.set(field, (capacity.get(field) ?? 0) - 1);
     }
     for (const { path } of pending) {
-      const group = byField.get(fieldPath(path));
-      if (group) group.targets.push(path);
-      else unresolved.push(path);
-    }
-    for (const { choices, capacity, targets } of byField.values()) {
-      const [raw] = choices.values();
-      if (choices.size === 1 && raw === String(number)) continue;
-      for (const path of targets) {
-        if (!raw || choices.size !== 1 || targets.length > capacity) unresolved.push(path);
-        else literals.push({ path, raw });
-      }
+      if (!raw || choices.size !== 1 || (capacity.get(fieldPath(path)) ?? 0) < 0)
+        unresolved.push(path);
+      else literals.push({ path, raw });
     }
   }
   return { literals, unresolved };

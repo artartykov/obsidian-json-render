@@ -1690,15 +1690,20 @@ test('a deleted underflowing ID cannot silently replace a new zero in a differen
   expect(notices[0]?.values).toContain('"id":1e-400');
 });
 
-test.each(['', ',{"id":9007199254740992}'])(
-  'a retained row cannot supply an exact ID for a spread copy with extra sources %s',
-  async (extra) => {
+test.each([
+  { extra: '', nested: false },
+  { extra: ',{"id":9007199254740992}', nested: false },
+  { extra: ',{"nested":{"id":9007199254740992}}', nested: true },
+])(
+  'a retained row cannot supply an exact ID for a spread copy with extra sources $extra',
+  async ({ extra, nested }) => {
     const { notes, emit } = await mount();
     const source = '{"tasks":[{"id":9007199254740993}' + extra + ']}';
     notes.A = fence(source);
     await emit();
     const row = store.get('/tasks/0') as Record<string, unknown>;
-    const pending = [row, { ...row, name: 'copy' }];
+    const copy = { ...row, name: 'copy' };
+    const pending = [row, nested ? { nested: copy } : copy];
     store.set('/tasks', pending);
     await vi.advanceTimersByTimeAsync(500);
     expect(notes.A).toBe(fence(source));
@@ -1706,6 +1711,7 @@ test.each(['', ',{"id":9007199254740992}'])(
     expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
     expect(notices[0]?.values).toContain(source);
     expect(notices[0]?.values).toContain('{"id":9007199254740992,"name":"copy"}');
-    expect(notices[0]?.values).toContain('Unresolved number paths: [["tasks",1,"id"]]');
+    const path = nested ? '["tasks",1,"nested","id"]' : '["tasks",1,"id"]';
+    expect(notices[0]?.values).toContain('Unresolved number paths: [' + path + ']');
   },
 );

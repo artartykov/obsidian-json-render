@@ -18,7 +18,7 @@ export class StateWriter extends Component {
     private readonly store: StateStore,
     private readonly inline: InlineState,
     private readonly data: DataSync | null,
-    private readonly discard: () => void,
+    private readonly onRejected: () => void,
   ) {
     super();
   }
@@ -46,7 +46,6 @@ export class StateWriter extends Component {
 
   invalidate(): void {
     this.invalid = true;
-    this.discard();
     this.data?.cancel();
     this.cancel();
   }
@@ -89,14 +88,15 @@ export class StateWriter extends Component {
     const canWrite = () => !this.invalid && (this.data?.validateOrRestart() ?? true);
     const inline = this.inline.prepare(snapshot, canWrite);
     const reject = () => {
-      this.data?.invalidate();
+      if (this.invalid) return;
       this.invalidate();
+      this.onRejected();
     };
     const write = async () => {
       if (this.invalid || !this.isDirty(snapshot)) return;
       const saveInline = this.inline.isDirty(snapshot) ? () => inline.save(reject) : undefined;
       if (!this.data) await saveInline?.();
-      else if (!(await this.data.write(snapshot, inline.validate, saveInline))) this.invalidate();
+      else if (!(await this.data.write(snapshot, inline.validate, saveInline))) reject();
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
       if (this.pending === pending) this.pending = undefined;

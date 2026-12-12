@@ -1,10 +1,12 @@
-import type { App, MarkdownPostProcessorContext } from 'obsidian';
+import type { App, MarkdownPostProcessorContext, TFile } from 'obsidian';
 import { findJsonBlocks } from './data-note';
 import { propertyStateFrom, sourceStateFrom } from './state-from';
 import { setStateInSource } from './source';
 import type { StateSnapshot } from './writer';
 
 export class InlineState {
+  private readonly file: TFile | null;
+  private lastLine: number | undefined;
   private readonly initialStateFromJson: string;
 
   constructor(
@@ -16,6 +18,8 @@ export class InlineState {
     private readonly externalKeys: ReadonlySet<string>,
     private readonly onWrite: (source: string) => void,
   ) {
+    this.file = app.vault.getFileByPath(ctx.sourcePath);
+    this.lastLine = ctx.getSectionInfo(el)?.lineStart;
     this.initialStateFromJson = JSON.stringify(propertyStateFrom(app, ctx.sourcePath));
   }
 
@@ -25,25 +29,33 @@ export class InlineState {
 
   prepare(snapshot: StateSnapshot, canWrite: () => boolean) {
     const section = this.ctx.getSectionInfo(this.el);
-    const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
-    const currentBlock = (text: string) =>
-      section &&
-      JSON.stringify(sourceStateFrom(text)) === this.initialStateFromJson &&
-      findJsonBlocks(text, 'json-render').find(
-        (block) => block.open === section.lineStart && block.body === this.source,
+    if (section) this.lastLine = section.lineStart;
+    const detached = !section && !this.el.isConnected;
+    const line = detached ? this.lastLine : section?.lineStart;
+    const file = this.file;
+    const sameFile = () => this.app.vault.getFileByPath(this.ctx.sourcePath) === file;
+    const currentBlock = (text: string) => {
+      if (!sameFile()) return;
+      const property = propertyStateFrom(this.app, this.ctx.sourcePath);
+      if (JSON.stringify(property) !== this.initialStateFromJson) return;
+      if (JSON.stringify(sourceStateFrom(text)) !== this.initialStateFromJson) return;
+      const matches = findJsonBlocks(text, 'json-render').filter(
+        (block) => block.body === this.source,
       );
-    const propertyMatches = () =>
-      this.initialStateFromJson ===
-      JSON.stringify(propertyStateFrom(this.app, this.ctx.sourcePath));
+      if (detached && matches.length !== 1) return;
+      return matches.find((block) => block.open === line);
+    };
     const validate = async () =>
-      !!file && propertyMatches() && !!currentBlock(await this.app.vault.read(file));
+      !!file && sameFile() && !!currentBlock(await this.app.vault.read(file));
     const save = async (reject: () => void) => {
-      if (!section || !file || !this.isDirty(snapshot)) return;
+      if (!this.isDirty(snapshot)) return;
+      if (line === undefined || !file || !sameFile()) return reject();
       const state = this.local(snapshot);
+      let rejected = false;
       await this.app.vault.process(file, (data) => {
         const block = currentBlock(data);
-        if (!block || !propertyMatches()) {
-          reject();
+        if (!block) {
+          rejected = true;
           return data;
         }
         if (!canWrite()) return data;
@@ -54,12 +66,9 @@ export class InlineState {
         this.persisted = state;
         this.source = updated;
         this.onWrite(updated);
-        return [
-          ...lines.slice(0, section.lineStart + 1),
-          updated,
-          ...lines.slice(block.close),
-        ].join('\n');
+        return [...lines.slice(0, block.open + 1), updated, ...lines.slice(block.close)].join('\n');
       });
+      if (rejected) reject();
     };
     return { validate, save };
   }

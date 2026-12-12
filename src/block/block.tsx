@@ -213,6 +213,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.writer = session.addChild(
       new StateWriter(this.containerEl, live.store, inline, data, () => {
         handoff.invalid = true;
+        this.restart(session);
       }),
     );
   }

@@ -72,14 +72,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(frontmatter = '') {
+async function mount(frontmatter = '', stateFrom = ['A', 'B']) {
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   const source = JSON.stringify({
     root: 'a',
     elements: { a: { type: 'Text', props: { text: 'Hello' } } },
     state: { local: false },
-    stateFrom: ['A', 'B'],
+    stateFrom: stateFrom.length ? stateFrom : undefined,
   });
   const notes: Record<string, string> = {
     Source: frontmatter + '~~~json-render\n' + source + '\n~~~',
@@ -177,7 +177,8 @@ async function mount(frontmatter = '') {
   block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
   block.load();
   await vi.advanceTimersByTimeAsync(0);
-  expect(store.get('/done')).toBe(false);
+  expect(errors).toEqual([]);
+  expect(store.get('/done')).toBe(stateFrom.length ? false : undefined);
   return {
     notes,
     el,
@@ -261,14 +262,78 @@ test('checks the other note before saving even without an event', async () => {
   expect(errors.join(' ')).toContain('more than one place');
 });
 
-test('normal unload saves both edits', async () => {
+test.each(['before', 'after'])(
+  'normal unload saves both edits when detached %s unload',
+  async (when) => {
+    const { notes, el } = await mount();
+    store.update({ '/done': true, '/local': true });
+    if (when === 'before') el.isConnected = false;
+    block.unload();
+    el.isConnected = false;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notes.A).toContain('true');
+    expect(notes.Source).toContain('true');
+  },
+);
+
+test.each(['ambiguous', 'moved'])('detached unload rejects a %s source', async (kind) => {
   const { notes, el } = await mount();
   store.update({ '/done': true, '/local': true });
-  block.unload();
   el.isConnected = false;
-  await vi.advanceTimersByTimeAsync(0);
-  expect(notes.A).toContain('true');
-  expect(notes.Source).toContain('true');
+  notes.Source =
+    kind === 'ambiguous' ? notes.Source + '\n' + notes.Source : 'intro\n' + notes.Source;
+  const expected = { ...notes };
+  block.unload();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('detached inline edits cannot follow a replacement file at the same path', async () => {
+  const { notes, files, el } = await mount('', []);
+  const expected = { ...notes };
+  store.update({ '/local': true });
+  el.isConnected = false;
+  files.set('Source', { ...files.get('Source')! });
+  block.unload();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('an inline-only block accepts fresh edits after a temporary source mismatch', async () => {
+  const { notes, beforeWrite, afterWrite } = await mount('', []);
+  const source = notes.Source!;
+  beforeWrite.mockImplementationOnce(async () => {
+    notes.Source = source.replace('Hello', 'World');
+  });
+  afterWrite.mockImplementationOnce(() => {
+    expect(notes.Source).toBe(source.replace('Hello', 'World'));
+    notes.Source = source;
+  });
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.Source).toBe(source);
+  expect(store.get('/local')).toBe(false);
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes.Source).toContain('"local": 42');
+});
+
+test('rejecting an inline-only save also drops edits queued behind it', async () => {
+  const { notes, delayNextWrite, afterWrite } = await mount('', []);
+  const source = notes.Source!;
+  const resume = delayNextWrite();
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/local': 12 });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.Source = source.replace('Hello', 'World');
+  afterWrite.mockImplementationOnce(() => {
+    notes.Source = source;
+  });
+  resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes.Source).toBe(source);
+  expect(store.get('/local')).toBe(false);
 });
 
 test.each(['missing', 'self'])('rejects a %s note and recovers on resolution', async (kind) => {

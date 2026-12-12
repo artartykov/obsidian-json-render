@@ -86,6 +86,10 @@ vi.mock('@json-render/core', async (importOriginal) => {
 });
 
 const fence = (body: string) => '~~~json\n' + body + '\n~~~';
+function inlineState(text: string) {
+  const { body } = findJsonBlocks(text, 'json-render')[0]!;
+  return (JSON.parse(body) as { state: unknown }).state;
+}
 const phases = ['refresh', 'preflight', 'commit'] as const;
 const initial = fence('{"done":false}');
 let block: JsonRenderBlock;
@@ -166,23 +170,31 @@ async function mount(
   };
   const metadata = { stateFrom: property };
   const contentEl = {};
+  let mode: 'preview' | 'source' = 'preview';
   const view = Object.assign(Object.create(MarkdownView.prototype) as object, {
     contentEl,
     containerEl: { isConnected: true },
     file: files.get('Source'),
-    getMode: () => 'preview',
+    getMode: () => mode,
+    getState: () => ({}),
     getViewData: () => notes.Source,
   });
   const app = {
     vault,
-    workspace: { getLeavesOfType: () => (inTab ? [{ view }] : []) },
+    workspace: { getLeavesOfType: () => (inTab ? views.map((view) => ({ view })) : []) },
     metadataCache: {
       on,
       getFileCache: () => ({ frontmatter: metadata }),
       getFirstLinkpathDest: (name: string) => files.get(name) ?? null,
     },
   } as unknown as App;
+  const views = [
+    view,
+    Object.assign(Object.create(MarkdownView.prototype) as object, view, { contentEl: {} }),
+  ];
   const errors: string[] = [];
+  const portals = new Set<object>();
+  const stores = new Map<object, StateStore>();
   const doc = {
     activeElement: null,
     defaultView: {
@@ -191,12 +203,20 @@ async function mount(
       },
     },
     body: {
-      createDiv: () => ({
-        doc,
-        isConnected: true,
-        detach: vi.fn(),
-        attachShadow: () => ({ createDiv: () => ({}) }),
-      }),
+      appendChild: (node: object) => portals.add(node),
+      createDiv: ({ cls }: { cls: string }) => {
+        const node = {
+          doc,
+          get isConnected() {
+            return portals.has(node);
+          },
+          detach: vi.fn(() => portals.delete(node)),
+          attachShadow: () => ({ createDiv: () => ({}) }),
+        };
+        if (cls === 'json-render-portals') portals.add(node);
+        else stores.set(node, store);
+        return node;
+      },
     },
   };
   const el = {
@@ -205,7 +225,7 @@ async function mount(
     sectionText: undefined as string | undefined,
     closest: (selector: string) =>
       inTab && selector.startsWith('.view-content')
-        ? { parentElement: contentEl, hasClass: () => true }
+        ? { parentElement: views[tabIndex]!.contentEl, hasClass: () => true }
         : null,
     doc,
     appendChild: vi.fn<(host: HTMLElement) => void>(),
@@ -217,6 +237,8 @@ async function mount(
       return el;
     },
   };
+  let tabIndex = 0;
+  let line = frontmatter ? 3 : 0;
   const ctx = {
     docId: 'test',
     sourcePath: 'Source',
@@ -224,8 +246,8 @@ async function mount(
       el.isConnected && el.hasSection
         ? {
             text: el.sectionText ?? notes.Source,
-            lineStart: frontmatter ? 3 : 0,
-            lineEnd: frontmatter ? 5 : 2,
+            lineStart: line,
+            lineEnd: (el.sectionText ?? notes.Source!).split('\n').indexOf('~~~', line + 1),
           }
         : null,
   } as unknown as MarkdownPostProcessorContext;
@@ -259,8 +281,69 @@ async function mount(
     files,
     errors,
     mountCopy,
-    remount: async () => {
-      const body = findJsonBlocks(notes.Source!, 'json-render')[0]!.body;
+    insertCopyAbove: () => {
+      const text = notes.Source!;
+      notes.Source = text + '\n' + text;
+      line = text.split('\n').length;
+      const copy = new JsonRenderBlock(
+        app,
+        findJsonBlocks(text, 'json-render')[0]!.body,
+        el as unknown as HTMLElement,
+        {
+          ...ctx,
+          getSectionInfo: () => ({ lineStart: 0, lineEnd: line - 1, text: notes.Source! }),
+        },
+      );
+      copy.load();
+      return copy;
+    },
+    portals,
+    mountedStore: () => stores.get(el.appendChild.mock.lastCall![0]),
+    hide: () => {
+      mode = 'source';
+      JsonRenderBlock.reconcile();
+    },
+    switchMode: (missingOutgoing = false, incomingReady = () => true) => {
+      const editor = {
+        ...el,
+        appendChild: vi.fn(),
+        closest: (selector: string) =>
+          selector.startsWith('.view-content')
+            ? { parentElement: contentEl, hasClass: () => false }
+            : null,
+      };
+      const copy = new JsonRenderBlock(
+        app,
+        findJsonBlocks(notes.Source!, 'json-render')[0]!.body,
+        editor as unknown as HTMLElement,
+        missingOutgoing
+          ? {
+              ...ctx,
+              getSectionInfo: () => ({
+                text: notes.Source!,
+                lineStart: 0,
+                lineEnd: notes.Source!.split('\n').length - 1,
+              }),
+            }
+          : {
+              ...ctx,
+              getSectionInfo: (node: HTMLElement) =>
+                incomingReady() ? ctx.getSectionInfo(node) : null,
+            },
+      );
+      copy.load();
+      expect(editor.appendChild).not.toHaveBeenCalled();
+      if (missingOutgoing) el.hasSection = false;
+      mode = 'source';
+      JsonRenderBlock.reconcile();
+      block.unload();
+      block = copy;
+      return editor;
+    },
+    remount: async (index = 0, tab = 0) => {
+      tabIndex = tab;
+      const { body, open } = findJsonBlocks(notes.Source!, 'json-render')[index]!;
+      line = open;
       block = mountCopy(body);
       await vi.advanceTimersByTimeAsync(0);
     },
@@ -744,6 +827,270 @@ test('a slow valid final save succeeds after rechecking the notes', async () => 
   resume();
   await vi.advanceTimersByTimeAsync(0);
   expect(notes.A).toBe(fence('{"done":true}'));
+});
+
+test.each([
+  { next: { a: 2, b: 42 }, reuse: false },
+  { next: { a: 2 }, reuse: true },
+  { next: {}, reuse: false },
+])('an inline rerender uses current external values $next', async ({ next, reuse }) => {
+  const { notes, emit, el, portals, remount, commit } = await mount(undefined, ['A'], true);
+  notes.A = fence('{"a":1}');
+  await emit();
+  expect(store.get('/a')).toBe(1);
+  const previous = store;
+  const host = el.appendChild.mock.lastCall![0];
+  const [portal] = portals;
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  notes.A = fence(JSON.stringify(next));
+  const expected = { ...notes };
+  await remount();
+  await vi.runAllTimersAsync();
+  expect(store === previous).toBe(reuse);
+  expect(el.appendChild.mock.lastCall![0] === host).toBe(reuse);
+  expect(portals.has(portal!)).toBe(reuse);
+  expect(store.getSnapshot()).toEqual({ local: true, ...next });
+  expect(notes).toEqual(expected);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(inlineState(notes.Source!)).toEqual({
+    local: true,
+  });
+});
+
+test.each(['{', '{"done":true}'])(
+  'an invalid handoff reports bad data %s without writing',
+  async (body) => {
+    const { notes, remount, errors, commit, portals } = await mount(undefined, ['A', 'B'], true);
+    store.update({ '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    block.unload();
+    notes.B = fence(body);
+    const expected = { ...notes };
+    await remount();
+    await vi.runAllTimersAsync();
+    expect(errors).toContain('Invalid json-render block');
+    expect(portals.size).toBe(0);
+    expect(notes).toEqual(expected);
+    expect(commit).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('a mode offer replaces the inline timer and releases both hosts on abandonment', async () => {
+  const { el, portals, hide } = await mount(undefined, ['A'], true);
+  const host = el.appendChild.mock.lastCall![0];
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(1500);
+  hide();
+  expect(portals.size).toBe(0);
+  expect((host as { detach: () => void }).detach).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1100);
+  expect((host as { detach: () => void }).detach).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(1);
+  await vi.runAllTimersAsync();
+  expect((host as { detach: () => void }).detach).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('a rejected save during a mode switch is never replayed', async () => {
+  const { notes, delayNextWrite, switchMode, portals, el, commit } = await mount(
+    undefined,
+    ['A'],
+    true,
+  );
+  const expected = { ...notes };
+  const previous = store;
+  const [portal] = portals;
+  const resume = delayNextWrite();
+  commit.mockRejectedValueOnce(new Error('Disk full'));
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const editor = switchMode();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(notes).toEqual(expected);
+  expect(store).not.toBe(previous);
+  expect(store.get('/done')).toBe(false);
+  expect(editor.appendChild.mock.lastCall?.[0]).not.toBe(el.appendChild.mock.lastCall![0]);
+  expect(portals.size).toBe(1);
+  expect(portals.has(portal!)).toBe(false);
+});
+
+test('a shown copy can retry when its section catches up after the save', async () => {
+  const { notes, el, delayNextWrite, switchMode, portals } = await mount(undefined, ['A'], true);
+  const resume = delayNextWrite();
+  el.sectionText = notes.Source;
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const editor = switchMode();
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(portals.size).toBe(0);
+  el.sectionText = notes.Source;
+  JsonRenderBlock.reconcile();
+  await vi.runAllTimersAsync();
+  expect(editor.appendChild.mock.lastCall?.[0]).toBe(el.appendChild.mock.lastCall![0]);
+  expect(portals.size).toBe(1);
+});
+
+test.each(['local', 'done'])('a mode switch waits for the pending %s save', async (key) => {
+  const { notes, delayNextWrite, switchMode, portals, el, commit } = await mount(
+    undefined,
+    ['A'],
+    true,
+  );
+  const host = el.appendChild.mock.lastCall![0];
+  const [portal] = portals;
+  const resume = delayNextWrite();
+  store.update({ ['/' + key]: true });
+  await vi.advanceTimersByTimeAsync(500);
+  const editor = switchMode();
+  expect(portals.size).toBe(0);
+  expect(editor.appendChild).not.toHaveBeenCalled();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(notes.A).toEqual(key === 'done' ? fence('{"done":true}') : initial);
+  expect(inlineState(notes.Source!)).toEqual({
+    local: key === 'local',
+  });
+  expect(store.get('/' + key)).toBe(true);
+  expect(editor.appendChild.mock.lastCall?.[0]).toBe(host);
+  expect([...portals]).toEqual([portal]);
+});
+
+test('two offers for the same fence are discarded as ambiguous', async () => {
+  const { notes, remount, el, portals } = await mount(undefined, ['A'], true);
+  const original = notes.Source!;
+  const hosts = new Set<HTMLElement>();
+  for (let i = 0; i < 2; i++) {
+    if (i) {
+      notes.Source = original;
+      await remount();
+    }
+    hosts.add(el.appendChild.mock.lastCall![0]);
+    store.update({ '/local': true });
+    await vi.advanceTimersByTimeAsync(500);
+    block.unload();
+  }
+  await remount();
+  expect(hosts.size).toBe(2);
+  expect(hosts.has(el.appendChild.mock.lastCall![0])).toBe(false);
+  expect(portals.size).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('an unloaded offer cannot move to an inserted duplicate', async () => {
+  const { notes, remount, portals } = await mount(undefined, ['A'], true);
+  const previous = store;
+  const [portal] = portals;
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  notes.Source += '\n' + notes.Source;
+  await remount();
+  expect(store).not.toBe(previous);
+  expect(portals.has(portal!)).toBe(false);
+});
+
+test.each(['done', 'local'])(
+  'a fresh mode mount waits for a %s save without the outgoing section',
+  async (key) => {
+    const { delayNextWrite, switchMode, notes, commit } = await mount(undefined, ['A'], true);
+    const previous = store;
+    const resume = delayNextWrite();
+    store.update({ ['/' + key]: true });
+    await vi.advanceTimersByTimeAsync(500);
+    const editor = switchMode(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const mountedEarly = editor.appendChild.mock.calls.length;
+    resume();
+    await vi.runAllTimersAsync();
+    expect(mountedEarly).toBe(0);
+    expect(store).not.toBe(previous);
+    expect(store.get('/' + key)).toBe(true);
+    expect(notes.A).toBe(key === 'done' ? fence('{"done":true}') : initial);
+    expect(inlineState(notes.Source!)).toEqual({ local: key === 'local' });
+    expect(editor.appendChild).toHaveBeenCalledTimes(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('an inserted identical fence cannot evict the original live owner', async () => {
+  const { insertCopyAbove, el, portals } = await mount(undefined, ['A'], true);
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const previous = store;
+  const host = el.appendChild.mock.lastCall![0];
+  const copy = insertCopyAbove();
+  await vi.runAllTimersAsync();
+  try {
+    expect(store).not.toBe(previous);
+    expect(el.appendChild.mock.lastCall![0]).not.toBe(host);
+    expect(portals.size).toBe(2);
+  } finally {
+    copy.unload();
+  }
+});
+
+test('an early remount drains the active writer before reusing its store', async () => {
+  const { notes, remount, el, portals, delayNextWrite, commit } = await mount(
+    undefined,
+    ['A'],
+    true,
+  );
+  const previous = block;
+  const host = el.appendChild.mock.lastCall![0];
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await remount();
+  expect(portals.size).toBe(0);
+  resume();
+  await vi.runAllTimersAsync();
+  previous.unload();
+  expect(el.appendChild.mock.lastCall![0]).toBe(host);
+  expect(portals.size).toBe(1);
+  expect(notes.A).toEqual(fence('{"done":true}'));
+  expect(commit).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  [1, 0],
+  [0, 1],
+])('an identical fence at index %i in tab %i cannot claim another block', async (index, tab) => {
+  const { notes, remount, el, portals, mountedStore } = await mount(undefined, ['A'], true);
+  const [portal] = portals;
+  const initialSource = notes.Source!;
+  if (index) notes.Source += '\n' + initialSource;
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const original = store;
+  const host = el.appendChild.mock.calls[0]![0];
+  block.unload();
+  if (!index) notes.Source = initialSource;
+  await remount(index, tab);
+  expect(store).not.toBe(original);
+  expect(portals.has(portal!)).toBe(false);
+  const secondStore = store;
+  const secondHost = el.appendChild.mock.lastCall![0];
+  const [secondPortal] = portals;
+  expect(secondHost).not.toBe(host);
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  await remount(index, tab);
+  expect(mountedStore()).toBe(secondStore);
+  expect(el.appendChild.mock.lastCall![0]).toBe(secondHost);
+  expect(portals.has(secondPortal!)).toBe(true);
+  block.unload();
+  await remount();
+  expect(el.appendChild.mock.lastCall?.[0]).toBe(host);
+  expect(mountedStore()).toBe(original);
+  expect(portals.has(portal!)).toBe(true);
 });
 
 test('an inline save handoff cannot replay external edits after ownership changes', async () => {
@@ -1634,5 +1981,91 @@ test.each(invalidNotes)(
     await vi.runAllTimersAsync();
     expect(notes).toEqual(expected);
     expect(notices[0]?.message).toContain(error);
+  },
+);
+
+test('a removed standalone fence cannot reclaim a live store using stale section metadata', async () => {
+  const { notes, el, mountCopy, portals, commit, errors } = await mount(undefined, []);
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  el.sectionText = notes.Source!;
+  const { body } = findJsonBlocks(el.sectionText, 'json-render')[0]!;
+  notes.Source = 'removed';
+  block = mountCopy(body);
+  await vi.runAllTimersAsync();
+  expect(errors).toContain('The source block changed');
+  expect(portals.size).toBe(0);
+  expect(el.appendChild).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledTimes(1);
+});
+
+test('a standalone handoff verifies the body confirmed during a delayed inline save', async () => {
+  const { notes, el, remount, delayNextWrite, portals, errors } = await mount(undefined, []);
+  const host = el.appendChild.mock.lastCall![0];
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  const resume = delayNextWrite();
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  await remount();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(errors).toEqual([]);
+  expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+  expect(el.appendChild.mock.lastCall![0]).toBe(host);
+  expect(portals.size).toBe(1);
+});
+
+test('a fresh standalone mount reads the first inline save despite lagging section metadata', async () => {
+  const { notes, el, remount, delayNextWrite, portals, errors, commit } = await mount(
+    undefined,
+    [],
+  );
+  const resume = delayNextWrite();
+  el.sectionText = notes.Source;
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  block.unload();
+  await remount();
+  resume();
+  await vi.runAllTimersAsync();
+  expect(errors).toEqual([]);
+  expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+  expect(store.get('/local')).toBe(42);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(portals.size).toBe(1);
+});
+
+test.each([true, false])(
+  'a missing incoming section waits for a save and metadata (ready before save: %s)',
+  async (early) => {
+    const { notes, delayNextWrite, switchMode, portals, commit } = await mount(
+      undefined,
+      ['A'],
+      true,
+    );
+    let ready = false;
+    const resume = delayNextWrite();
+    store.update({ '/local': 42 });
+    await vi.advanceTimersByTimeAsync(500);
+    const editor = switchMode(false, () => ready);
+    await vi.advanceTimersByTimeAsync(0);
+    const mountedEarly = editor.appendChild.mock.calls.length;
+    ready = early;
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    if (!early) {
+      ready = true;
+      JsonRenderBlock.reconcile();
+    }
+    await vi.runAllTimersAsync();
+    expect(mountedEarly).toBe(0);
+    expect(inlineState(notes.Source!)).toEqual({ local: 42 });
+    expect(store.get('/local')).toBe(42);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(editor.appendChild).toHaveBeenCalledTimes(1);
+    expect(portals.size).toBe(1);
   },
 );

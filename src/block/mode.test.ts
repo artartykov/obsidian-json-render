@@ -1,6 +1,6 @@
 import type { MarkdownView } from 'obsidian';
 import { describe, expect, it } from 'vitest';
-import { matchesModeKey, type ModeKey } from './handoff';
+import { matchesHandoffKey, type ModeKey } from './handoff';
 import { isFreshSection, isTopLevelFence, shouldMountBlock, shownMode } from './mode';
 
 const testFile = (path: string) => ({ path }) as ModeKey['file'];
@@ -50,12 +50,24 @@ describe('isFreshSection', () => {
   });
 });
 
-describe('matchesModeKey', () => {
+describe('matchesHandoffKey', () => {
   const tab = {} as ModeKey['tab'];
-  const key = { tab, file: testFile('Note.md'), line: 2, source: '{"root":"text"}' };
+  const key = { tab, file: testFile('Note.md'), line: 2, text: 'note', source: '{"root":"text"}' };
 
   it('matches copies of the same fence in the same tab and note', () => {
-    expect(matchesModeKey(key, { ...key })).toBe(true);
+    expect(matchesHandoffKey(key, { ...key })).toBe(true);
+  });
+
+  it('rejects a different fence shifted onto the offered line by a shorter body', () => {
+    const fence = '~~~json-render\n' + key.source + '\n~~~';
+    const before = {
+      ...key,
+      line: 6,
+      text: [fence.replace(key.source, '{\n"root":\n"text"\n}'), fence, fence].join('\n'),
+    };
+    expect(matchesHandoffKey(before, { ...before, text: [fence, fence, fence].join('\n') })).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -64,7 +76,7 @@ describe('matchesModeKey', () => {
     ['an identical fence at a different line', { line: 8 }],
     ['a different source at the same line', { source: '{"root":"updated"}' }],
   ] as const)('rejects %s', (_name, change) => {
-    expect(matchesModeKey(key, { ...key, ...change })).toBe(false);
+    expect(matchesHandoffKey(key, { ...key, ...change })).toBe(false);
   });
 });
 

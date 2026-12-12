@@ -1,97 +1,20 @@
-import type { Owners } from '../state/data-note';
+import { findJsonBlocks, type Owners } from '../state/data-note';
 import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
 
 const HANDOFF_TIMEOUT_MS = 2000;
 
-interface Offer {
-  handoff: ModeHandoff;
-  docId: string;
-  fromEditor: boolean;
-  timer: number;
-}
-
-const pending = new Map<string, Offer[]>();
-const readingDocIds = new Set<string>();
-
-const keyOf = (sourcePath: string, source: string) => `${sourcePath}\n${source}`;
-
-function inReadingView(containerEl: HTMLElement): boolean {
-  return containerEl.isConnected && !!containerEl.closest('.markdown-reading-view');
-}
-
-export function rememberView(docId: string, containerEl: HTMLElement): void {
-  if (inReadingView(containerEl)) readingDocIds.add(docId);
-}
-
-function cancelHandoffs(live: LiveBlock): void {
-  for (const [id, offers] of pending)
-    for (const offer of offers)
-      if (offer.handoff.live === live) {
-        window.clearTimeout(offer.timer);
-        removeOffer(id, offer);
-      }
-}
-
-export function offerHandoff(
-  sourcePath: string,
-  docId: string,
-  containerEl: HTMLElement,
-  handoff: ModeHandoff,
-): void {
-  const { live, source } = handoff;
-  if (live.destroyed || modeOffers.has(live)) return;
-  const key = keyOf(sourcePath, source);
-  cancelHandoffs(live);
-  const offers = pending.get(key) ?? [];
-  const offer: Offer = {
-    handoff,
-    docId,
-    fromEditor: !inReadingView(containerEl),
-    timer: window.setTimeout(() => {
-      removeOffer(key, offer);
-      if (live.owner === null) live.destroy();
-    }, HANDOFF_TIMEOUT_MS),
-  };
-  pending.set(key, [...offers, offer]);
-}
-
-export function takeHandoff(
-  sourcePath: string,
-  source: string,
-  docId: string,
-): ModeHandoff | undefined {
-  const key = keyOf(sourcePath, source);
-  const offers = pending.get(key) ?? [];
-  const offer =
-    offers.find((candidate) => candidate.docId === docId) ??
-    (readingDocIds.has(docId) ? undefined : offers.find((candidate) => candidate.fromEditor));
-  if (!offer) return undefined;
-  window.clearTimeout(offer.timer);
-  removeOffer(key, offer);
-  return offer.handoff.live.destroyed ? undefined : offer.handoff;
-}
-
-export function isOffered(live: LiveBlock): boolean {
-  if (modeOffers.has(live)) return true;
-  for (const offers of pending.values())
-    if (offers.some((offer) => offer.handoff.live === live)) return true;
-  return false;
-}
-
-function removeOffer(key: string, offer: Offer): void {
-  const rest = (pending.get(key) ?? []).filter((candidate) => candidate !== offer);
-  if (rest.length > 0) pending.set(key, rest);
-  else pending.delete(key);
-}
-
 export interface ModeKey {
   tab: MarkdownView;
   file: TFile;
   line: number;
+  text: string;
   source: string;
 }
+
+export type HandoffKey =
+  ModeKey | (Omit<ModeKey, 'tab'> & { tab: null; doc: Document; docId: string });
 
 export interface ModeHandoff {
   live: LiveBlock;
@@ -101,47 +24,91 @@ export interface ModeHandoff {
   invalid?: boolean;
 }
 
-const modeOffers = new Map<
-  LiveBlock,
-  { key: Omit<ModeKey, 'source'>; handoff: ModeHandoff; timer: number }
->();
-
-export function matchesModeKey(a: ModeKey, b: ModeKey): boolean {
-  return a.tab === b.tab && a.file === b.file && a.line === b.line && a.source === b.source;
+function fenceLayout({ text, line }: HandoffKey): string {
+  const lines = text.split('\n');
+  const blocks = findJsonBlocks(text, 'json-render');
+  const ordinal = blocks.findIndex(({ open }) => open === line);
+  for (const { open, close } of blocks.reverse()) lines.splice(open + 1, close - open - 1);
+  return ordinal + ':' + lines.join('\n');
 }
 
-export function offerMode(key: ModeKey, handoff: ModeHandoff): void {
-  const { live } = handoff;
-  cancelModeOffer(live);
-  cancelHandoffs(live);
-  live.host.detach();
-  live.portalHost.detach();
-  const timer = window.setTimeout(() => {
-    modeOffers.delete(live);
-    if (live.owner === null) live.destroy();
-  }, HANDOFF_TIMEOUT_MS);
-  modeOffers.set(live, { key, handoff, timer });
+export function matchesHandoffKey(a: HandoffKey, b: HandoffKey): boolean {
+  return (
+    a.tab === b.tab &&
+    (a.tab !== null || b.tab !== null || (a.doc === b.doc && a.docId === b.docId)) &&
+    a.file === b.file &&
+    a.line === b.line &&
+    a.source === b.source &&
+    (a.text === b.text || fenceLayout(a) === fenceLayout(b))
+  );
 }
 
-export function takeMode(key: ModeKey): ModeHandoff | undefined {
-  for (const [live, offer] of modeOffers) {
-    if (!matchesModeKey({ ...offer.key, source: offer.handoff.source }, key)) continue;
-    cancelModeOffer(live);
-    return live.destroyed ? undefined : offer.handoff;
-  }
-  return undefined;
+const draining = new WeakMap<TFile, Set<Promise<boolean>>>();
+
+export function trackDrain(file: TFile, save: Promise<boolean>): void {
+  const saves = draining.get(file) ?? new Set<Promise<boolean>>();
+  draining.set(file, saves);
+  saves.add(save);
+  void save.then(() => {
+    saves.delete(save);
+    if (!saves.size) draining.delete(file);
+  });
 }
 
-export function closeModeOffers(): void {
-  for (const [live, { key }] of modeOffers) {
-    if (shownMode(key.tab, key.file) !== null) continue;
-    cancelModeOffer(live);
-    live.destroy();
-  }
+export function pendingSaves(file: TFile) {
+  const saves = draining.get(file);
+  return saves && Promise.all(saves).then((results) => results.every(Boolean));
 }
 
-function cancelModeOffer(live: LiveBlock): void {
-  const offer = modeOffers.get(live);
+interface Offer {
+  key: HandoffKey;
+  handoff: ModeHandoff;
+  timer: number;
+}
+
+const pending = new Map<LiveBlock, Offer>();
+
+export function isOffered(live: LiveBlock): boolean {
+  return pending.has(live);
+}
+
+export function cancelOffer(live: LiveBlock): void {
+  const offer = pending.get(live);
   if (offer) window.clearTimeout(offer.timer);
-  modeOffers.delete(live);
+  pending.delete(live);
+}
+
+function abandon(live: LiveBlock): void {
+  cancelOffer(live);
+  if (!live.owner) live.destroy();
+}
+
+export function offerHandoff(key: HandoffKey, handoff: ModeHandoff): void {
+  const { live } = handoff;
+  cancelOffer(live);
+  if (live.destroyed) return;
+  const offer: Offer = {
+    key,
+    handoff,
+    timer: window.setTimeout(() => {
+      if (pending.get(live) === offer) abandon(live);
+    }, HANDOFF_TIMEOUT_MS),
+  };
+  pending.set(live, offer);
+}
+
+export function takeHandoff(key: HandoffKey): ModeHandoff | undefined {
+  const matches = [...pending.values()].filter((offer) => matchesHandoffKey(offer.key, key));
+  if (matches.length !== 1) {
+    for (const { handoff } of matches) abandon(handoff.live);
+    return;
+  }
+  const { handoff } = matches[0]!;
+  cancelOffer(handoff.live);
+  return handoff.live.destroyed ? undefined : handoff;
+}
+
+export function closeOffers(): void {
+  for (const [live, { key }] of pending)
+    if (key.tab && shownMode(key.tab, key.file) === null) abandon(live);
 }

@@ -1,3 +1,4 @@
+import { chartColor } from '../styles/chart-color';
 import { type MouseEvent, useCallback, useState } from 'react';
 import { z } from 'zod';
 import { chartColorSchema } from '../chart-layout';
@@ -7,8 +8,6 @@ import { anchorAbove, FloatingTip, type TipAnchor } from '../floating-tip';
 import { ganttLayout, ganttTasks, ganttTooltip, type GanttTask } from '../gantt-layout';
 import { useWidth } from '../use-width';
 import { localeSchema } from './calendar';
-
-const colorVar = (color: string) => `var(--color-${color})`;
 
 const taskSchema = z
   .object({
@@ -67,7 +66,7 @@ export const Gantt = defineComponent({
                 />
               ))}
               {layout.rows.map((row, i) => {
-                const color = colorVar(row.task.color);
+                const color = chartColor(row.task.color);
                 const enter = (event: MouseEvent<SVGElement>) =>
                   setHover({ task: row.task, anchor: anchorAbove(event) });
                 return (

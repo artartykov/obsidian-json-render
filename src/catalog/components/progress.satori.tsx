@@ -1,6 +1,6 @@
 import { progressFraction } from '../gauge-layout';
 import { type Preview, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { Progress } from './progress';
 
 export const ProgressSatori: Preview<typeof Progress.definition> = (props) => {

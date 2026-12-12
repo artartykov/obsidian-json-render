@@ -9,9 +9,9 @@ export const SwitchSatori: Preview<typeof Switch.definition> = (props) => {
       <div tw="flex text-sm font-medium">{text(props.label)}</div>
       <div
         style={{ width: size * 2, height: size * 1.15 }}
-        tw={`flex items-center rounded-full ${checked ? 'justify-end bg-primary' : 'justify-start bg-input'}`}
+        tw={`flex items-center rounded-full ${checked ? 'justify-end bg-primary' : 'justify-start bg-border'}`}
       >
-        <div style={{ width: size, height: size }} tw="flex rounded-full bg-background" />
+        <div style={{ width: size, height: size }} tw="flex rounded-full bg-toggle-thumb" />
       </div>
     </div>
   );

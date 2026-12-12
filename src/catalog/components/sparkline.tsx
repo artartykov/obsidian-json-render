@@ -1,5 +1,6 @@
+import { chartColor } from '../styles/chart-color';
 import { z } from 'zod';
-import { chartColorSchema, chartColors, isColor } from '../chart-layout';
+import { chartColorSchema } from '../chart-layout';
 import { defineComponent } from '../define-component';
 import { sparklineHeight, sparklineLayout } from '../sparkline-layout';
 import { useWidth } from '../use-width';
@@ -17,7 +18,7 @@ export const Sparkline = defineComponent({
     const [ref, width] = useWidth();
     const height = sparklineHeight(props.height);
     const layout = width > 0 ? sparklineLayout(props.data, width, height) : null;
-    const color = `var(--color-${isColor(props.color) ? props.color : chartColors[0]})`;
+    const color = chartColor(props.color);
     return (
       <div ref={ref} className="w-full" style={{ height }}>
         {layout && (

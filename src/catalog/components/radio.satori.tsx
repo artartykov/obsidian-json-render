@@ -13,7 +13,7 @@ export const RadioSatori: Preview<typeof Radio.definition> = (props, _children, 
           <div key={i} style={{ gap: 8 }} tw="flex items-center">
             <div
               style={{ width: size, height: size }}
-              tw="flex items-center justify-center rounded-full border border-input"
+              tw="flex items-center justify-center rounded-full border border-border"
             >
               {item === selected && (
                 <div

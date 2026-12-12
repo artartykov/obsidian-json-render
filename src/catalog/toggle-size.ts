@@ -8,8 +8,8 @@ export const toggleSizeSchema = z
 type ToggleSize = NonNullable<z.infer<typeof toggleSizeSchema>>;
 
 const toggleSizeClasses: Record<ToggleSize, string> = {
-  md: '[--toggle-size:var(--checkbox-size,1rem)]',
-  lg: '[--toggle-size:calc(var(--checkbox-size,1rem)*1.25)]',
+  md: '[--toggle-size:var(--jr-toggle-size)]',
+  lg: '[--toggle-size:calc(var(--jr-toggle-size)*1.25)]',
 };
 
 export function toggleSizeClass(size: ToggleSize | null | undefined): string {

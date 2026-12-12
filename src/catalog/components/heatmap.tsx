@@ -1,6 +1,7 @@
+import { chartColor } from '../styles/chart-color';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { chartColorSchema, chartColors, formatValue, isColor } from '../chart-layout';
+import { chartColorSchema, formatValue } from '../chart-layout';
 import { dayDate, isoDateSchema, resolveLocale } from '../dates';
 import { defineComponent } from '../define-component';
 import { anchorAbove, FloatingTip, type TipAnchor } from '../floating-tip';
@@ -28,7 +29,7 @@ export const Heatmap = defineComponent({
   render: ({ props }) => {
     const locale = resolveLocale(props.locale);
     const layout = heatmapLayout({ data: props.data, start: props.start, end: props.end, locale });
-    const color = `var(--color-${isColor(props.color) ? props.color : chartColors[0]})`;
+    const color = chartColor(props.color);
     const scroller = useRef<HTMLDivElement>(null);
     const [hover, setHover] = useState<{ cell: HeatmapCell; anchor: TipAnchor } | null>(null);
     const dismiss = useCallback(() => setHover(null), []);

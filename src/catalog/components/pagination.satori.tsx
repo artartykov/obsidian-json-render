@@ -15,7 +15,7 @@ function paginationRange(current: number, total: number): Array<number | 'ellips
 
 const PageBox = ({ active, children }: { active?: boolean; children: ReactNode }) => (
   <div
-    tw={`flex items-center justify-center w-9 h-9 rounded-md text-sm font-medium ${active ? 'border border-border bg-background shadow-sm' : ''}`}
+    tw={`flex items-center justify-center w-9 h-9 rounded-md text-sm font-medium ${active ? 'border border-border bg-transparent shadow-sm' : ''}`}
   >
     {children}
   </div>

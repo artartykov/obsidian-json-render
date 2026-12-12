@@ -26,11 +26,17 @@ function embeddedImageSource(value: unknown): string | null {
     switch (format) {
       case 'png':
       case 'apng':
-        return bytes.length >= 24 && bytes.startsWith('\x89PNG\r\n\x1a\n') ? normalized : null;
+        return bytes.startsWith('\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') &&
+          bytes.includes('IDAT', 33) &&
+          bytes.endsWith('IEND\xaeB\x60\x82')
+          ? normalized
+          : null;
       case 'jpeg':
         return bytes.startsWith('\xff\xd8\xff') && bytes.includes('\xff\xd9') ? normalized : null;
       case 'gif':
-        return bytes.length >= 10 && bytes.startsWith('GIF8') ? normalized : null;
+        return /^GIF8[79]a/.test(bytes) && bytes.includes(',', 13) && bytes.endsWith(';')
+          ? normalized
+          : null;
       case 'webp':
         return bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP' ? normalized : null;
       default:

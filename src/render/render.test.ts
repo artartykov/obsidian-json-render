@@ -36,22 +36,24 @@ describe('renderNote', () => {
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
   test.each([
-    ['remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
-    ['vault', 'vault/avatar.png', 'vault/photo.png'],
-    ['missing', undefined],
-    ['null', null],
-    ['empty', ''],
-    ['unsupported', 'data:image/bmp;base64,Qk0='],
-    ['empty payload', 'data:image/png;base64,'],
-    ['mismatched', 'data:image/png;base64,Qk0='],
-    ['malformed', 'data:image/png;base64,not-valid'],
-    ['dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
-    ['truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
-    ['truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
-    ['embedded', png],
+    ['fallback', 'remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
+    ['fallback', 'vault', 'vault/avatar.png', 'vault/photo.png'],
+    ['fallback', 'missing', undefined],
+    ['fallback', 'null', null],
+    ['fallback', 'empty', ''],
+    ['fallback', 'unsupported', 'data:image/bmp;base64,Qk0='],
+    ['fallback', 'empty payload', 'data:image/png;base64,'],
+    ['fallback', 'mismatched', 'data:image/png;base64,Qk0='],
+    ['fallback', 'malformed', 'data:image/png;base64,not-valid'],
+    ['fallback', 'dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
+    ['fallback', 'truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
+    ['fallback', 'truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
+    ['fallback', 'truncated PNG', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'],
+    ['fallback', 'truncated GIF', 'data:image/gif;base64,R0lGODlhAQABAA=='],
+    ['embedded', 'PNG', png],
   ] as const)(
-    'previews %s sources without DNS or fetch',
-    async (source, avatar, photo?: string) => {
+    'renders the %s snapshot for %s sources without DNS or fetch',
+    async (expected, _caseName, avatar, photo?: string) => {
       const image = photo ?? avatar;
       const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
       syncBuiltinESMExports();
@@ -71,7 +73,6 @@ describe('renderNote', () => {
       expect(fetch).not.toHaveBeenCalled();
       expect(block?.errors).toEqual([]);
       expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
-      const expected = source === 'embedded' ? 'embedded' : 'fallback';
       const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
       expect(block?.png).toEqual(new Uint8Array(await readFile(snapshot)));
     },

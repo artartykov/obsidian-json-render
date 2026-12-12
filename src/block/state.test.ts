@@ -149,7 +149,7 @@ async function mount(
   const afterWrite = vi.fn();
   const vault = {
     on,
-    read,
+    read: vi.fn<(file: { path: string }) => string | Promise<string>>(read),
     cachedRead: read,
     offref: (off: () => void) => off(),
     getFileByPath: (path: string) => files.get(path),
@@ -241,6 +241,15 @@ async function mount(
   };
   return {
     notes,
+    delayNextRead: () => {
+      let resume!: (text: string) => void;
+      vault.read.mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          resume = resolve;
+        }),
+      );
+      return resume;
+    },
     metadata,
     events,
     el,
@@ -1288,3 +1297,115 @@ test.each(['/done', '/local'])(
     expect(notices[0]?.values).toContain('"' + key.slice(1) + '":false');
   },
 );
+
+test.each(phases)('preserves a conflicting manual edit during %s', async (phase) => {
+  const { notes, emit, changeAt, remount } = await mount();
+  notes.A = fence('{"done":false,"count":1}');
+  await emit();
+  store.update({ '/done': true, '/count': 2 });
+  const manual = '# Manual\n' + fence('{"done":false,"count":3}');
+  await changeAt(phase, () => {
+    notes.A = manual;
+  });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(store.get('/count')).toBe(2);
+  expect(notices[0]?.message).toMatch(/conflict.*count/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ count: 2, done: true });
+  await emit();
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toMatchObject({ count: 3, done: false });
+});
+
+test.each([fence('{"done":2}'), fence('{bad}')])(
+  'ignores a late refresh of %s after a newer read completes',
+  async (stale) => {
+    const { notes, delayNextRead, emit, remount } = await mount();
+    const original = store;
+    const resume = delayNextRead();
+    await emit();
+    notes.A = fence('{"done":3}');
+    await emit();
+    expect(store.get('/done')).toBe(3);
+    resume(stale);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store).toBe(original);
+    expect(store.get('/done')).toBe(3);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toBe(3);
+  },
+);
+
+test('two writers editing different rows preserve both versions of the shared array', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"tasks":[false,false],"done":false}');
+  await emit();
+  const first = block;
+  const firstStore = store;
+  await remount();
+  expect(store).not.toBe(firstStore);
+  firstStore.update({ '/tasks': [true, false] });
+  await vi.advanceTimersByTimeAsync(100);
+  store.update({ '/tasks': [false, true] });
+  await vi.advanceTimersByTimeAsync(400);
+  await emit();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(firstStore.get('/tasks')).toEqual([true, false]);
+  expect(store.get('/tasks')).toEqual([false, true]);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks/i);
+  expect(JSON.parse(notices[0]!.values!)).toMatchObject({ tasks: [false, true] });
+  first.unload();
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/tasks')).toEqual([true, false]);
+});
+
+test('a matching proposal preserves formatting and becomes the next baseline', async () => {
+  const { notes, remount } = await mount();
+  store.update({ '/done': [1, 2] });
+  const manual = '# Keep\n' + fence('{"done":[ 1,  2 ]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  store.update({ '/done': 3 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(3);
+});
+
+test('a refresh before the process callback protects a newer revert and updates clean keys', async () => {
+  const { notes, delayNextWrite, emit, remount } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  const resume = delayNextWrite();
+  store.update({ '/done': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': false });
+  notes.A = fence('{"done":true}');
+  notes.B = fence('{"count":2}');
+  await emit();
+  expect(store.getSnapshot()).toMatchObject({ done: false, count: 2 });
+  resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toMatchObject({ done: false, count: 2 });
+});
+
+test('a read spanning the debounce cannot replace a revert while the save waits', async () => {
+  const { notes, delayNextRead, emit, remount } = await mount();
+  store.update({ '/done': true });
+  notes.A = fence('{"done":true}');
+  const resume = delayNextRead();
+  await emit();
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': false });
+  resume(notes.A);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.get('/done')).toBe(false);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toBe(false);
+});

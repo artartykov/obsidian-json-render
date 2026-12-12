@@ -106,14 +106,20 @@ export function sameOwners(a: Owners, b: Owners): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
+export interface DataEdit {
+  baseline: string;
+  value: unknown;
+}
+
 export function writeDataNote(
   text: string,
-  changes: ReadonlyMap<string, unknown>,
+  changes: ReadonlyMap<string, DataEdit>,
   expectedKeys: readonly string[],
 ): { accepted: boolean; text: string } {
   const rejected = { accepted: false, text };
   const remaining = new Set(expectedKeys);
   for (const key of changes.keys()) if (!remaining.has(key)) return rejected;
+  let conflict: string | undefined;
   const lines = text.split('\n');
   for (const block of findJsonBlocks(text).reverse()) {
     const result = parseDataBlock(block);
@@ -121,9 +127,17 @@ export function writeDataNote(
     let body = block.body;
     for (const key of Object.keys(result.values)) {
       if (!remaining.delete(key)) return rejected;
-      if (changes.has(key)) body = setValueInSource(body, [key], changes.get(key));
+      const edit = changes.get(key);
+      if (!edit) continue;
+      const current = JSON.stringify(result.values[key]);
+      if (current === JSON.stringify(edit.value)) continue;
+      if (current !== edit.baseline) conflict = key;
+      else body = setValueInSource(body, [key], edit.value);
     }
     if (body !== block.body) lines.splice(block.open + 1, block.close - block.open - 1, body);
   }
-  return remaining.size ? rejected : { accepted: true, text: lines.join('\n') };
+  if (remaining.size) return rejected;
+  if (conflict !== undefined)
+    throw new Error(`Conflict on key "${conflict}": the data note changed.`);
+  return { accepted: true, text: lines.join('\n') };
 }

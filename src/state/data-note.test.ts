@@ -153,9 +153,9 @@ describe('writeDataNote', () => {
   const keys = ['todos', 'habits', 'streak'];
 
   test('writes each key into its current block and leaves the rest of the note untouched', () => {
-    const changes = new Map<string, unknown>([
-      ['todos', [{ id: '1' }]],
-      ['streak', 4],
+    const changes = new Map<string, { baseline: string; value: unknown }>([
+      ['todos', { baseline: '[]', value: [{ id: '1' }] }],
+      ['streak', { baseline: '3', value: 4 }],
     ]);
     const result = writeDataNote(note, changes, keys);
     expect(result.accepted).toBe(true);
@@ -170,7 +170,7 @@ describe('writeDataNote', () => {
   });
 
   test('rejects a change to a key the note does not own', () => {
-    expect(writeDataNote(note, new Map([['missing', 1]]), keys)).toEqual({
+    expect(writeDataNote(note, new Map([['missing', { baseline: '0', value: 1 }]]), keys)).toEqual({
       accepted: false,
       text: note,
     });
@@ -183,6 +183,9 @@ describe('writeDataNote', () => {
     note.replace('{ "todos": [] }', '{}'),
     '```json\n{ "a": 1,, }\n```',
   ])('rejects the entire edit for invalid JSON or changed keys in %s', (text) => {
-    expect(writeDataNote(text, new Map([['streak', 4]]), keys)).toEqual({ accepted: false, text });
+    expect(writeDataNote(text, new Map([['streak', { baseline: '3', value: 4 }]]), keys)).toEqual({
+      accepted: false,
+      text,
+    });
   });
 });

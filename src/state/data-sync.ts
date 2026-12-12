@@ -7,6 +7,7 @@ import {
   sameOwners,
   type Owners,
   type DataSource,
+  type DataEdit,
 } from './data-note';
 import type { InlineState } from './inline';
 import { resolveSources, sourceStateFrom } from './state-from';
@@ -14,10 +15,7 @@ import type { StateSnapshot, WriteResult } from './writer';
 
 export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors: string[] };
 
-type TransformResult =
-  | 'retry'
-  | 'rejected'
-  | { text: string; changes?: ReadonlyMap<string, unknown>; confirm: (current: boolean) => void };
+type TransformResult = 'retry' | 'rejected' | { text: string; confirm: (current: boolean) => void };
 
 export class DataSync extends Component {
   readonly source: TFile | null;
@@ -28,10 +26,11 @@ export class DataSync extends Component {
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
   private invalid = false;
-  private committing?: { file: TFile; changes?: ReadonlyMap<string, unknown> };
+  private committing?: TFile;
+  private pendingEdits?: ReadonlyMap<string, DataEdit>;
   private modifiedDuringCommit = false;
   private eventRevision = 0;
-  private readonly refreshing = new Set<Promise<void>>();
+  private readonly refreshing = new Map<'source' | 'data', Promise<void>>();
 
   constructor(
     private readonly app: App,
@@ -105,12 +104,12 @@ export class DataSync extends Component {
   }
 
   capture(snapshot: StateSnapshot) {
-    const edits = new Map<string, unknown>();
+    const edits = new Map<string, DataEdit>();
     for (const key of Object.keys(this.owners)) {
       const value = snapshot[key];
-      const json = JSON.stringify(value);
-      if (json === this.synced.get(key)) continue;
-      edits.set(key, value);
+      const baseline = this.synced.get(key);
+      if (baseline === undefined || JSON.stringify(value) === baseline) continue;
+      edits.set(key, { baseline, value });
     }
     return edits;
   }
@@ -150,12 +149,24 @@ export class DataSync extends Component {
   }
 
   async write(
-    edits: Map<string, unknown>,
+    edits: Map<string, DataEdit>,
+    inline: ReturnType<InlineState['prepare']>,
+  ): Promise<boolean> {
+    this.pendingEdits = edits;
+    try {
+      return await this.save(edits, inline);
+    } finally {
+      this.pendingEdits = undefined;
+    }
+  }
+
+  private async save(
+    edits: Map<string, DataEdit>,
     inline: ReturnType<InlineState['prepare']>,
   ): Promise<boolean> {
     let validityMs = 500;
     while (!this.invalid) {
-      while (this.refreshing.size) await Promise.all(this.refreshing);
+      while (this.refreshing.size) await Promise.all(this.refreshing.values());
       if (this.invalid || !this.source || !this.resolutionMatches()) return false;
       const revision = this.eventRevision;
       const fileStats = [this.source, ...this.files.values()].map((file) => ({
@@ -190,10 +201,7 @@ export class DataSync extends Component {
     try {
       await this.app.vault.process(file, (text) => {
         result = transform(text);
-        this.committing = {
-          file,
-          changes: typeof result === 'string' ? undefined : result.changes,
-        };
+        this.committing = file;
         return typeof result === 'string' ? text : result.text;
       });
       if (!result || typeof result === 'string') return result ?? 'rejected';
@@ -212,7 +220,7 @@ export class DataSync extends Component {
   }
 
   private async writeExternal(
-    edits: Map<string, unknown>,
+    edits: Map<string, DataEdit>,
     check: (file: TFile) => WriteResult,
   ): Promise<WriteResult> {
     for (const [path, file] of this.files) {
@@ -229,9 +237,8 @@ export class DataSync extends Component {
         if (validity !== 'accepted') return validity;
         return {
           text: updated.text,
-          changes,
           confirm: () => {
-            for (const [key, value] of changes) {
+            for (const [key, { value }] of changes) {
               this.synced.set(key, JSON.stringify(value));
               edits.delete(key);
             }
@@ -268,40 +275,48 @@ export class DataSync extends Component {
   private onModify(file: TAbstractFile): void {
     const sourceChanged = file.path === this.sourcePath;
     if (this.invalid || (!sourceChanged && !this.files.has(file.path))) return;
-    if (this.committing?.file.path === file.path) {
+    if (this.committing?.path === file.path) {
       this.modifiedDuringCommit = true;
       return;
     }
     this.eventRevision++;
-    const pending = this.refresh(sourceChanged)
+    const scope = sourceChanged ? 'source' : 'data';
+    const current = (): boolean => this.refreshing.get(scope) === pending && !this.invalid;
+    const pending = this.refresh(sourceChanged, current)
       .catch((error: unknown) => {
+        if (!current()) return;
         console.error(error);
         this.invalidate();
       })
-      .finally(() => this.refreshing.delete(pending));
-    this.refreshing.add(pending);
+      .finally(() => {
+        if (this.refreshing.get(scope) === pending) this.refreshing.delete(scope);
+      });
+    this.refreshing.set(scope, pending);
   }
 
-  private async refresh(sourceChanged: boolean): Promise<void> {
+  private async refresh(sourceChanged: boolean, current: () => boolean): Promise<void> {
     if (sourceChanged) {
-      if (!(await this.validateSource?.())) this.invalidate();
+      if (!(await this.validateSource?.()) && current()) this.invalidate();
       return;
     }
     const store = this.store;
-    const pendingChanges = this.committing?.changes;
-    const values = store && (await this.readOwnedValues());
-    if (!store || !values) {
+    const pendingChanges = new Set(this.pendingEdits?.keys());
+    if (!store) return this.invalidate();
+    const values = await this.readOwnedValues();
+    if (!current()) return;
+    if (!values) {
       this.invalidate();
       return;
     }
     if (!this.isCurrent() || this.invalid) return;
     const updates: StateSnapshot = {};
     for (const [key, value] of Object.entries(values)) {
-      if (pendingChanges?.has(key)) continue;
+      if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
       const json = JSON.stringify(value);
-      if (json === this.synced.get(key)) continue;
+      const baseline = this.synced.get(key);
+      if (json === baseline || JSON.stringify(store.get(pointer(key))) !== baseline) continue;
       this.synced.set(key, json);
-      if (json !== JSON.stringify(store.get(pointer(key)))) updates[pointer(key)] = value;
+      updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);
   }

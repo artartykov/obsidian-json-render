@@ -23,7 +23,7 @@ export interface ModeHandoff {
   invalid?: boolean;
 }
 
-export function matchesModeKey(a: HandoffKey, b: HandoffKey): boolean {
+export function matchesHandoffKey(a: HandoffKey, b: HandoffKey): boolean {
   return (
     a.tab === b.tab &&
     (a.tab !== null || b.tab !== null || (a.doc === b.doc && a.docId === b.docId)) &&
@@ -71,7 +71,7 @@ export function offerHandoff(key: HandoffKey, handoff: ModeHandoff): void {
 }
 
 export function takeHandoff(key: HandoffKey): ModeHandoff | undefined {
-  const matches = [...pending.values()].filter((offer) => matchesModeKey(offer.key, key));
+  const matches = [...pending.values()].filter((offer) => matchesHandoffKey(offer.key, key));
   if (matches.length !== 1) {
     for (const { handoff } of matches) abandon(handoff.live);
     return;

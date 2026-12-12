@@ -20,7 +20,7 @@ import {
   type ModeHandoff,
   type ModeKey,
   type HandoffKey,
-  matchesModeKey,
+  matchesHandoffKey,
 } from './handoff';
 import { InlineSource, InlineState } from '../state/inline';
 import { createLiveBlock } from './live-block';
@@ -126,28 +126,46 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     return { tab: null, doc: this.containerEl.doc, docId: this.ctx.docId, file, line, source };
   }
 
+  private currentKey(): HandoffKey | undefined {
+    return this.modeKey() ?? this.standaloneKey();
+  }
+
+  private claim(key: HandoffKey): ModeHandoff | undefined {
+    const offered = takeHandoff(key);
+    if (!offered) return;
+    const previous = offered.live.owner;
+    if (previous instanceof JsonRenderBlock) {
+      const current = previous.currentKey();
+      if (!current || !matchesHandoffKey(key, current)) return;
+      JsonRenderBlock.copies.delete(previous);
+      previous.stop(true);
+    }
+    offered.live.owner = this;
+    return offered;
+  }
+
   private start(recheck = false): void {
     if (this.session) return;
-    const key = recheck ? undefined : (this.modeKey() ?? this.standaloneKey());
+    const key = recheck ? undefined : this.currentKey();
     if (!recheck && this.view?.direct && !key) return;
     const session = this.addChild(new Component());
     this.session = session;
     if (key) {
-      this.handoff = takeHandoff(key);
-      if (this.handoff) {
-        const previous = this.handoff.live.owner;
-        if (previous instanceof JsonRenderBlock) {
-          JsonRenderBlock.copies.delete(previous);
-          previous.stop(true);
-        }
-        this.handoff.live.owner = this;
-        if (this.handoff.drain) {
-          void this.resume(session, key, this.handoff);
-          return;
-        }
+      this.handoff = this.claim(key);
+      if (this.handoff?.drain) {
+        void this.resume(session, key, this.handoff);
+        return;
       }
     }
-    this.loadBlock(session, recheck);
+    this.loadBlock(session, recheck, key);
+  }
+
+  private revalidate(key: HandoffKey): boolean {
+    const current = this.currentKey();
+    if (current && matchesHandoffKey(key, current)) return true;
+    this.stop();
+    if (current || !this.view?.direct) this.start();
+    return false;
   }
 
   private async resume(session: Component, key: HandoffKey, offered: ModeHandoff): Promise<void> {
@@ -155,16 +173,13 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     if (this.session !== session || !this.isShown()) return;
     offered.drain = undefined;
     this.source.body = offered.source;
-    const current = this.modeKey() ?? this.standaloneKey();
-    if (!current || !matchesModeKey({ ...key, source: offered.source }, current)) {
-      this.release(false);
-      return;
-    }
+    const current = { ...key, source: offered.source };
+    if (!this.revalidate(current)) return;
     cancelOffer(offered.live);
-    this.loadBlock(session, false);
+    this.loadBlock(session, false, current);
   }
 
-  private loadBlock(session: Component, recheck: boolean): void {
+  private loadBlock(session: Component, recheck: boolean, key?: HandoffKey): void {
     const result = parseSpec(this.source.body);
     if (!result.ok) {
       this.renderErrors(result.errors);
@@ -184,7 +199,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     data.load();
     if (data.errors.length) this.renderErrors(data.errors);
     else if (!recheck && !data.hasData) this.mount(session, result.spec, inline, data);
-    else void this.mountWithData(session, result.spec, data, recheck);
+    else void this.mountWithData(session, result.spec, data, recheck, key);
   }
 
   private async mountWithData(
@@ -192,6 +207,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     spec: Spec,
     data: DataSync,
     recheck: boolean,
+    key?: HandoffKey,
   ): Promise<void> {
     const loaded = await data.loadState();
     if (!loaded || this.session !== session || !this.isShown()) return;
@@ -203,6 +219,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       if (errors.length) return this.renderErrors(errors);
       if (!locate(text) || (this.view?.direct && this.view.tab.getViewData() !== text))
         return this.renderErrors(['The source block changed']);
+    } else if (key && this.handoff) {
+      if (!this.revalidate(key)) return;
     } else if (this.view?.direct && !this.modeKey()) return;
     if (!loaded.ok) this.renderErrors(loaded.errors);
     else this.mount(session, spec, { ...spec.state, ...loaded.values }, data);

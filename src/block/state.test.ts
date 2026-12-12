@@ -180,6 +180,12 @@ async function mount(frontmatter = '') {
     el,
     files,
     errors,
+    remount: async () => {
+      const body = notes.Source!.split('\n').slice(1, -1).join('\n');
+      block = new JsonRenderBlock(app, body, el as unknown as HTMLElement, ctx);
+      block.load();
+      await vi.advanceTimersByTimeAsync(0);
+    },
     beforeWrite,
     delayNextWrite,
     afterWrite,
@@ -406,7 +412,7 @@ test('saves external edits after an inline save changes the section length on th
   expect(notes).toEqual({ Source: saved, A: fence('{"done":true}'), B: fence('{}') });
 });
 
-async function saveWithSilentDuplicate(key: string, delay: number) {
+async function saveWithDuplicate(key: string, delay: number, notify = false) {
   const { notes, errors, beforeWrite, delayNextWrite, emit } = await mount();
   notes.B = fence('{"test":false}');
   await emit('modify', 'B');
@@ -417,20 +423,47 @@ async function saveWithSilentDuplicate(key: string, delay: number) {
   await vi.advanceTimersByTimeAsync(delay);
   notes.B = initial;
   const expected = { ...notes };
+  const event = notify ? emit('modify', 'B') : undefined;
   resume();
+  await event;
   await vi.advanceTimersByTimeAsync(1000);
-  expect(notes).toEqual(expected);
-  expect(errors.join(' ')).toContain('more than one place');
+  return { notes, expected, errors, emit };
 }
 
 test.each(['/local', '/done'])(
-  'rejects a delayed %s save when a sibling gains a duplicate without a timestamp or event',
-  async (key) => saveWithSilentDuplicate(key, 500),
+  'rejects a %s save if a sibling modification is delivered just before commit',
+  async (key) => {
+    const { notes, expected, errors } = await saveWithDuplicate(key, 100, true);
+    expect(notes).toEqual(expected);
+    expect(errors.join(' ')).toContain('more than one place');
+  },
 );
 
-test.fails.each(['/local', '/done'])(
-  'rejects a %s save when an equal-size duplicate appears within the validation window',
-  async (key) => saveWithSilentDuplicate(key, 100),
+test.each(['/local', '/done'])(
+  'rechecks a delayed %s save when a sibling changes silently',
+  async (key) => {
+    const { notes, expected, errors } = await saveWithDuplicate(key, 500);
+    expect(notes).toEqual(expected);
+    expect(errors.join(' ')).toContain('more than one place');
+  },
+);
+
+test.each(['/local', '/done'])(
+  'a %s save can finish before an equal-size sibling change becomes observable',
+  async (key) => {
+    const { notes, expected, errors, emit } = await saveWithDuplicate(key, 100);
+    const path = key === '/local' ? 'Source' : 'A';
+    expect(notes).toEqual({
+      ...expected,
+      [path]:
+        path === 'A'
+          ? fence('{"done":true}')
+          : expected.Source!.replace('{"local":false}', '{\n    "local": true\n  }'),
+    });
+    expect(errors).toEqual([]);
+    await emit('modify', 'B');
+    expect(errors.join(' ')).toContain('more than one place');
+  },
 );
 
 test('a rejected later destination leaves the first save intact and skips inline state', async () => {
@@ -486,4 +519,19 @@ test('a slow valid final save succeeds after rechecking the notes', async () => 
   resume();
   await vi.advanceTimersByTimeAsync(0);
   expect(notes.A).toBe(fence('{"done":true}'));
+});
+
+test('an inline save handoff cannot replay external edits after ownership changes', async () => {
+  const { notes, remount } = await mount();
+  store.update({ '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  store.update({ '/done': true });
+  block.unload();
+  notes.A = fence('{}');
+  notes.B = initial;
+  const expected = { ...notes };
+  await remount();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(store.getSnapshot()).toEqual({ local: true, done: false });
 });

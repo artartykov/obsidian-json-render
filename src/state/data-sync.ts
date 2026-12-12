@@ -109,7 +109,7 @@ export class DataSync extends Component {
   validateOrRestart(destination?: TFile): boolean {
     if (this.invalid) return false;
     if (!this.resolutionMatches()) return this.invalidate();
-    if (this.expired) {
+    if (this.stale || this.expired) {
       this.stale = true;
       return false;
     }
@@ -191,7 +191,9 @@ export class DataSync extends Component {
   }
 
   private onModify(file: TAbstractFile): void {
-    if (this.resolved.includes(file.path)) void this.refresh();
+    const external = this.resolved.includes(file.path);
+    if (external || file.path === this.sourcePath) this.stale = true;
+    if (external) void this.refresh();
   }
 
   private resolutionMatches(): boolean {

@@ -1,4 +1,4 @@
-import type { Owners } from '../state/data-note';
+import { sameOwners, type Owners } from '../state/data-note';
 import type { MarkdownView, TFile } from 'obsidian';
 import type { LiveBlock } from './live-block';
 import { shownMode } from './mode';
@@ -6,6 +6,7 @@ import { shownMode } from './mode';
 const HANDOFF_TIMEOUT_MS = 2000;
 
 interface Offer {
+  owners: Owners;
   live: LiveBlock;
   docId: string;
   fromEditor: boolean;
@@ -31,11 +32,13 @@ export function offerHandoff(
   docId: string,
   containerEl: HTMLElement,
   live: LiveBlock,
+  owners: Owners,
 ): void {
   if (live.destroyed || modeOffers.has(live)) return;
   const key = keyOf(sourcePath, source);
   const offers = (pending.get(key) ?? []).filter((offer) => offer.live !== live);
   const offer: Offer = {
+    owners,
     live,
     docId,
     fromEditor: !inReadingView(containerEl),
@@ -47,9 +50,14 @@ export function offerHandoff(
   pending.set(key, [...offers, offer]);
 }
 
-export function takeHandoff(sourcePath: string, source: string, docId: string): LiveBlock | null {
+export function takeHandoff(
+  sourcePath: string,
+  source: string,
+  docId: string,
+  owners: Owners,
+): LiveBlock | null {
   const key = keyOf(sourcePath, source);
-  const offers = pending.get(key) ?? [];
+  const offers = (pending.get(key) ?? []).filter((offer) => sameOwners(offer.owners, owners));
   const offer =
     offers.find((candidate) => candidate.docId === docId) ??
     (readingDocIds.has(docId) ? undefined : offers.find((candidate) => candidate.fromEditor));

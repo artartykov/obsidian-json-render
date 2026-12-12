@@ -185,7 +185,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     const carried = this.handoff;
     const live =
       carried?.live ??
-      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId) ??
+      takeHandoff(this.ctx.sourcePath, this.source, this.ctx.docId, owners) ??
       createLiveBlock(this.containerEl.doc, { ...spec, state });
     live.owner = this;
     const handoff = carried ?? { live, owners, source: this.source };
@@ -206,7 +206,15 @@ export class JsonRenderBlock extends MarkdownRenderChild {
         const owner = live.owner;
         const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
         if (key) offerMode(key, handoff);
-        else offerHandoff(this.ctx.sourcePath, written, this.ctx.docId, this.containerEl, live);
+        else
+          offerHandoff(
+            this.ctx.sourcePath,
+            written,
+            this.ctx.docId,
+            this.containerEl,
+            live,
+            owners,
+          );
       },
     );
     this.writer = session.addChild(new StateWriter(this.containerEl, live.store, inline, data));

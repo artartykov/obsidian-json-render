@@ -254,25 +254,43 @@ function exactOriginals(sources: Baselines, number: number): string[] {
   return originals;
 }
 
-function proposalNumbers(snapshot: Record<string, unknown>, synced: Baselines) {
+function numberSources(values: Baselines, rounded: Set<number>) {
+  const raw = new Map<string, string>();
+  const ambiguous = new Map<string, UnresolvedNumber>();
+  for (const [key, source] of values) {
+    for (const literal of source.literals)
+      raw.set(JSON.stringify([key, ...literal.path]), literal.raw);
+    for (const item of source.unresolved) ambiguous.set(JSON.stringify([key, ...item.path]), item);
+  }
+  const root = Object.fromEntries([...values].map(([key, source]) => [key, source.value]));
+  const locations = numberLocations(root, rounded);
+  return (number: number) =>
+    (locations.get(number) ?? []).map((location) => {
+      const path = JSON.stringify(location.path);
+      return { ...location, raw: raw.get(path), unresolved: ambiguous.get(path) };
+    });
+}
+
+function proposalNumbers(snapshot: Record<string, unknown>, synced: Baselines, live: Baselines) {
   const literals: NumericLiteral[] = [];
   const unresolved: UnresolvedNumber[] = [];
-  const ambiguous = new Map<string, UnresolvedNumber>();
-  for (const { unresolved } of synced.values())
-    for (const item of unresolved) ambiguous.set(JSON.stringify(item.path), item);
-  const originalLiterals = [...synced].flatMap(([key, origin]) =>
-    origin.literals.map(({ path, raw }) => ({ path: [key, ...path], raw })),
-  );
-  if (!originalLiterals.length && !ambiguous.size) return { literals, unresolved };
-  const original = Object.fromEntries([...synced].map(([key, origin]) => [key, origin.value]));
+  const rounded = new Set<number>();
+  for (const values of new Set([synced, live]))
+    for (const source of values.values()) {
+      for (const literal of source.literals) rounded.add(Number(literal.raw));
+      for (const item of source.unresolved) rounded.add(item.number);
+    }
+  if (!rounded.size) return { literals, unresolved };
   const value = Object.fromEntries([...synced.keys()].map((key) => [key, snapshot[key]]));
-  const rawByPath = new Map(originalLiterals.map(({ path, raw }) => [JSON.stringify(path), raw]));
-  const rounded = new Set(originalLiterals.map(({ raw }) => Number(raw)));
-  for (const item of ambiguous.values()) rounded.add(item.number);
-  const originals = numberLocations(original, rounded);
+  const confirmed = numberSources(synced, rounded);
+  const active = live === synced ? undefined : numberSources(live, rounded);
   for (const [number, targets] of numberLocations(value, rounded)) {
-    const sources = originals.get(number) ?? [];
-    const remaining = new Set(sources);
+    const original = confirmed(number);
+    const current = active?.(number) ?? [];
+    const hasPending = current.some((source) => source.raw || source.unresolved);
+    const sources = hasPending ? [...current, ...original] : original;
+    const remaining = new Set(hasPending ? current : original);
+    let restored = false;
     const pending: NumberLocation[] = [];
     for (const target of targets) {
       const source = sources.find(
@@ -282,23 +300,20 @@ function proposalNumbers(snapshot: Record<string, unknown>, synced: Baselines) {
         pending.push(target);
         continue;
       }
+      if (hasPending && !current.includes(source)) restored = true;
       remaining.delete(source);
-      const previous = ambiguous.get(JSON.stringify(source.path));
+      const previous = source.unresolved;
       if (previous) unresolved.push({ ...previous, path: target.path });
-      const raw = rawByPath.get(JSON.stringify(source.path));
+      const raw = source.raw;
       if (raw) literals.push({ path: target.path, raw });
     }
     if (!pending.length) continue;
-    const prior = new Set(
-      [...ambiguous.values()]
-        .filter((item) => item.number === number)
-        .flatMap((item) => item.originals),
-    );
+    const prior = new Set(current.flatMap((source) => source.unresolved?.originals ?? []));
     let recovery: string[] | undefined;
     const choices = new Map<string, string>();
     const capacity = new Map<string, number>();
     for (const source of sources) {
-      const raw = rawByPath.get(JSON.stringify(source.path)) ?? String(number);
+      const raw = source.raw ?? String(number);
       choices.set(normalizedDecimal(raw), raw);
       if (remaining.has(source)) {
         const field = fieldSuffixAfterLastIndex(source.path);
@@ -312,12 +327,15 @@ function proposalNumbers(snapshot: Record<string, unknown>, synced: Baselines) {
     }
     for (const { path } of pending) {
       if (
+        restored ||
         prior.size ||
         !raw ||
         choices.size !== 1 ||
         (capacity.get(fieldSuffixAfterLastIndex(path)) ?? 0) < 0
       ) {
-        recovery ??= prior.size ? [...prior] : exactOriginals(synced, number);
+        recovery ??= prior.size
+          ? [...prior]
+          : [...new Set([...exactOriginals(synced, number), ...exactOriginals(live, number)])];
         unresolved.push({ path, number, originals: recovery });
       } else literals.push({ path, raw });
     }
@@ -331,14 +349,16 @@ export function captureEdits(
   sources = synced,
 ) {
   const edits = new Map<string, DataEdit>();
-  const { literals, unresolved } = proposalNumbers(snapshot, sources);
+  const { literals, unresolved } = proposalNumbers(snapshot, synced, sources);
   for (const [key, baseline] of synced) {
     const value = snapshot[key];
     if (value === baseline.value) continue;
     const numbers = literals
       .filter(({ path }) => path[0] === key)
       .map(({ path, raw }) => ({ path: path.slice(1), raw }));
-    const paths = unresolved.filter(({ path }) => path[0] === key);
+    const paths = unresolved
+      .filter(({ path }) => path[0] === key)
+      .map((item) => ({ ...item, path: item.path.slice(1) }));
     const proposal = dataBaseline(value, numbers, paths);
     if (paths.length || proposal.fileKey !== baseline.fileKey)
       edits.set(key, { baseline, proposal });
@@ -363,11 +383,15 @@ function replaceValue(
   return restoreNumbers(updated, [key], literals);
 }
 
-export function recoveryValues(snapshot: Record<string, unknown>, synced: Baselines): string {
+export function recoveryValues(
+  snapshot: Record<string, unknown>,
+  synced: Baselines,
+  live: Baselines,
+): string {
   let json = JSON.stringify(snapshot, (_key, value: unknown) =>
     typeof value === 'number' && !Number.isFinite(value) ? String(value) : value,
   );
-  const { literals, unresolved } = proposalNumbers(snapshot, synced);
+  const { literals, unresolved } = proposalNumbers(snapshot, synced, live);
   json = restoreNumbers(json, [], literals);
   const paths = unresolved.map((item) => item.path);
   const sources = [...new Set(unresolved.flatMap((item) => item.originals))];

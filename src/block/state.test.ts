@@ -1754,22 +1754,32 @@ test('a partial save keeps a moved row recoverable when the destination note con
   expect(notes.B?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
 });
 
-test('a move started during a pending deletion keeps the exact ID', async () => {
-  const { notes, emit, delayNextWrite, remount } = await mount();
-  notes.A = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
-  await emit();
-  const row = store.get('/todo/0');
-  const resume = delayNextWrite();
-  store.set('/todo', []);
-  await vi.advanceTimersByTimeAsync(500);
-  store.set('/done', [row]);
-  resume();
-  await vi.advanceTimersByTimeAsync(500);
-  expect(notes.A?.replace(/\s/g, '')).toContain('{"todo":[],"done":[{"id":9007199254740993}]}');
-  expect(notices).toHaveLength(0);
-  await remountAfterHandoffExpires(remount);
-  expect(store.get('/done')).toEqual([row]);
-});
+test.each([false, true])(
+  'a move during a pending deletion keeps the exact ID (sibling refresh: %s)',
+  async (refresh) => {
+    const { notes, emit, delayNextWrite, remount } = await mount();
+    notes.A = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+    await emit();
+    notes.B = fence('{"count":1}');
+    await emit();
+    const row = store.get('/todo/0');
+    const resume = delayNextWrite();
+    store.set('/todo', []);
+    await vi.advanceTimersByTimeAsync(500);
+    if (refresh) {
+      notes.B = fence('{"count":2}');
+      await emit('modify', 'B');
+      expect(store.get('/count')).toBe(2);
+    }
+    store.set('/done', [row]);
+    resume();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes.A?.replace(/\s/g, '')).toContain('{"todo":[],"done":[{"id":9007199254740993}]}');
+    expect(notices).toHaveLength(0);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/done')).toEqual([row]);
+  },
+);
 
 test('refreshing a clean source cannot make an ambiguous copy safe to retry', async () => {
   const { notes, emit } = await mount();

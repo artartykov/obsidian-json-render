@@ -108,6 +108,7 @@ export class DataSync extends Component {
   }
 
   private sources(snapshot: StateSnapshot) {
+    if (!this.live.size) return this.synced;
     const sources = new Map(this.synced);
     for (const [key, proposal] of this.live)
       if (snapshot[key] !== this.synced.get(key)?.value) sources.set(key, proposal);
@@ -122,7 +123,7 @@ export class DataSync extends Component {
   }
 
   recovery(snapshot: StateSnapshot): string {
-    return recoveryValues(snapshot, this.sources(snapshot));
+    return recoveryValues(snapshot, this.synced, this.sources(snapshot));
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -271,20 +272,16 @@ export class DataSync extends Component {
           confirm: () => {
             for (const key of updated.confirmed.keys()) edits.delete(key);
             const snapshot = this.store?.getSnapshot();
-            if (snapshot) this.remember(this.capture(snapshot));
+            const pending = snapshot ? this.capture(snapshot) : new Map<string, DataEdit>();
             for (const [key, baseline] of updated.confirmed) {
-              const local = this.live.get(key) ?? this.synced.get(key);
+              const proposal = pending.get(key)?.proposal ?? this.synced.get(key);
               this.synced.set(key, baseline);
-              if (
-                local &&
-                (local.unresolved.length ||
-                  (local.fileKey !== baseline.fileKey &&
-                    (local.literals.length || baseline.literals.length)))
-              )
-                this.live.set(key, local);
-              else this.live.delete(key);
+              if (proposal && (proposal.unresolved.length || proposal.fileKey !== baseline.fileKey))
+                pending.set(key, { baseline, proposal });
+              else pending.delete(key);
               this.deferred.delete(key);
             }
+            this.remember(pending);
           },
         };
       });

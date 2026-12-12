@@ -3,6 +3,7 @@ import { MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsid
 import { afterEach, expect, test, vi } from 'vitest';
 import { findJsonBlocks } from '../state/data-note';
 import { JsonRenderBlock } from './block';
+import { takeHandoff } from './handoff';
 
 const notices: { message: string; values?: string; retry?: () => void }[] = [];
 vi.mock('obsidian', async () => {
@@ -145,7 +146,7 @@ async function mount(
     beforeWrite.mockImplementationOnce(() => wait);
     return resume;
   };
-  const commit = vi.fn((_path: string) => {});
+  const commit = vi.fn((_path: string, _text: string) => {});
   const afterWrite = vi.fn();
   const vault = {
     on,
@@ -156,7 +157,7 @@ async function mount(
     process: async (file: { path: string }, edit: (text: string) => string) => {
       await beforeWrite(file.path);
       const result = edit(read(file));
-      commit(file.path);
+      commit(file.path, result);
       notes[file.path] = result;
       afterWrite(file.path);
     },
@@ -215,6 +216,7 @@ async function mount(
     },
   };
   const ctx = {
+    docId: 'test',
     sourcePath: 'Source',
     getSectionInfo: () =>
       el.isConnected && el.hasSection
@@ -1029,19 +1031,29 @@ test.each(['missing section', 'outdated end line'])(
   },
 );
 
+async function remountAfterHandoffExpires(remount: () => Promise<void>) {
+  block.unload();
+  await vi.advanceTimersByTimeAsync(2500);
+  await remount();
+}
+
 test('a rejected inline commit keeps the edit available for retry', async () => {
   const { notes, commit } = await mount(undefined, []);
   const original = notes.Source;
-  commit.mockImplementationOnce(() => {
+  let attemptedBody = '';
+  commit.mockImplementationOnce((_path, text) => {
+    attemptedBody = findJsonBlocks(text, 'json-render')[0]!.body;
     throw new Error('Disk full');
   });
   store.update({ '/local': 42 });
   await vi.advanceTimersByTimeAsync(500);
   expect(notes.Source).toBe(original);
+  expect(takeHandoff('Source', attemptedBody, 'test')).toBeUndefined();
   expect(notices[0]?.message).toContain('Disk full');
   notices[0]!.retry!();
   await vi.advanceTimersByTimeAsync(0);
   expect(notes.Source).toContain('"local": 42');
+  expect(takeHandoff('Source', attemptedBody, 'test')?.live.store).toBe(store);
   expect(notices).toHaveLength(0);
 });
 
@@ -1063,9 +1075,7 @@ test('retry saves only outstanding edits after the second data note fails', asyn
   notices[0]!.retry!();
   await vi.advanceTimersByTimeAsync(0);
   expect(beforeWrite).not.toHaveBeenCalledWith('A');
-  block.unload();
-  await vi.advanceTimersByTimeAsync(2500);
-  await remount();
+  await remountAfterHandoffExpires(remount);
   expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: true });
 });
 
@@ -1080,9 +1090,7 @@ test.each(['/done', '/local'])(
     store.update({ [key]: true });
     await vi.advanceTimersByTimeAsync(1500);
     expect(notes.A).toBe(initial);
-    block.unload();
-    await vi.advanceTimersByTimeAsync(2500);
-    await remount();
+    await remountAfterHandoffExpires(remount);
     expect(store.get(key)).toBe(false);
   },
 );
@@ -1109,9 +1117,7 @@ test.each(['/local', '/done'])(
     const { remount } = await failWithQueuedEdit(key, 1, 2);
     notices[0]!.retry!();
     await vi.advanceTimersByTimeAsync(0);
-    block.unload();
-    await vi.advanceTimersByTimeAsync(2500);
-    await remount();
+    await remountAfterHandoffExpires(remount);
     expect(store.get(key)).toBe(2);
   },
 );
@@ -1185,9 +1191,7 @@ test('reloads a second inline save after expansion with surrounding Markdown int
   expect(store).toBe(first);
   expect(notes.Source!.startsWith(prefix)).toBe(true);
   expect(notes.Source!.endsWith(suffix)).toBe(true);
-  block.unload();
-  await vi.advanceTimersByTimeAsync(2500);
-  await remount();
+  await remountAfterHandoffExpires(remount);
   expect(store).not.toBe(first);
   expect(store.get('/local')).toEqual([4, 5]);
 });

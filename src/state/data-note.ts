@@ -186,7 +186,7 @@ export function dataBaseline(value: unknown, literals: NumericLiteral[] = []) {
   const numbers = literals
     .map(({ path, raw }) => JSON.stringify([path, normalizedDecimal(raw)]))
     .sort();
-  return { store, file: JSON.stringify([store, numbers]), literals };
+  return { value, store, file: JSON.stringify([store, numbers]), literals };
 }
 
 export interface DataEdit {
@@ -194,16 +194,102 @@ export interface DataEdit {
   value: unknown;
 }
 
-function unchangedNumbers({ baseline, value }: DataEdit): NumericLiteral[] {
-  return baseline.literals.filter(({ path, raw }) => {
-    let current = value;
-    for (const part of path) {
-      if (typeof part === 'number' && Array.isArray(current)) current = current[part];
-      else if (typeof part === 'string' && isRecord(current)) current = current[part];
-      else return false;
+interface Candidate {
+  value: unknown;
+  path: JSONPath;
+}
+
+function arrayCandidates(before: unknown[], after: unknown[], path: JSONPath) {
+  const originals = new Map<unknown, Candidate>();
+  const remaining: Candidate[] = [];
+  const retained = new Set(after);
+  before.forEach((value, index) => {
+    const candidate = { value, path: [...path, index] };
+    if (value !== null && typeof value === 'object') {
+      originals.set(value, candidate);
+      if (retained.has(value)) return;
     }
-    return current === Number(raw);
+    remaining.push(candidate);
   });
+  return (value: unknown, index: number) => {
+    const original = before === after ? { value, path: [...path, index] } : originals.get(value);
+    return original ? [original] : remaining;
+  };
+}
+
+function proposalNumbers({ baseline, value }: DataEdit) {
+  const literals: NumericLiteral[] = [];
+  let ambiguous = false;
+  if (!baseline.literals.length || baseline.value === value)
+    return { literals: baseline.literals, ambiguous };
+  const rawByPath = new Map(baseline.literals.map(({ path, raw }) => [JSON.stringify(path), raw]));
+  const rounded = new Set(baseline.literals.map(({ raw }) => Number(raw)));
+  const matches = new Map<string, { raw: string; capacity: number; targets: JSONPath[] }>();
+  function visit(next: unknown, path: JSONPath, candidates: Candidate[]) {
+    if (typeof next === 'number' && rounded.has(next)) {
+      const choices = new Map<string, string>();
+      const origins: string[] = [];
+      for (const candidate of candidates) {
+        if (candidate.value !== next) continue;
+        const origin = JSON.stringify(candidate.path);
+        origins.push(origin);
+        const raw = rawByPath.get(origin) ?? String(next);
+        choices.set(normalizedDecimal(raw), raw);
+      }
+      if (choices.size > 1) ambiguous = true;
+      else
+        for (const raw of choices.values()) {
+          if (raw === String(next)) continue;
+          const group = JSON.stringify(origins);
+          const match = matches.get(group) ?? {
+            raw,
+            capacity: origins.length,
+            targets: [] as JSONPath[],
+          };
+          match.targets.push(path);
+          matches.set(group, match);
+        }
+    } else if (Array.isArray(next)) {
+      const sources = candidates.flatMap((c) =>
+        Array.isArray(c.value) ? [arrayCandidates(c.value, next, c.path)] : [],
+      );
+      next.forEach((item, i) =>
+        visit(
+          item,
+          [...path, i],
+          sources.flatMap((source) => source(item, i)),
+        ),
+      );
+    } else if (isRecord(next)) {
+      for (const [key, item] of Object.entries(next)) {
+        visit(
+          item,
+          [...path, key],
+          candidates.flatMap((c) =>
+            isRecord(c.value) ? [{ value: c.value[key], path: [...c.path, key] }] : [],
+          ),
+        );
+      }
+    }
+  }
+  visit(value, [], [{ value: baseline.value, path: [] }]);
+  for (const { raw, capacity, targets } of matches.values()) {
+    if (targets.length > capacity) ambiguous = true;
+    else for (const path of targets) literals.push({ path, raw });
+  }
+  return { literals, ambiguous };
+}
+
+export function matchesBaseline(
+  value: unknown,
+  baseline: DataEdit['baseline'] | undefined,
+): boolean {
+  if (!baseline) return false;
+  if (value === baseline.value) return true;
+  if (canonicalJson(value) !== baseline.store) return false;
+  if (!baseline.literals.length) return true;
+  const { literals, ambiguous } = proposalNumbers({ value, baseline });
+  return !ambiguous && dataBaseline(value, literals).file === baseline.file;
 }
 
 function replaceValue(
@@ -213,6 +299,33 @@ function replaceValue(
   literals: NumericLiteral[],
 ): string {
   const updated = setValueInSource(body, [key], value);
+  return restoreNumbers(updated, key, literals);
+}
+
+export function recoveryValues(
+  snapshot: Record<string, unknown>,
+  synced: ReadonlyMap<string, DataEdit['baseline']>,
+): string {
+  let json = JSON.stringify(snapshot);
+  const sources: string[] = [];
+  for (const [key, baseline] of synced) {
+    if (!baseline.literals.length) continue;
+    const { literals, ambiguous } = proposalNumbers({ baseline, value: snapshot[key] });
+    json = restoreNumbers(json, key, literals);
+    if (ambiguous)
+      sources.push(
+        restoreNumbers(JSON.stringify({ [key]: baseline.value }), key, baseline.literals),
+      );
+  }
+  return sources.length
+    ? 'Pending changes (ambiguous numbers are rounded):\n' +
+        json +
+        '\nExact original values:\n' +
+        sources.join('\n')
+    : json;
+}
+
+function restoreNumbers(updated: string, key: string, literals: NumericLiteral[]): string {
   if (!literals.length) return updated;
   const tree = parseTree(updated);
   return applyEdits(
@@ -247,10 +360,14 @@ export function writeDataNote(
       const edit = changes.get(key);
       if (!edit) continue;
       const current = dataBaseline(result.values[key], result.preciseValues.get(key));
-      const literals = unchangedNumbers(edit);
+      const { literals, ambiguous } = proposalNumbers(edit);
+      if (ambiguous)
+        throw new Error(
+          `Conflict on key "${key}": rounded numbers are ambiguous. Compare the pending changes with the exact original values.`,
+        );
       const proposal = dataBaseline(edit.value, literals);
       if (current.file === proposal.file) {
-        confirmed.set(key, current);
+        confirmed.set(key, proposal);
         continue;
       }
       if (current.file !== edit.baseline.file) {

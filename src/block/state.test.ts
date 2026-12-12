@@ -1539,3 +1539,78 @@ test.each(['9007199254740993', '1e400'])(
     expect(store.get('/done')).toEqual([{ id: Number(id), count: 2 }]);
   },
 );
+
+test.each([false, true])(
+  'deleting a row preserves the surviving exact ID (already saved: %s)',
+  async (matching) => {
+    const { notes, emit, remount } = await mount();
+    notes.A = fence('{"tasks":[{"id":1},{"id":9007199254740993}]}');
+    await emit();
+    const tasks = store.get('/tasks') as unknown[];
+    store.update({ '/tasks': tasks.slice(1) });
+    const manual = fence('{"tasks":[ { "id":9007199254740993 } ]}');
+    if (matching) notes.A = manual;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notices).toHaveLength(0);
+    if (matching) expect(notes.A).toBe(manual);
+    expect(notes.A).toContain('9007199254740993');
+    await remountAfterHandoffExpires(remount);
+    expect(store.get('/tasks')).toEqual(tasks.slice(1));
+  },
+);
+
+test('reordering otherwise identical rows carries their exact IDs', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740992},{"id":9007199254740993}]}');
+  await emit();
+  const tasks = store.get('/tasks') as unknown[];
+  store.update({ '/tasks': [...tasks].reverse() });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain(
+    '[{"id":9007199254740993},{"id":9007199254740992}]',
+  );
+});
+
+test('conflict recovery keeps exact IDs alongside live local changes', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740993},{"id":1e400,"count":0}]}');
+  await emit();
+  store.set('/tasks/1/count', 1);
+  const manual = fence('{"tasks":[]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks/i);
+  for (const count of [1, 2]) {
+    store.set('/tasks/1/count', count);
+    expect(notices[0]?.values).toContain(
+      '"tasks":[{"id":9007199254740993},{"id":1e400,"count":' + count + '}]',
+    );
+  }
+  expect(notes.A).toBe(manual);
+});
+
+test('ambiguous rounded IDs leave the file intact and expose source and pending changes', async () => {
+  const { notes, emit } = await mount();
+  const source = '[{"id":9007199254740992},{"id":9007199254740993}]';
+  notes.A = fence('{"tasks":' + source + '}');
+  await emit();
+  store.set('/tasks', [{ id: 9007199254740992, name: 'pending' }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(fence('{"tasks":' + source + '}'));
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain(source);
+  expect(notices[0]?.values).toContain('pending');
+});
+
+test('does not assign a single rounded ID to two possible destinations', async () => {
+  const { notes, emit } = await mount();
+  const original = fence('{"tasks":[9007199254740993]}');
+  notes.A = original;
+  await emit();
+  store.set('/tasks', [9007199254740992, 9007199254740992]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(original);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain('9007199254740993');
+});

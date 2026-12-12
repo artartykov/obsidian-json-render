@@ -1,7 +1,8 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
-  canonicalJson,
+  matchesBaseline,
+  recoveryValues,
   dataBaseline,
   collectState,
   readDataNote,
@@ -99,15 +100,19 @@ export class DataSync extends Component {
       );
   }
 
+  recovery(snapshot: StateSnapshot): string {
+    return recoveryValues(snapshot, this.synced);
+  }
+
   isDirty(snapshot: StateSnapshot): boolean {
     return Object.keys(this.owners).some(
-      (key) => canonicalJson(snapshot[key]) !== this.synced.get(key)?.store,
+      (key) => !matchesBaseline(snapshot[key], this.synced.get(key)),
     );
   }
 
   refreshRevertedKeys(snapshot: StateSnapshot): void {
     for (const key of this.deferred) {
-      if (canonicalJson(snapshot[key]) !== this.synced.get(key)?.store) continue;
+      if (!matchesBaseline(snapshot[key], this.synced.get(key))) continue;
       this.startRefresh(false);
       return;
     }
@@ -118,7 +123,7 @@ export class DataSync extends Component {
     for (const key of Object.keys(this.owners)) {
       const value = snapshot[key];
       const baseline = this.synced.get(key);
-      if (baseline === undefined || canonicalJson(value) === baseline.store) continue;
+      if (baseline === undefined || matchesBaseline(value, baseline)) continue;
       edits.set(key, { baseline, value });
     }
     return edits;
@@ -331,11 +336,12 @@ export class DataSync extends Component {
       const next = dataBaseline(value, result.preciseValues.get(key));
       const baseline = this.synced.get(key);
       this.deferred.delete(key);
-      if (canonicalJson(store.get(pointer(key))) !== baseline?.store) {
+      const local = store.get(pointer(key));
+      if (!matchesBaseline(local, baseline)) {
         if (next.file !== baseline?.file) this.deferred.add(key);
         continue;
       }
-      this.synced.set(key, next);
+      this.synced.set(key, next.store === baseline?.store ? { ...next, value: local } : next);
       if (next.store === baseline?.store) continue;
       updates[pointer(key)] = value;
     }

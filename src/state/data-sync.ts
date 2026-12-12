@@ -1,7 +1,8 @@
 import type { StateStore } from '@json-render/core';
 import { Component, type App, type TAbstractFile, type TFile } from 'obsidian';
 import {
-  matchesBaseline,
+  assertUnambiguous,
+  captureEdits,
   recoveryValues,
   baselineForKey,
   collectState,
@@ -105,28 +106,21 @@ export class DataSync extends Component {
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
-    return Object.keys(this.owners).some(
-      (key) => !matchesBaseline(snapshot[key], this.synced.get(key)),
-    );
+    return this.capture(snapshot).size > 0;
   }
 
   refreshRevertedKeys(snapshot: StateSnapshot): void {
+    if (!this.deferred.size) return;
+    const edits = this.capture(snapshot);
     for (const key of this.deferred) {
-      if (!matchesBaseline(snapshot[key], this.synced.get(key))) continue;
+      if (edits.has(key)) continue;
       this.startRefresh(false);
       return;
     }
   }
 
   capture(snapshot: StateSnapshot) {
-    const edits = new Map<string, DataEdit>();
-    for (const key of Object.keys(this.owners)) {
-      const value = snapshot[key];
-      const baseline = this.synced.get(key);
-      if (baseline === undefined || matchesBaseline(value, baseline)) continue;
-      edits.set(key, { baseline, value });
-    }
-    return edits;
+    return captureEdits(snapshot, this.synced);
   }
 
   cancel(): void {
@@ -169,6 +163,7 @@ export class DataSync extends Component {
   ): Promise<boolean> {
     this.pendingEdits = edits;
     try {
+      for (const [key, edit] of edits) assertUnambiguous(key, edit);
       return await this.save(edits, inline);
     } finally {
       this.pendingEdits = undefined;
@@ -254,15 +249,20 @@ export class DataSync extends Component {
         return {
           text: updated.text,
           confirm: () => {
+            for (const key of updated.confirmed.keys()) edits.delete(key);
+            const pendingNumbers = [...edits.values()].some(
+              (edit) => edit.proposal.origin.literals.length,
+            );
             for (const [key, baseline] of updated.confirmed) {
               const origin = changes.get(key)?.baseline.origin;
               const newerEdit = this.store?.get(pointer(key)) !== baseline.value;
               this.synced.set(
                 key,
-                newerEdit && origin?.literals.length ? { ...baseline, origin } : baseline,
+                (newerEdit || pendingNumbers) && origin?.literals.length
+                  ? { ...baseline, origin }
+                  : baseline,
               );
               this.deferred.delete(key);
-              edits.delete(key);
             }
           },
         };
@@ -336,23 +336,23 @@ export class DataSync extends Component {
     }
     if (!this.isCurrent() || this.invalid) return;
     const updates: StateSnapshot = {};
+    const edits = this.capture(store.getSnapshot());
     for (const [key, value] of Object.entries(result.values)) {
       if (pendingChanges.has(key) || this.pendingEdits?.has(key)) continue;
       const next = baselineForKey(result, key);
       const baseline = this.synced.get(key);
       this.deferred.delete(key);
       const local = store.get(pointer(key));
-      if (!matchesBaseline(local, baseline)) {
+      if (edits.has(key)) {
         if (next.fileKey !== baseline?.fileKey) this.deferred.add(key);
         continue;
       }
-      this.synced.set(
-        key,
-        next.storeKey === baseline?.storeKey
-          ? { ...next, value: local, origin: { ...next.origin, value: local } }
-          : next,
-      );
-      if (next.storeKey === baseline?.storeKey) continue;
+      if (next.fileKey === baseline?.fileKey && edits.size) continue;
+      if (next.storeKey === baseline?.storeKey) {
+        this.synced.set(key, { ...next, value: local, origin: { ...next.origin, value: local } });
+        continue;
+      }
+      this.synced.set(key, next);
       updates[pointer(key)] = value;
     }
     if (Object.keys(updates).length > 0) store.update(updates);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  type DataEdit,
+  captureEdits,
   collectState,
   dataBaseline,
   findJsonBlocks,
@@ -161,10 +161,13 @@ describe('writeDataNote', () => {
   const keys = ['todos', 'habits', 'streak'];
 
   test('writes each key into its current block and leaves the rest of the note untouched', () => {
-    const changes = new Map<string, DataEdit>([
-      ['todos', { baseline: dataBaseline([]), value: [{ id: '1' }] }],
-      ['streak', { baseline: dataBaseline(3), value: 4 }],
-    ]);
+    const changes = captureEdits(
+      { todos: [{ id: '1' }], streak: 4 },
+      new Map([
+        ['todos', dataBaseline([])],
+        ['streak', dataBaseline(3)],
+      ]),
+    );
     const result = writeDataNote(note, changes, keys);
     expect(result.accepted).toBe(true);
     const read = readDataNote(result.text);
@@ -179,7 +182,11 @@ describe('writeDataNote', () => {
 
   test('rejects a change to a key the note does not own', () => {
     expect(
-      writeDataNote(note, new Map([['missing', { baseline: dataBaseline(0), value: 1 }]]), keys),
+      writeDataNote(
+        note,
+        captureEdits({ missing: 1 }, new Map([['missing', dataBaseline(0)]])),
+        keys,
+      ),
     ).toEqual({
       accepted: false,
       text: note,
@@ -194,7 +201,11 @@ describe('writeDataNote', () => {
     '```json\n{ "a": 1,, }\n```',
   ])('rejects the entire edit for invalid JSON or changed keys in %s', (text) => {
     expect(
-      writeDataNote(text, new Map([['streak', { baseline: dataBaseline(3), value: 4 }]]), keys),
+      writeDataNote(
+        text,
+        captureEdits({ streak: 4 }, new Map([['streak', dataBaseline(3)]])),
+        keys,
+      ),
     ).toEqual({
       accepted: false,
       text,

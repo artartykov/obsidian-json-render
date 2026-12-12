@@ -1715,3 +1715,41 @@ test.each([
     expect(notices[0]?.values).toContain('Unresolved number paths: [' + path + ']');
   },
 );
+
+test('moving a row between external keys keeps its exact ID through conflict and retry', async () => {
+  const { notes, emit, remount } = await mount();
+  const original = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+  notes.A = original;
+  await emit();
+  const row = store.get('/todo/0');
+  store.update({ '/todo': [], '/done': [row] });
+  const manual = fence('{"todo":[{"id":9007199254740993}],"done":[1]}');
+  notes.A = manual;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993}]');
+  notes.A = original;
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('{"todo":[],"done":[{"id":9007199254740993}]}');
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toEqual([row]);
+});
+
+test('a partial save keeps a moved row recoverable when the destination note conflicts', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}]}');
+  notes.B = fence('{"done":[]}');
+  await emit();
+  store.update({ '/todo': [], '/done': [store.get('/todo/0')] });
+  notes.B = fence('{"done":[1]}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993}]');
+  await emit();
+  notes.B = fence('{"done":[]}');
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.B?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
+});

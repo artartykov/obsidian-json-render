@@ -38,37 +38,44 @@ describe('renderNote', () => {
   test.each([
     ['remote', 'https://example.org/avatar.png', 'https://example.org/photo.png'],
     ['vault', 'vault/avatar.png', 'vault/photo.png'],
-    ['missing', undefined, undefined],
-    ['null', null, null],
-    ['empty', '', ''],
-    ['unsupported', 'data:image/bmp;base64,Qk0=', 'data:image/bmp;base64,Qk0='],
-    ['empty payload', 'data:image/png;base64,', 'data:image/png;base64,'],
-    ['mismatched', 'data:image/png;base64,Qk0=', 'data:image/png;base64,Qk0='],
-    ['malformed', 'data:image/png;base64,not-valid', 'data:image/png;base64,not-valid'],
-    ['embedded', png, png],
-  ] as const)('previews %s sources without DNS or fetch', async (source, avatar, image) => {
-    const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
-    syncBuiltinESMExports();
-    const fetch = vi.fn().mockRejectedValue(new Error('Unexpected fetch'));
-    vi.stubGlobal('fetch', fetch);
-    const spec = {
-      root: 'root',
-      elements: {
-        root: { type: 'Stack', props: {}, children: ['avatar', 'image', 'unsized'] },
-        avatar: { type: 'Avatar', props: { name: 'Jane Doe', size: 'lg', src: avatar } },
-        image: { type: 'Image', props: { alt: 'Photo', width: 80, height: 60, src: image } },
-        unsized: { type: 'Image', props: { alt: 'Unsized', src: image } },
-      },
-    };
-    const [block] = await renderNote('note.md', note(spec));
-    expect(lookup).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-    expect(block?.errors).toEqual([]);
-    expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
-    const expected = source === 'embedded' ? 'embedded' : 'fallback';
-    const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
-    expect(block?.png).toEqual(new Uint8Array(await readFile(snapshot)));
-  });
+    ['missing', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['unsupported', 'data:image/bmp;base64,Qk0='],
+    ['empty payload', 'data:image/png;base64,'],
+    ['mismatched', 'data:image/png;base64,Qk0='],
+    ['malformed', 'data:image/png;base64,not-valid'],
+    ['dimensionless SVG', 'data:image/svg+xml,%3Csvg%2F%3E'],
+    ['truncated WebP', 'data:image/webp;base64,UklGRgAAAABXRUJQ'],
+    ['truncated JPEG', 'data:image/jpeg;base64,/9j//9k='],
+    ['embedded', png],
+  ] as const)(
+    'previews %s sources without DNS or fetch',
+    async (source, avatar, photo?: string) => {
+      const image = photo ?? avatar;
+      const lookup = vi.spyOn(dns, 'lookup').mockRejectedValue(new Error('Unexpected DNS lookup'));
+      syncBuiltinESMExports();
+      const fetch = vi.fn().mockRejectedValue(new Error('Unexpected fetch'));
+      vi.stubGlobal('fetch', fetch);
+      const spec = {
+        root: 'root',
+        elements: {
+          root: { type: 'Stack', props: {}, children: ['avatar', 'image', 'unsized'] },
+          avatar: { type: 'Avatar', props: { name: 'Jane Doe', size: 'lg', src: avatar } },
+          image: { type: 'Image', props: { alt: 'Photo', width: 80, height: 60, src: image } },
+          unsized: { type: 'Image', props: { alt: 'Unsized', src: image } },
+        },
+      };
+      const [block] = await renderNote('note.md', note(spec));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(block?.errors).toEqual([]);
+      expect(block?.png?.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
+      const expected = source === 'embedded' ? 'embedded' : 'fallback';
+      const snapshot = new URL(`__snapshots__/images-${expected}.png`, import.meta.url);
+      expect(block?.png).toEqual(new Uint8Array(await readFile(snapshot)));
+    },
+  );
 
   test('reports invalid blocks without an image', async () => {
     const [block] = await renderNote(

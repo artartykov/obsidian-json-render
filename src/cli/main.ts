@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants, mkdir, open, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
@@ -15,8 +15,9 @@ guide      Prints the guide for writing json-render blocks.
 validate   Checks every json-render block in the given notes the same way the plugin does.
            Exits with 1 if a block is invalid or a note has no json-render blocks.
 render     Saves a PNG preview of every json-render block as <note>-<line>.png and prints its path.
+           Adds _2, _3, etc. for repeated names in the same run.
            Writes to the system temp folder unless --out is given.
-           Exits with 1 if a block cannot be rendered or a note has no json-render blocks.`;
+           Exits with 1 if a read, render or write fails or a note has no json-render blocks.`;
 
 const EXIT = { valid: 0, invalid: 1, usage: 2 } as const;
 
@@ -50,7 +51,34 @@ async function validateFile(path: string): Promise<boolean> {
   return invalid.length === 0;
 }
 
-async function renderFile(path: string, outDir: string): Promise<boolean> {
+function createPreviewWriter(outDir: string) {
+  const counts = new Map<string, number>();
+  const written = new Set<string>();
+  return async (path: string, line: number, png: Uint8Array) => {
+    const stem = `${basename(path, '.md')}-${line}`;
+    for (let count = (counts.get(stem) ?? 0) + 1; ; count++) {
+      const out = join(outDir, count === 1 ? `${stem}.png` : `${stem}_${count}.png`);
+      const file = await open(out, constants.O_WRONLY | constants.O_CREAT);
+      try {
+        const { dev, ino, size } = await file.stat({ bigint: true });
+        const id = `${dev}:${ino}`;
+        if (size > 0n && written.has(id)) continue;
+        await file.truncate();
+        await file.writeFile(png);
+        written.add(id);
+        counts.set(stem, count);
+        return out;
+      } finally {
+        await file.close();
+      }
+    }
+  };
+}
+
+async function renderFile(
+  path: string,
+  writePreview: ReturnType<typeof createPreviewWriter>,
+): Promise<boolean> {
   const text = await readNote(path);
   if (text === null) return false;
   const blocks = await renderNote(path, text);
@@ -58,14 +86,22 @@ async function renderFile(path: string, outDir: string): Promise<boolean> {
     printError(`${path}: no json-render blocks found`);
     return false;
   }
+  let success = true;
   for (const { line, errors, png } of blocks) {
     for (const error of errors) printError(`${path}:${line}: ${error}`);
-    if (!png) continue;
-    const out = join(outDir, `${basename(path, '.md')}-${line}.png`);
-    await writeFile(out, png);
-    print(`${path}:${line}: ${out}`);
+    if (!png) {
+      success = false;
+      continue;
+    }
+    try {
+      const out = await writePreview(path, line, png);
+      print(`${path}:${line}: ${out}`);
+    } catch (error) {
+      printError(`${path}:${line}: cannot write PNG: ${String(error)}`);
+      success = false;
+    }
   }
-  return blocks.every((block) => block.png !== null);
+  return success;
 }
 
 function parseRenderArgs(args: string[]): { paths: string[]; outDir: string } | null {
@@ -88,13 +124,28 @@ async function render(args: string[]): Promise<number> {
     printError(USAGE);
     return EXIT.usage;
   }
-  await mkdir(parsed.outDir, { recursive: true });
+  try {
+    await mkdir(parsed.outDir, { recursive: true });
+  } catch (error) {
+    printError(
+      `${parsed.paths.join(', ')}: cannot create output directory ${parsed.outDir}: ${String(error)}`,
+    );
+    return EXIT.invalid;
+  }
   const results = [];
-  for (const path of parsed.paths) results.push(await renderFile(path, parsed.outDir));
+  const writePreview = createPreviewWriter(parsed.outDir);
+  for (const path of parsed.paths) {
+    try {
+      results.push(await renderFile(path, writePreview));
+    } catch (error) {
+      printError(`${path}: ${String(error)}`);
+      results.push(false);
+    }
+  }
   return results.every(Boolean) ? EXIT.valid : EXIT.invalid;
 }
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
   const [command, ...paths] = args;
   if (args.includes('--help') || args.includes('-h')) {
     print(USAGE);
@@ -113,5 +164,3 @@ async function main(args: string[]): Promise<number> {
   for (const path of paths) results.push(await validateFile(path));
   return results.every(Boolean) ? EXIT.valid : EXIT.invalid;
 }
-
-process.exitCode = await main(process.argv.slice(2));

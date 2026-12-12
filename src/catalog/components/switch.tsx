@@ -1,5 +1,5 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
@@ -20,6 +20,7 @@ export const Switch = defineComponent({
   description:
     'Toggle switch. Use { $bindState } on checked for binding. Use checks for validation. validateOn controls timing (default: change).',
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const [boundChecked, setBoundChecked] = useBoundProp<boolean>(
       props.checked as boolean | undefined,
       bindings?.checked,
@@ -39,13 +40,14 @@ export const Switch = defineComponent({
     return (
       <div className="space-y-1">
         <div className="flex items-center justify-between space-x-2">
-          <Label htmlFor={props.name ?? undefined} className="cursor-pointer">
+          <Label htmlFor={id} className="cursor-pointer">
             {props.label}
           </Label>
           <SwitchPrimitive
-            id={props.name ?? undefined}
+            id={id}
             className={toggleSizeClass(props.size)}
             checked={checked}
+            onBlur={hasValidation && validateOn === 'blur' ? validate : undefined}
             onCheckedChange={(c) => {
               setChecked(c);
               if (hasValidation && validateOn === 'change') validate();

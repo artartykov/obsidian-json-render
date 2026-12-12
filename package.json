@@ -28,7 +28,7 @@
     "test": "pnpm build:css && vitest run --passWithNoTests",
     "build:css": "tailwindcss -i src/catalog/styles/tailwind.css -o src/catalog/styles/tailwind.generated.css --minify",
     "build:guide": "pnpm build:css && node scripts/build-guide.mjs",
-    "build:cli": "pnpm build:css && node scripts/build-cli.mjs"
+    "build:cli": "pnpm build:guide && node scripts/build-cli.mjs"
   },
   "keywords": [],
   "license": "MIT",
@@ -58,12 +58,14 @@
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.4.0",
     "globals": "^17.6.0",
+    "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "jiti": "^2.6.1",
     "jsonc-parser": "^3.3.1",
     "lint-staged": "^17.6.3",
     "lucide-react": "0.564.0",
     "obsidian": "latest",
+    "playwright-core": "1.66.0",
     "prettier": "^3.10.1",
     "radix-ui": "1.8.1",
     "react": "^19.3.1",

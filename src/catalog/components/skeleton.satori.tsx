@@ -12,6 +12,6 @@ export const SkeletonSatori: Preview<typeof Skeleton.definition> = (props) => (
       width: cssLength(text(props.width) || '100%'),
       height: cssLength(text(props.height) || '1.25rem'),
     }}
-    tw={`flex bg-accent ${props.rounded === true ? 'rounded-full' : 'rounded-md'}`}
+    tw={`flex bg-hover ${props.rounded === true ? 'rounded-full' : 'rounded-md'}`}
   />
 );

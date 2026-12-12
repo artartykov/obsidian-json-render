@@ -6,7 +6,7 @@ export const ToggleSatori: Preview<typeof Toggle.definition> = (props) => (
   <div
     tw={satoriClasses(
       toggleVariants({ variant: props.variant === 'outline' ? 'outline' : 'default' }),
-      props.pressed === true ? 'bg-accent text-accent-foreground' : '',
+      props.pressed === true ? 'bg-hover text-foreground' : '',
     )}
   >
     {text(props.label)}

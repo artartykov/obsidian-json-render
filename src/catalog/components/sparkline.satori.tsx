@@ -1,6 +1,6 @@
 import { chartColors, isColor, type Point } from '../chart-layout';
 import type { Preview } from '../preview';
-import { chartColorValues } from '../preview-theme';
+import { chartColorValues } from '../styles/preview-theme';
 import { sparklineHeight, sparklineLayout } from '../sparkline-layout';
 import type { Sparkline } from './sparkline';
 

@@ -1,6 +1,6 @@
 import { cellText, pageCount, pageRows } from '../data-table-rows';
 import { type Preview, Box, OutlineButton, num, records, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { DataTable } from './data-table';
 
 const SortIcon = () => (

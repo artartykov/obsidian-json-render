@@ -13,31 +13,32 @@ export const ToggleGroup = defineComponent({
       }),
     ),
     type: z.enum(['single', 'multiple']).nullable(),
-    value: z.string().nullable(),
+    value: z.union([z.string(), z.array(z.string())]).nullable(),
   }),
   events: ['change'],
   description:
-    "Group of toggle buttons. Type 'single' (default) or 'multiple'. Use { $bindState } on value.",
+    "Group of toggle buttons. Bind a string for 'single' (default) or an array of strings for 'multiple'. Use { $bindState } on value.",
   render: ({ props, bindings, emit }) => {
     const type = props.type ?? 'single';
     const items = props.items ?? [];
-    const [boundValue, setBoundValue] = useBoundProp<string>(
-      props.value as string | undefined,
+    const [boundValue, setBoundValue] = useBoundProp<string | string[]>(
+      props.value ?? undefined,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState(items[0]?.value ?? '');
+    const [localValue, setLocalValue] = useState<string | string[]>(() =>
+      type === 'multiple' ? items.slice(0, 1).map((item) => item.value) : (items[0]?.value ?? ''),
+    );
     const isBound = !!bindings?.value;
-    const value = isBound ? (boundValue ?? '') : localValue;
+    const value = isBound ? boundValue : localValue;
     const setValue = isBound ? setBoundValue : setLocalValue;
 
     if (type === 'multiple') {
-      const selected = value ? value.split(',').filter(Boolean) : [];
       return (
         <ToggleGroupPrimitive
           type="multiple"
-          value={selected}
+          value={Array.isArray(value) ? value : []}
           onValueChange={(v) => {
-            setValue(v.join(','));
+            setValue(v);
             emit('change');
           }}
         >
@@ -50,19 +51,20 @@ export const ToggleGroup = defineComponent({
       );
     }
 
+    const prefix = isBound ? 'item:' : '';
     return (
       <ToggleGroupPrimitive
         type="single"
-        value={value}
+        value={typeof value === 'string' ? prefix + value : ''}
         onValueChange={(v) => {
           if (v) {
-            setValue(v);
+            setValue(v.slice(prefix.length));
             emit('change');
           }
         }}
       >
         {items.map((item) => (
-          <ToggleGroupItem key={item.value} value={item.value}>
+          <ToggleGroupItem key={item.value} value={prefix + item.value}>
             {item.label}
           </ToggleGroupItem>
         ))}

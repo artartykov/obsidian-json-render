@@ -1,5 +1,5 @@
 import { type Preview, text } from '../preview';
-import { colors } from '../preview-theme';
+import { colors } from '../styles/preview-theme';
 import type { Spinner } from './spinner';
 
 const spinnerSize: Record<string, number> = { sm: 16, md: 24, lg: 32 };

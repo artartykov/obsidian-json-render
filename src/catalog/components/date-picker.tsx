@@ -1,6 +1,6 @@
 import { useBoundProp, useFieldValidation } from '@json-render/react';
 import { CalendarIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { formatLongDate, parseDate, resolveLocale } from '../dates';
 import { defineComponent } from '../define-component';
@@ -25,6 +25,7 @@ export const DatePicker = defineComponent({
     'Date field that opens a calendar. Use { $bindState } on value for binding; the value is a YYYY-MM-DD string, empty when no date is picked. Use checks for validation. validateOn controls timing (default: change).',
   example: { label: 'Due date', name: 'due', placeholder: 'Pick a date' },
   render: ({ props, bindings, emit }) => {
+    const id = useId();
     const [open, setOpen] = useState(false);
     const [boundValue, setBoundValue] = useBoundProp<string>(
       props.value as string | undefined,
@@ -49,7 +50,7 @@ export const DatePicker = defineComponent({
 
     return (
       <div className="space-y-2">
-        <Label htmlFor={props.name}>{props.label}</Label>
+        <Label htmlFor={id}>{props.label}</Label>
         <Popover
           open={open}
           onOpenChange={(next) => {
@@ -59,7 +60,7 @@ export const DatePicker = defineComponent({
         >
           <PopoverTrigger asChild>
             <Button
-              id={props.name}
+              id={id}
               variant="outline"
               className="w-full justify-start font-normal"
               aria-invalid={errors.length > 0 || undefined}

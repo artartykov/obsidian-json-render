@@ -31,10 +31,10 @@ export const ButtonGroup = defineComponent({
         {buttons.map((btn, i) => (
           <button
             key={btn.value}
-            className={`px-3 py-1.5 text-sm transition-colors ${
+            className={`min-h-(--jr-control-height) px-3 py-0.5 text-sm transition-colors ${
               value === btn.value
                 ? 'bg-primary text-primary-foreground'
-                : 'bg-background hover:bg-muted'
+                : 'bg-transparent hover:bg-hover'
             } ${i > 0 ? 'border-l border-border' : ''} ${
               i === 0 ? 'rounded-l-md' : ''
             } ${i === buttons.length - 1 ? 'rounded-r-md' : ''}`}

@@ -3,7 +3,7 @@ import type { Select } from './select';
 
 export const SelectSatori: Preview<typeof Select.definition> = (props) => (
   <Field label={text(props.label)}>
-    <div tw="flex w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm">
+    <div tw="flex w-full items-center justify-between rounded-md border border-border bg-transparent px-3 py-2 text-sm">
       {text(props.value) ? (
         <span>{text(props.value)}</span>
       ) : (

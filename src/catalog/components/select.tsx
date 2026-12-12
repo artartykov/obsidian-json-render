@@ -1,5 +1,5 @@
-import { useBoundProp, useFieldValidation } from '@json-render/react';
-import { useState } from 'react';
+import { useFieldValidation } from '@json-render/react';
+import { useId } from 'react';
 import { z } from 'zod';
 import { defineComponent } from '../define-component';
 import { Label } from '../ui/label';
@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
+import { useOptionSelection } from './use-option-selection';
 import { validateOnSchema, validationCheckSchema } from './validation';
 
 export const Select = defineComponent({
@@ -26,16 +27,12 @@ export const Select = defineComponent({
   description:
     'Dropdown select input. Use { $bindState } on value for binding. Use checks for validation. validateOn controls timing (default: change).',
   render: ({ props, bindings, emit }) => {
-    const [boundValue, setBoundValue] = useBoundProp<string>(
-      props.value as string | undefined,
+    const id = useId();
+    const { items, selectedId, select } = useOptionSelection(
+      props.options ?? [],
+      props.value,
       bindings?.value,
     );
-    const [localValue, setLocalValue] = useState<string>('');
-    const isBound = !!bindings?.value;
-    const value = isBound ? (boundValue ?? '') : localValue;
-    const setValue = isBound ? setBoundValue : setLocalValue;
-    const rawOptions = props.options ?? [];
-    const options = rawOptions.map((opt) => (typeof opt === 'string' ? opt : String(opt ?? '')));
     const validateOn = props.validateOn ?? 'change';
 
     const hasValidation = !!(bindings?.value && props.checks?.length);
@@ -44,24 +41,35 @@ export const Select = defineComponent({
       hasValidation ? { checks: props.checks ?? [], validateOn } : undefined,
     );
 
+    const validateOnBlur = hasValidation && validateOn === 'blur' ? validate : undefined;
+
     return (
       <div className="space-y-2">
-        <Label>{props.label}</Label>
+        <Label htmlFor={id}>{props.label}</Label>
         <SelectPrimitive
-          value={value}
+          value={selectedId}
+          onOpenChange={(open) => {
+            if (!open) validateOnBlur?.();
+          }}
           onValueChange={(v) => {
-            setValue(v);
+            select(v);
             if (hasValidation && validateOn === 'change') validate();
             emit('change');
           }}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger
+            id={id}
+            className="w-full"
+            onBlur={(event) => {
+              if (event.currentTarget.getAttribute('aria-expanded') === 'false') validateOnBlur?.();
+            }}
+          >
             <SelectValue placeholder={props.placeholder ?? 'Select...'} />
           </SelectTrigger>
           <SelectContent>
-            {options.map((opt, idx) => (
-              <SelectItem key={`${idx}-${opt}`} value={opt || `option-${idx}`}>
-                {opt}
+            {items.map((item) => (
+              <SelectItem key={`${item.id}-${item.label}`} value={item.id}>
+                {item.label}
               </SelectItem>
             ))}
           </SelectContent>

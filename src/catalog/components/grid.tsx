@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { columnCount, gridColumns } from '../grid-columns';
 import { defineComponent } from '../define-component';
 import { pressProps } from '../press';
 import { classNameDescription } from '../styles/utilities';
@@ -6,7 +7,7 @@ import { cn } from '../ui/cn';
 
 export const Grid = defineComponent({
   props: z.object({
-    columns: z.number().nullable(),
+    columns: columnCount.nullable(),
     gap: z.enum(['sm', 'md', 'lg', 'xl']).nullable(),
     className: z.string().nullable().describe(classNameDescription),
   }),
@@ -30,8 +31,9 @@ export const Grid = defineComponent({
       xl: 'gap-6',
     };
 
-    const n = Math.max(1, Math.min(6, props.columns ?? 1));
-    const cols = colsMap[n] ?? 'grid-cols-1';
+    const result = gridColumns(props.columns);
+    if (result.error !== undefined) return <div role="alert">{result.error}</div>;
+    const cols = colsMap[result.columns];
     const gridGap = gridGapMap[props.gap ?? 'md'] ?? 'gap-3';
 
     return (

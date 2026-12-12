@@ -98,6 +98,15 @@ describe('collectState', () => {
     });
   });
 
+  test('records JSON keys that share names with inherited properties', () => {
+    const data = readDataNote('~~~json\n{"__proto__":1,"constructor":2}\n~~~');
+    expect(data.ok).toBe(true);
+    if (!data.ok) return;
+    const state = collectState([{ path: 'A.md', blocks: data.blocks }], []);
+    expect(state.ok && Object.keys(state.owners)).toEqual(['__proto__', 'constructor']);
+    expect(state.ok && state.values['__proto__']).toBe(1);
+  });
+
   test('rejects a key defined in two blocks of one note', () => {
     const result = collectState(
       [
@@ -141,24 +150,39 @@ describe('collectState', () => {
 });
 
 describe('writeDataNote', () => {
-  test('writes each key into its own block and leaves the rest of the note untouched', () => {
-    const result = writeDataNote(note, { todos: [{ id: '1' }], streak: 4 });
-    const read = readDataNote(result);
+  const keys = ['todos', 'habits', 'streak'];
+
+  test('writes each key into its current block and leaves the rest of the note untouched', () => {
+    const changes = new Map<string, unknown>([
+      ['todos', [{ id: '1' }]],
+      ['streak', 4],
+    ]);
+    const result = writeDataNote(note, changes, keys);
+    expect(result.accepted).toBe(true);
+    const read = readDataNote(result.text);
     expect(read.ok && read.blocks.map((block) => block.values)).toEqual([
       { todos: [{ id: '1' }] },
       { habits: ['read'], streak: 4 },
     ]);
-    expect(result.startsWith('# Data\n\nSome text.\n\n```json\n')).toBe(true);
-    expect(result).toContain('```js\nconst x = 1;\n```');
-    expect(result).toContain('  "habits": ["read"],\n  "streak": 4\n}\n~~~');
+    expect(result.text.startsWith('# Data\n\nSome text.\n\n```json\n')).toBe(true);
+    expect(result.text).toContain('```js\nconst x = 1;\n```');
+    expect(result.text).toContain('  "habits": ["read"],\n  "streak": 4\n}\n~~~');
   });
 
-  test('ignores keys that no block owns', () => {
-    expect(writeDataNote(note, { missing: 1 })).toBe(note);
+  test('rejects a change to a key the note does not own', () => {
+    expect(writeDataNote(note, new Map([['missing', 1]]), keys)).toEqual({
+      accepted: false,
+      text: note,
+    });
   });
 
-  test('leaves invalid blocks untouched', () => {
-    const text = '```json\n{ "a": 1,, }\n```';
-    expect(writeDataNote(text, { a: 2 })).toBe(text);
+  test.each([
+    note + '\n~~~json\n{bad}\n~~~',
+    note + '\n~~~json\n{"todos":[]}\n~~~',
+    note + '\n~~~json\n{"new":3}\n~~~',
+    note.replace('{ "todos": [] }', '{}'),
+    '```json\n{ "a": 1,, }\n```',
+  ])('rejects the entire edit for invalid JSON or changed keys in %s', (text) => {
+    expect(writeDataNote(text, new Map([['streak', 4]]), keys)).toEqual({ accepted: false, text });
   });
 });

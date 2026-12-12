@@ -25,7 +25,7 @@ export const Carousel = defineComponent({
         <CarouselContent>
           {items.map((item, i) => (
             <CarouselItem key={i} className="basis-3/4 md:basis-1/2 lg:basis-1/3">
-              <div className="border border-border rounded-lg p-4 bg-card h-full">
+              <div className="border border-border rounded-lg p-4 bg-transparent h-full">
                 {item.title && <h4 className="font-semibold text-sm mb-1">{item.title}</h4>}
                 {item.description && (
                   <p className="text-sm text-muted-foreground">{item.description}</p>

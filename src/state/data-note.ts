@@ -11,7 +11,7 @@ export interface JsonBlock {
 
 export interface DataBlock {
   line: number;
-  roundedKeys?: string[];
+  preciseValues?: Map<string, string>;
   values: Record<string, unknown>;
 }
 
@@ -59,7 +59,7 @@ export function findJsonBlocks(text: string, language = 'json'): JsonBlock[] {
   return blocks;
 }
 
-function decimalMagnitude(text: string): string {
+function normalizedDecimal(text: string): string {
   const [mantissa = '', exponent = '0'] = text.toLowerCase().split('e');
   const [whole, fraction = ''] = mantissa.split('.');
   const digits = (whole + fraction).replace(/^-?0*/, '');
@@ -67,8 +67,24 @@ function decimalMagnitude(text: string): string {
   let end = digits.length;
   while (digits[end - 1] === '0') end--;
   const significant = digits.slice(0, end);
-  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
-  return significant + 'e' + scale;
+  const scale = BigInt(exponent) + BigInt(digits.length - significant.length - fraction.length);
+  return (text.startsWith('-') ? '-' : '') + significant + 'e' + String(scale);
+}
+
+function preciseJson(node: Node, body: string): string {
+  const children = node.children ?? [];
+  if (node.type === 'array')
+    return '[' + children.map((child) => preciseJson(child, body)).join(',') + ']';
+  if (node.type === 'object') {
+    const members = children.map((property) => {
+      const [key, value] = property.children!;
+      return JSON.stringify(key!.value) + ':' + preciseJson(value!, body);
+    });
+    return '{' + members.sort().join(',') + '}';
+  }
+  if (node.type === 'number')
+    return normalizedDecimal(body.slice(node.offset, node.offset + node.length));
+  return JSON.stringify(node.value);
 }
 
 function hasRoundedNumber(node: Node, body: string): boolean {
@@ -78,7 +94,7 @@ function hasRoundedNumber(node: Node, body: string): boolean {
   const serialized = JSON.stringify(node.value);
   return (
     raw !== serialized &&
-    (serialized === 'null' || decimalMagnitude(raw) !== decimalMagnitude(serialized))
+    (serialized === 'null' || normalizedDecimal(raw) !== normalizedDecimal(serialized))
   );
 }
 
@@ -92,12 +108,13 @@ function parseDataBlock({ open, body }: JsonBlock) {
   const value: unknown = tree && getNodeValue(tree);
   if (!isRecord(value))
     return { ok: false as const, errors: [`json block at line ${open + 1} is not an object`] };
-  const roundedKeys = new Set<string>();
+  const preciseValues = new Map<string, string>();
   for (const property of tree?.children ?? []) {
     const [key, child] = property.children ?? [];
-    if (key && child && hasRoundedNumber(child, body)) roundedKeys.add(String(key.value));
+    if (key && child && hasRoundedNumber(child, body))
+      preciseValues.set(String(key.value), 'exact:' + preciseJson(child, body));
   }
-  return { ok: true as const, values: value, roundedKeys };
+  return { ok: true as const, values: value, preciseValues };
 }
 
 export function readDataNote(text: string): NoteData {
@@ -109,7 +126,7 @@ export function readDataNote(text: string): NoteData {
       blocks.push({
         line: block.open + 1,
         values: result.values,
-        ...(result.roundedKeys.size ? { roundedKeys: [...result.roundedKeys] } : {}),
+        ...(result.preciseValues.size ? { preciseValues: result.preciseValues } : {}),
       });
     else errors.push(...result.errors);
   }
@@ -153,7 +170,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 export interface DataEdit {
-  baseline: string | undefined;
+  baseline: string;
   value: unknown;
 }
 
@@ -175,11 +192,7 @@ export function writeDataNote(
       if (!remaining.delete(key)) return rejected;
       const edit = changes.get(key);
       if (!edit) continue;
-      if (result.roundedKeys.has(key)) {
-        conflict = key;
-        continue;
-      }
-      const current = canonicalJson(result.values[key]);
+      const current = result.preciseValues.get(key) ?? canonicalJson(result.values[key]);
       if (current === canonicalJson(edit.value)) continue;
       if (current !== edit.baseline) conflict = key;
       else body = setValueInSource(body, [key], edit.value);

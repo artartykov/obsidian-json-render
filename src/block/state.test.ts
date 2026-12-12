@@ -1457,6 +1457,8 @@ test.each([
   ['9007199254740993', '9007199254740992'],
   ['null', '1e400'],
   ['0', '1e-400'],
+  ['1e-400', '-1e-400'],
+  ['9007199254740993', '9007199254740993.1'],
   ['0.1', '0.10000000000000001'],
 ])('protects a manual number change from %s to %s that would round away', async (before, after) => {
   const { notes, emit } = await mount();
@@ -1469,4 +1471,30 @@ test.each([
   expect(notes.A).toBe(manual);
   expect(notices[0]?.message).toMatch(/conflict.*done/i);
   expect(JSON.parse(notices[0]!.values!)).toMatchObject({ done: [42] });
+});
+
+test('saves an edit to an unchanged high-precision ID after loading the note', async () => {
+  const { notes, remount } = await mount();
+  notes.A = fence('{"id":9007199254740993}');
+  await remountAfterHandoffExpires(remount);
+  store.update({ '/id': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(store.get('/id')).toBe(42);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/id')).toBe(42);
+});
+
+test('a clean refresh confirms exact nested numbers even when the store value is unchanged', async () => {
+  const { notes, emit, remount } = await mount();
+  notes.A = fence('{"done":[{"id":9007199254740992,"active":true}]}');
+  await emit();
+  notes.A = fence('{"done":[{"id":9007199254740993,"active":true}]}');
+  await emit();
+  store.update({ '/done': [{ id: 42, active: false }] });
+  notes.A = fence('{"done":[{"active":true,"id":90071992547409930e-1}]}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toEqual([{ id: 42, active: false }]);
 });

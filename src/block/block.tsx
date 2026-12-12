@@ -12,15 +12,15 @@ import {
 import { sameOwners } from '../state/data-note';
 import { DataSync } from '../state/data-sync';
 import {
-  closeModeOffers,
+  closeOffers,
   isOffered,
   offerHandoff,
-  offerMode,
-  rememberView,
+  cancelOffer,
   takeHandoff,
-  takeMode,
   type ModeHandoff,
   type ModeKey,
+  type HandoffKey,
+  matchesModeKey,
 } from './handoff';
 import { InlineSource, InlineState } from '../state/inline';
 import { createLiveBlock } from './live-block';
@@ -49,7 +49,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   }
 
   static reconcile(this: void): void {
-    closeModeOffers();
+    closeOffers();
     for (const copy of JsonRenderBlock.copies) if (!copy.isShown()) copy.stop();
     for (const copy of JsonRenderBlock.copies) if (copy.isShown()) copy.start();
   }
@@ -62,7 +62,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
   onunload(): void {
     JsonRenderBlock.copies.delete(this);
     this.stop();
-    closeModeOffers();
+    closeOffers();
   }
 
   private connect(): void {
@@ -99,34 +99,78 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     return shouldMountBlock(this.view?.mode ?? null, this.shownMode);
   }
 
-  private modeKey(requireFresh = true): ModeKey | undefined {
+  private modeKey(): ModeKey | undefined {
     if (!this.view?.direct) return undefined;
     const { tab, file } = this.view;
     const section = this.source.section();
-    if (!section || (requireFresh && !isFreshSection(section, tab.getViewData(), this.source.body)))
-      return undefined;
+    if (!section || !isFreshSection(section, tab.getViewData(), this.source.body)) return undefined;
     return { tab, file, line: section.lineStart, source: this.source.body };
+  }
+
+  private standaloneKey(line?: number) {
+    if (
+      this.view ||
+      !this.ctx.docId ||
+      this.containerEl.closest('.internal-embed, .markdown-embed')
+    )
+      return;
+    const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
+    if (!file) return;
+    const source = this.source.body;
+    if (line === undefined) {
+      const section = this.source.section();
+      if (!section || !isTopLevelFence(section) || !isFreshSection(section, section.text, source))
+        return;
+      line = section.lineStart;
+    }
+    return { tab: null, doc: this.containerEl.doc, docId: this.ctx.docId, file, line, source };
   }
 
   private start(recheck = false): void {
     if (this.session) return;
-    const key = recheck ? undefined : this.modeKey();
+    const key = recheck ? undefined : (this.modeKey() ?? this.standaloneKey());
     if (!recheck && this.view?.direct && !key) return;
     const session = this.addChild(new Component());
     this.session = session;
-    if (!recheck) {
-      this.handoff =
-        (key ? takeMode(key) : undefined) ??
-        takeHandoff(this.ctx.sourcePath, this.source.body, this.ctx.docId);
-      if (this.handoff) this.handoff.live.owner = this;
+    if (key) {
+      this.handoff = takeHandoff(key);
+      if (this.handoff) {
+        const previous = this.handoff.live.owner;
+        if (previous instanceof JsonRenderBlock) {
+          JsonRenderBlock.copies.delete(previous);
+          previous.stop(true);
+        }
+        this.handoff.live.owner = this;
+        if (this.handoff.drain) {
+          void this.resume(session, key, this.handoff);
+          return;
+        }
+      }
     }
+    this.loadBlock(session, recheck);
+  }
+
+  private async resume(session: Component, key: HandoffKey, offered: ModeHandoff): Promise<void> {
+    if (!(await offered.drain)) offered.invalid = true;
+    if (this.session !== session || !this.isShown()) return;
+    offered.drain = undefined;
+    this.source.body = offered.source;
+    const current = this.modeKey() ?? this.standaloneKey();
+    if (!current || !matchesModeKey({ ...key, source: offered.source }, current)) {
+      this.release(false);
+      return;
+    }
+    cancelOffer(offered.live);
+    this.loadBlock(session, false);
+  }
+
+  private loadBlock(session: Component, recheck: boolean): void {
     const result = parseSpec(this.source.body);
     if (!result.ok) {
       this.renderErrors(result.errors);
       return;
     }
 
-    rememberView(this.ctx.docId, this.containerEl);
     const inline = result.spec.state ?? {};
     const data = new DataSync(
       this.app,
@@ -139,8 +183,7 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.data = data;
     data.load();
     if (data.errors.length) this.renderErrors(data.errors);
-    else if (!recheck && !data.hasData && !this.handoff?.drain)
-      this.mount(session, result.spec, inline, data);
+    else if (!recheck && !data.hasData) this.mount(session, result.spec, inline, data);
     else void this.mountWithData(session, result.spec, data, recheck);
   }
 
@@ -150,9 +193,6 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     data: DataSync,
     recheck: boolean,
   ): Promise<void> {
-    const offered = this.handoff;
-    if (offered?.drain && !(await offered.drain)) offered.invalid = true;
-    if (this.session !== session || !this.isShown()) return;
     const loaded = await data.loadState();
     if (!loaded || this.session !== session || !this.isShown()) return;
     if (recheck && data.source) {
@@ -189,13 +229,22 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.handoff = handoff;
     this.containerEl.appendChild(live.host);
     if (!live.portalHost.isConnected) this.containerEl.doc.body.appendChild(live.portalHost);
-    const inline = new InlineState(this.app, this.source, spec.state ?? {}, data, (written) => {
-      handoff.source = written;
-      const owner = live.owner;
-      const key = owner instanceof JsonRenderBlock && owner !== this && owner.modeKey();
-      if (key) offerMode(key, handoff);
-      else offerHandoff(this.ctx.sourcePath, this.ctx.docId, this.containerEl, handoff);
-    });
+    const inline = new InlineState(
+      this.app,
+      this.source,
+      spec.state ?? {},
+      data,
+      (written, line) => {
+        handoff.source = written;
+        if (this.view?.direct && this.view.file === data.source && this.shownMode !== null) {
+          const { tab, file } = this.view;
+          offerHandoff({ tab, file, line, source: written }, handoff);
+        } else {
+          const key = this.standaloneKey(line);
+          if (key && key.file === data.source) offerHandoff(key, handoff);
+        }
+      },
+    );
     data.attach(live.store, () => inline.validate(), carried ? state : undefined);
     this.writer = session.addChild(
       new StateWriter(this.containerEl, live.store, inline, data, () => {
@@ -205,16 +254,20 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     );
   }
 
-  private stop(): void {
+  private stop(transferring = false): void {
     const session = this.session;
     if (!session) return;
     const mode = this.shownMode;
-    const key = mode !== null && mode !== this.view?.mode ? this.modeKey(false) : undefined;
+    const key = mode !== null && mode !== this.view?.mode ? this.modeKey() : undefined;
     this.session = null;
     this.removeChild(session);
     if (this.handoff && this.handoff.live.owner === this) {
       this.handoff.drain = this.writer?.drained ?? this.handoff.drain;
-      if (key) offerMode(key, this.handoff);
+      if (key && !transferring) offerHandoff(key, this.handoff);
+      if (transferring || isOffered(this.handoff.live)) {
+        this.handoff.live.host.detach();
+        this.handoff.live.portalHost.detach();
+      }
     }
     const data = this.data;
     this.data = undefined;
@@ -223,7 +276,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
       else data.unload();
     }
     this.writer = undefined;
-    this.release(!!this.view && mode === null);
+    if (transferring) this.handoff = undefined;
+    else this.release(!!this.view && mode === null);
     this.containerEl.empty();
   }
 
@@ -232,7 +286,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     this.handoff = undefined;
     if (!live || live.owner !== this) return;
     live.owner = null;
-    if (terminal || !isOffered(live)) live.destroy();
+    if (terminal) cancelOffer(live);
+    if (!isOffered(live)) live.destroy();
   }
 
   private renderErrors(errors: string[]): void {

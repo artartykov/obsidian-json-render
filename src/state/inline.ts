@@ -43,7 +43,7 @@ export class InlineState {
     private readonly source: InlineSource,
     private persisted: StateSnapshot,
     private readonly data: DataSync,
-    private readonly onWrite: (source: string) => void,
+    private readonly onWrite: (source: string, line: number) => void,
   ) {
     this.externalKeys = data.keys;
   }
@@ -87,7 +87,7 @@ export class InlineState {
           confirm: (current) => {
             this.persisted = state;
             this.source.body = updated;
-            if (current && updated !== block.body) this.onWrite(updated);
+            if (current && updated !== block.body) this.onWrite(updated, block.open);
           },
         };
       });

@@ -237,13 +237,26 @@ test.each([
   { value: { $state: '/name' }, expected: '' },
   { value: null, expected: 'Bob' },
   { value: undefined, expected: 'Bob' },
-])('Radio starts with $expected for $value in both renderers', ({ value, expected }) => {
-  const field = mount('Radio', value, ['Bob', 'Alice', ''], { name: '' });
+])('Radio starts with $expected for $value in both renderers', async ({ value, expected }) => {
+  const options = ['Bob', 'Alice', '', 'Alice'];
+  const field = mount('Radio', value, options, { name: '' });
   expect(field.read()).toBe(expected);
-  const dots = markupItems(field.preview(), '[tw~="bg-primary"]');
-  expect(dots.map((dot) => dot.parentElement?.parentElement?.textContent)).toEqual([expected]);
-  expect(field.write).not.toHaveBeenCalled();
+  const checked = options.map((_, i) => i === options.indexOf(expected));
+  const radios = document.querySelectorAll<HTMLElement>('[role="radio"]');
+  expect(Array.from(radios, (radio) => radio.getAttribute('aria-checked') === 'true')).toEqual(
+    checked,
+  );
+  const rows = markupItems(field.preview(), '[tw~="items-center"]:not([tw~="rounded-full"])');
+  expect(rows.map((row) => !!row.querySelector('[tw~="bg-primary"]'))).toEqual(checked);
   expect(field.change).not.toHaveBeenCalled();
+  const index = expected === 'Bob' ? 1 : 0;
+  await act(async () => {
+    radios[index]!.click();
+  });
+  field.render();
+  expect(field.read()).toBe(options[index]);
+  expect(field.write).not.toHaveBeenCalled();
+  expect(field.change).toHaveBeenCalledTimes(1);
 });
 
 const buttons = ['A', 'B', ''].map((value) => ({ value, label: value || 'Empty' }));
@@ -306,7 +319,9 @@ test.each([
   expect(sliderValue()).toBe(String(expected));
   expect(document.body.textContent).toBe('Level' + expected);
   const preview = field.preview();
-  expect(markupItems(preview, 'span').at(-1)?.textContent).toBe(String(expected));
+  expect(markupItems(preview, '[tw~="text-muted-foreground"]')[0]?.textContent).toBe(
+    String(expected),
+  );
   expect(markupItems(preview, '[tw~="bg-primary"]')[0]?.getAttribute('style')).toContain(
     'width:' + position,
   );

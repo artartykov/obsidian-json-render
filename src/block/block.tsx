@@ -150,7 +150,8 @@ export class JsonRenderBlock extends MarkdownRenderChild {
     data: DataSync,
     recheck: boolean,
   ): Promise<void> {
-    if (this.handoff?.drain) await this.handoff.drain;
+    const offered = this.handoff;
+    if (offered?.drain && !(await offered.drain)) offered.invalid = true;
     if (this.session !== session || !this.isShown()) return;
     const loaded = await data.loadState();
     if (!loaded || this.session !== session || !this.isShown()) return;

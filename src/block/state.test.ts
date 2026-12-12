@@ -1,8 +1,10 @@
 import type { StateStore } from '@json-render/core';
 import { MarkdownView, type App, type MarkdownPostProcessorContext } from 'obsidian';
 import { afterEach, expect, test, vi } from 'vitest';
+import { findJsonBlocks } from '../state/data-note';
 import { JsonRenderBlock } from './block';
 
+const notices: { message: string; values?: string; retry?: () => void }[] = [];
 vi.mock('obsidian', async () => {
   const { parse } = await import('yaml');
   class Component {
@@ -33,6 +35,23 @@ vi.mock('obsidian', async () => {
     }
   }
   return {
+    Notice: class {
+      constructor(readonly message: string) {
+        notices.push(this);
+      }
+      hide() {
+        notices.splice(notices.indexOf(this), 1);
+      }
+      messageEl = {
+        createEl: (tag: string, options: { text: string }) =>
+          tag === 'textarea'
+            ? Object.assign(this, { values: options.text })
+            : {
+                addEventListener: (_event: string, retry: () => void) =>
+                  Object.assign(this, { retry }),
+              },
+      };
+    },
     MarkdownView: class {},
     parseYaml: parse,
     getFrontMatterInfo: (text: string) => ({
@@ -74,8 +93,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false) {
+async function mount(
+  property?: string[],
+  stateFrom = ['A', 'B'],
+  inTab = false,
+  hasSection = true,
+) {
   const frontmatter = property ? '---\nstateFrom: ' + JSON.stringify(property) + '\n---\n' : '';
+  notices.length = 0;
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   const source = JSON.stringify({
@@ -120,6 +145,7 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     beforeWrite.mockImplementationOnce(() => wait);
     return resume;
   };
+  const commit = vi.fn<(path: string, text: string) => void | Promise<void>>();
   const afterWrite = vi.fn();
   const vault = {
     on,
@@ -129,8 +155,10 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     getFileByPath: (path: string) => files.get(path),
     process: async (file: { path: string }, edit: (text: string) => string) => {
       await beforeWrite(file.path);
-      notes[file.path] = edit(read(file));
-      afterWrite(file.path);
+      const result = edit(read(file));
+      await commit(file.path, result);
+      notes[file.path] = result;
+      await afterWrite(file.path);
     },
   };
   const metadata = { stateFrom: property };
@@ -170,14 +198,14 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
   };
   const el = {
     isConnected: true,
-    hasSection: true,
+    hasSection,
     sectionText: undefined as string | undefined,
     closest: (selector: string) =>
       inTab && selector.startsWith('.view-content')
         ? { parentElement: contentEl, hasClass: () => true }
         : null,
     doc,
-    appendChild: vi.fn(),
+    appendChild: vi.fn<(host: HTMLElement) => void>(),
     empty: () => {
       errors.length = 0;
     },
@@ -187,6 +215,7 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     },
   };
   const ctx = {
+    docId: 'test',
     sourcePath: 'Source',
     getSectionInfo: () =>
       el.isConnected && el.hasSection
@@ -197,8 +226,12 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
           }
         : null,
   } as unknown as MarkdownPostProcessorContext;
-  block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
-  block.load();
+  const mountCopy = (body: string) => {
+    const copy = new JsonRenderBlock(app, body, el as unknown as HTMLElement, ctx);
+    copy.load();
+    return copy;
+  };
+  block = mountCopy(source);
   await vi.advanceTimersByTimeAsync(0);
   expect(errors).toEqual([]);
   expect(store.get('/done')).toBe(stateFrom.length ? false : undefined);
@@ -213,12 +246,13 @@ async function mount(property?: string[], stateFrom = ['A', 'B'], inTab = false)
     el,
     files,
     errors,
+    mountCopy,
     remount: async () => {
-      const body = notes.Source!.split('\n').slice(1, -1).join('\n');
-      block = new JsonRenderBlock(app, body, el as unknown as HTMLElement, ctx);
-      block.load();
+      const body = findJsonBlocks(notes.Source!, 'json-render')[0]!.body;
+      block = mountCopy(body);
       await vi.advanceTimersByTimeAsync(0);
     },
+    commit,
     beforeWrite,
     delayNextWrite,
     afterWrite,
@@ -997,5 +1031,260 @@ test.each(['missing section', 'outdated end line'])(
     store.update({ '/done': true });
     await vi.advanceTimersByTimeAsync(500);
     expect(notes.A).toBe(fence('{"done":true}'));
+  },
+);
+
+async function remountAfterHandoffExpires(remount: () => Promise<void>) {
+  block.unload();
+  await vi.advanceTimersByTimeAsync(2500);
+  await remount();
+}
+
+test('a rejected inline commit keeps the edit available for retry', async () => {
+  const { notes, commit, el, mountCopy, remount } = await mount(undefined, []);
+  const originalHost = el.appendChild.mock.lastCall![0];
+  const original = notes.Source;
+  let attemptedBody = '';
+  commit.mockImplementationOnce((_path, text) => {
+    attemptedBody = findJsonBlocks(text, 'json-render')[0]!.body;
+    throw new Error('Disk full');
+  });
+  store.update({ '/local': 42 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.Source).toBe(original);
+  const copy = mountCopy(attemptedBody);
+  expect(el.appendChild.mock.lastCall![0]).not.toBe(originalHost);
+  copy.unload();
+  expect(notices[0]?.message).toContain('Disk full');
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.Source).toContain('"local": 42');
+  block.unload();
+  await remount();
+  expect(el.appendChild.mock.lastCall![0]).toBe(originalHost);
+  expect(notices).toHaveLength(0);
+});
+
+test('retry saves only outstanding edits after the second data note fails', async () => {
+  const { notes, commit, emit, beforeWrite, remount } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  const original = notes.Source;
+  commit
+    .mockImplementationOnce(() => {})
+    .mockImplementationOnce(() => {
+      throw new Error('Read only');
+    });
+  store.update({ '/done': true, '/count': 2, '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes).toEqual({ Source: original, A: fence('{"done":true}'), B: fence('{"count":1}') });
+  expect(notices[0]?.message).toContain('Read only');
+  beforeWrite.mockClear();
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(beforeWrite).not.toHaveBeenCalledWith('A');
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toEqual({ done: true, count: 2, local: true });
+});
+
+test.each(['/done', '/local'])(
+  'a change event before confirmation preserves the latest %s edit',
+  async (key) => {
+    const { notes, afterWrite, emit, remount } = await mount();
+    afterWrite.mockImplementationOnce((path: string) => {
+      store.update({ [key]: false });
+      void emit('modify', path);
+    });
+    store.update({ [key]: true });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(notes.A).toBe(initial);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get(key)).toBe(false);
+  },
+);
+
+test('a delayed event for A preserves a newer edit while B awaits confirmation', async () => {
+  const { notes, emit, afterWrite, remount } = await mount();
+  notes.B = fence('{"count":0}');
+  await emit('modify', 'B');
+  let confirm!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    confirm = resolve;
+  });
+  afterWrite.mockReturnValueOnce(pending);
+  store.update({ '/count': 1 });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.B).toBe(fence('{"count":1}'));
+  store.update({ '/count': 2 });
+  notes.A = fence('{"done":true}');
+  await emit('modify', 'A');
+  expect(store.get('/done')).toBe(true);
+  expect(store.get('/count')).toBe(2);
+  confirm();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.B).toBe(fence('{"count":2}'));
+  await remountAfterHandoffExpires(remount);
+  expect(store.getSnapshot()).toEqual({ count: 2, done: true, local: false });
+});
+
+async function failWithQueuedEdit(key: string, first: unknown, latest: unknown) {
+  const { commit, remount, notes } = await mount();
+  const expected = { ...notes };
+  let reject!: (error: Error) => void;
+  commit.mockReturnValueOnce(
+    new Promise<void>((_, fail) => {
+      reject = fail;
+    }),
+  );
+  store.update({ [key]: first });
+  await vi.advanceTimersByTimeAsync(500);
+  const proposed = commit.mock.calls[0]![1];
+  expect(proposed.replaceAll(' ', '')).toContain(
+    JSON.stringify(key.slice(1)) + ':' + JSON.stringify(first),
+  );
+  store.update({ [key]: latest });
+  await vi.advanceTimersByTimeAsync(500);
+  reject(new Error('Disk full'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes).toEqual(expected);
+  expect(store.get(key)).toBe(latest);
+  return { notes, expected, remount };
+}
+
+test.each(['/local', '/done'])(
+  'a rejected save of %s retains a newer queued value',
+  async (key) => {
+    const { remount } = await failWithQueuedEdit(key, 1, 2);
+    expect(notices[0]?.message).toContain('Disk full');
+    expect(JSON.parse(notices[0]!.values!)).toHaveProperty(key.slice(1), 2);
+    notices[0]!.retry!();
+    await vi.advanceTimersByTimeAsync(0);
+    await remountAfterHandoffExpires(remount);
+    expect(store.get(key)).toBe(2);
+  },
+);
+
+test('a failed final commit cannot transfer the edited store', async () => {
+  const { commit, remount, notes } = await mount();
+  store.update({ '/local': 1 });
+  await vi.advanceTimersByTimeAsync(500);
+  const saved = notes.Source;
+  const previous = store;
+  commit.mockImplementationOnce(() => {
+    throw new Error('Disk full');
+  });
+  store.update({ '/done': true });
+  block.unload();
+  await remount();
+  expect(store).not.toBe(previous);
+  expect(store.getSnapshot()).toEqual({ done: false, local: 1 });
+  expect(notes.Source).toBe(saved);
+  expect(notices[0]?.retry).toBeUndefined();
+});
+
+test.each(['unknown section', 'missing file', 'replacement', 'manual edit', 'ambiguous'])(
+  'protects an unverified source and exposes recovery values for %s',
+  async (kind) => {
+    const { notes, files, el } = await mount(undefined, [], false, kind !== 'unknown section');
+    if (kind === 'missing file') files.delete('Source');
+    if (kind === 'replacement') files.set('Source', { ...files.get('Source')! });
+    if (kind === 'manual edit') notes.Source = notes.Source!.replace('Hello', 'World');
+    if (kind === 'ambiguous') {
+      el.hasSection = false;
+      notes.Source += '\n' + notes.Source;
+    }
+    const expected = notes.Source;
+    store.update({ '/local': 42 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notes.Source).toBe(expected);
+    expect(notices[0]?.values).toContain('"local":42');
+    expect(notices[0]?.retry).toBeUndefined();
+  },
+);
+
+test('retry revalidates ownership before saving any values', async () => {
+  const { notes, commit } = await mount();
+  commit.mockImplementationOnce(() => {
+    throw new Error('Disk full');
+  });
+  store.update({ '/done': true, '/local': true });
+  await vi.advanceTimersByTimeAsync(500);
+  notes.A = fence('{}');
+  notes.B = initial;
+  const expected = { ...notes };
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+  expect(notices[0]?.values).toContain('"done":true');
+  expect(notices[0]?.retry).toBeUndefined();
+});
+
+test('reloads a second inline save after expansion with surrounding Markdown intact', async () => {
+  const { notes, remount } = await mount([]);
+  const prefix = '---\nstateFrom: []\n---\n~~~json-render\n';
+  const suffix = '\n~~~\n# Next\n' + initial;
+  notes.Source += '\n# Next\n' + initial;
+  const first = store;
+  store.update({ '/local': [1, 2, 3] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.Source!.split('\n').length).toBeGreaterThan(10);
+  store.update({ '/local': [4, 5] });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store).toBe(first);
+  expect(notes.Source!.startsWith(prefix)).toBe(true);
+  expect(notes.Source!.endsWith(suffix)).toBe(true);
+  await remountAfterHandoffExpires(remount);
+  expect(store).not.toBe(first);
+  expect(store.get('/local')).toEqual([4, 5]);
+});
+
+test.each(['/done', '/local'])(
+  'returning %s to the original value during a failed save leaves nothing to replay',
+  async (key) => {
+    const { notes, expected, remount } = await failWithQueuedEdit(key, true, false);
+    block.unload();
+    await remount();
+    expect(store.get(key)).toBe(false);
+    expect(notes).toEqual(expected);
+    expect(notices).toHaveLength(0);
+  },
+);
+
+test.each(['Source', 'A'])('a process exception cannot undo rejection of %s', async (path) => {
+  const { notes, commit, beforeWrite } = await mount();
+  const original = notes[path]!;
+  commit.mockImplementationOnce(() => {
+    notes[path] = original;
+    throw new Error('Read only');
+  });
+  store.update(path === 'A' ? { '/done': true } : { '/local': true });
+  beforeWrite.mockImplementationOnce(async () => {
+    notes[path] = path === 'A' ? fence('{}') : original.replace('Hello', 'World');
+  });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.retry).toBeUndefined();
+  block.unload();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes[path]).toBe(original);
+});
+
+test.each(['/done', '/local'])(
+  'recovers a reverted %s edit after invalidation during commit',
+  async (key) => {
+    const { notes, files, commit, events } = await mount();
+    commit.mockImplementationOnce(() => {
+      throw new Error('Disk full');
+    });
+    store.update({ [key]: true });
+    await vi.advanceTimersByTimeAsync(500);
+    commit.mockImplementationOnce(() => {
+      store.update({ [key]: false });
+      files.delete('B');
+      for (const listener of [...(events.get('delete') ?? [])]) listener({ path: 'B' });
+    });
+    notices[0]!.retry!();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes[key === '/done' ? 'A' : 'Source']).toContain('true');
+    expect(notices[0]?.values).toContain('"' + key.slice(1) + '":false');
   },
 );

@@ -1753,3 +1753,71 @@ test('a partial save keeps a moved row recoverable when the destination note con
   expect(notices).toHaveLength(0);
   expect(notes.B?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993}]');
 });
+
+test('a move started during a pending deletion keeps the exact ID', async () => {
+  const { notes, emit, delayNextWrite, remount } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+  await emit();
+  const row = store.get('/todo/0');
+  const resume = delayNextWrite();
+  store.set('/todo', []);
+  await vi.advanceTimersByTimeAsync(500);
+  store.set('/done', [row]);
+  resume();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A?.replace(/\s/g, '')).toContain('{"todo":[],"done":[{"id":9007199254740993}]}');
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/done')).toEqual([row]);
+});
+
+test('refreshing a clean source cannot make an ambiguous copy safe to retry', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+  await emit();
+  const row = store.get('/todo/0') as Record<string, unknown>;
+  store.set('/done', [{ ...row, name: 'copy' }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain('9007199254740993');
+  const manual = fence('{"todo":[],"done":[]}');
+  notes.A = manual;
+  await emit();
+  expect(store.get('/todo')).toEqual([]);
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(manual);
+  expect(notices[0]?.values).toContain('9007199254740993');
+  expect(notices[0]?.values).toContain('["done",0,"id"]');
+});
+
+test('a completed move between notes leaves only one source for a later copy', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}]}');
+  notes.B = fence('{"done":[]}');
+  await emit();
+  const row = store.get('/todo/0') as Record<string, unknown>;
+  store.update({ '/todo': [], '/done': [row] });
+  await vi.advanceTimersByTimeAsync(500);
+  const before = notes.B;
+  expect(before).toContain('9007199254740993');
+  store.set('/done', [row, { ...row, name: 'copy' }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.B).toBe(before);
+  expect(notices[0]?.values).toContain('["done",1,"id"]');
+  expect(notices[0]?.values).toContain('9007199254740993');
+});
+
+test('discarding an ambiguous copy retires its refreshed source before the next edit', async () => {
+  const { notes, emit } = await mount();
+  notes.A = fence('{"todo":[{"id":9007199254740993}],"done":[]}');
+  await emit();
+  const row = store.get('/todo/0') as Record<string, unknown>;
+  store.set('/done', [{ ...row, name: 'copy' }]);
+  notes.A = fence('{"todo":[],"done":[]}');
+  await emit();
+  store.set('/done', []);
+  store.set('/done', [{ id: 9007199254740992 }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A).toContain('9007199254740992');
+});

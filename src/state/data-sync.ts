@@ -27,6 +27,7 @@ export class DataSync extends Component {
   private readonly files: Map<string, TFile>;
   private owners: Owners = {};
   private readonly synced = new Map<string, DataEdit['baseline']>();
+  private readonly live = new Map<string, DataEdit['proposal']>();
   private readonly deferred = new Set<string>();
   private store: StateStore | null = null;
   private validateSource?: () => Promise<boolean>;
@@ -95,14 +96,33 @@ export class DataSync extends Component {
   attach(store: StateStore, validateSource: () => Promise<boolean>, fresh?: StateSnapshot): void {
     this.validateSource = validateSource;
     this.store = store;
+    this.register(
+      store.subscribe(() => {
+        if (this.live.size) this.remember(this.capture(store.getSnapshot()));
+      }),
+    );
     if (fresh)
       store.update(
         Object.fromEntries(Object.keys(this.owners).map((key) => [pointer(key), fresh[key]])),
       );
   }
 
+  private sources(snapshot: StateSnapshot) {
+    const sources = new Map(this.synced);
+    for (const [key, proposal] of this.live)
+      if (snapshot[key] !== this.synced.get(key)?.value) sources.set(key, proposal);
+    return sources;
+  }
+
+  private remember(edits: ReadonlyMap<string, DataEdit>) {
+    this.live.clear();
+    for (const [key, { proposal, baseline }] of edits)
+      if (proposal.literals.length || proposal.unresolved.length || baseline.literals.length)
+        this.live.set(key, proposal);
+  }
+
   recovery(snapshot: StateSnapshot): string {
-    return recoveryValues(snapshot, this.synced);
+    return recoveryValues(snapshot, this.sources(snapshot));
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -120,7 +140,7 @@ export class DataSync extends Component {
   }
 
   capture(snapshot: StateSnapshot) {
-    return captureEdits(snapshot, this.synced);
+    return captureEdits(snapshot, this.synced, this.sources(snapshot));
   }
 
   cancel(): void {
@@ -250,18 +270,19 @@ export class DataSync extends Component {
           text: updated.text,
           confirm: () => {
             for (const key of updated.confirmed.keys()) edits.delete(key);
-            const pendingNumbers = [...edits.values()].some(
-              (edit) => edit.proposal.origin.literals.length,
-            );
+            const snapshot = this.store?.getSnapshot();
+            if (snapshot) this.remember(this.capture(snapshot));
             for (const [key, baseline] of updated.confirmed) {
-              const origin = changes.get(key)?.baseline.origin;
-              const newerEdit = this.store?.get(pointer(key)) !== baseline.value;
-              this.synced.set(
-                key,
-                (newerEdit || pendingNumbers) && origin?.literals.length
-                  ? { ...baseline, origin }
-                  : baseline,
-              );
+              const local = this.live.get(key) ?? this.synced.get(key);
+              this.synced.set(key, baseline);
+              if (
+                local &&
+                (local.unresolved.length ||
+                  (local.fileKey !== baseline.fileKey &&
+                    (local.literals.length || baseline.literals.length)))
+              )
+                this.live.set(key, local);
+              else this.live.delete(key);
               this.deferred.delete(key);
             }
           },
@@ -347,9 +368,10 @@ export class DataSync extends Component {
         if (next.fileKey !== baseline?.fileKey) this.deferred.add(key);
         continue;
       }
-      if (next.fileKey === baseline?.fileKey && edits.size) continue;
-      if (next.storeKey === baseline?.storeKey) {
-        this.synced.set(key, { ...next, value: local, origin: { ...next.origin, value: local } });
+      if (next.fileKey === baseline?.fileKey) continue;
+      this.remember(edits);
+      if (next.storeKey === baseline?.storeKey && !edits.size) {
+        this.synced.set(key, { ...next, value: local });
         continue;
       }
       this.synced.set(key, next);

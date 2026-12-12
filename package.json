@@ -58,6 +58,7 @@
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.4.0",
     "globals": "^17.6.0",
+    "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
     "jiti": "^2.6.1",
     "jsonc-parser": "^3.3.1",

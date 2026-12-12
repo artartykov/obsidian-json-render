@@ -1,4 +1,4 @@
-import { type Preview, text, options } from '../preview';
+import { type Preview, text, strings, options } from '../preview';
 import type { ToggleGroup } from './toggle-group';
 
 export const ToggleGroupSatori: Preview<typeof ToggleGroup.definition> = (
@@ -7,8 +7,11 @@ export const ToggleGroupSatori: Preview<typeof ToggleGroup.definition> = (
   { bindings },
 ) => {
   const items = options(props.items);
-  const value = bindings.value ? text(props.value) : (items[0]?.value ?? '');
-  const selected = props.type === 'multiple' ? value.split(',').filter(Boolean) : [value];
+  const selected = !bindings.value
+    ? [items[0]?.value]
+    : props.type === 'multiple'
+      ? strings(props.value)
+      : [text(props.value)];
   return (
     <div tw="flex self-start items-center rounded-md">
       {items.map((item, i) => (

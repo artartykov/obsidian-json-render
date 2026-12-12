@@ -33,14 +33,13 @@ export interface DataSource {
 
 export type Owners = Readonly<Record<string, string>>;
 
+interface ParsedValues {
+  values: Record<string, unknown>;
+  preciseValues: Map<string, NumericLiteral[]>;
+}
+
 export type CollectedState =
-  | {
-      ok: true;
-      values: Record<string, unknown>;
-      owners: Owners;
-      preciseValues: Map<string, NumericLiteral[]>;
-    }
-  | { ok: false; errors: string[] };
+  (ParsedValues & { ok: true; owners: Owners }) | { ok: false; errors: string[] };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*?)\r?$/;
 
@@ -186,13 +185,15 @@ export function dataBaseline(value: unknown, literals: NumericLiteral[] = []) {
   const numbers = literals
     .map(({ path, raw }) => JSON.stringify([path, normalizedDecimal(raw)]))
     .sort();
-  return { value, storeKey, fileKey: JSON.stringify([storeKey, numbers]), literals };
+  return {
+    value,
+    storeKey,
+    fileKey: JSON.stringify([storeKey, numbers]),
+    origin: { value, literals },
+  };
 }
 
-export function baselineForKey(
-  data: { values: Record<string, unknown>; preciseValues: Map<string, NumericLiteral[]> },
-  key: string,
-) {
+export function baselineForKey(data: ParsedValues, key: string) {
   return dataBaseline(data.values[key], data.preciseValues.get(key));
 }
 
@@ -201,90 +202,89 @@ export interface DataEdit {
   value: unknown;
 }
 
-interface Candidate {
-  value: unknown;
+function fieldPath(path: JSONPath) {
+  let start = path.length;
+  while (start > 0 && typeof path[start - 1] === 'string') start--;
+  return JSON.stringify(path.slice(start));
+}
+
+interface NumberLocation {
   path: JSONPath;
+  parent: unknown;
 }
 
-function referencePaths(root: unknown) {
-  const paths = new Map<unknown, JSONPath>();
-  function walk(value: unknown, path: JSONPath) {
-    if (value === null || typeof value !== 'object') return;
-    paths.set(value, path);
-    if (Array.isArray(value)) value.forEach((item, i) => walk(item, [...path, i]));
-    else for (const [key, item] of Object.entries(value)) walk(item, [...path, key]);
-  }
-  walk(root, []);
-  return paths;
-}
-
-function proposalNumbers({ baseline, value }: DataEdit) {
-  const literals: NumericLiteral[] = [];
-  const unresolved: JSONPath[] = [];
-  if (!baseline.literals.length || baseline.value === value)
-    return { literals: baseline.literals, unresolved };
-  const originalPaths = referencePaths(baseline.value);
-  const retained = referencePaths(value);
-  const rawByPath = new Map(baseline.literals.map(({ path, raw }) => [JSON.stringify(path), raw]));
-  const rounded = new Set(baseline.literals.map(({ raw }) => Number(raw)));
-  const matches = new Map<string, { raw: string; capacity: number; targets: JSONPath[] }>();
-  function visit(next: unknown, path: JSONPath, candidates: Candidate[]) {
-    const originalPath = originalPaths.get(next);
-    if (originalPath) candidates = [{ value: next, path: originalPath }];
-    if (typeof next === 'number' && rounded.has(next)) {
-      const choices = new Map<string, string>();
-      const origins: string[] = [];
-      for (const candidate of candidates) {
-        if (candidate.value !== next) continue;
-        const origin = JSON.stringify(candidate.path);
-        origins.push(origin);
-        const raw = rawByPath.get(origin) ?? String(next);
-        choices.set(normalizedDecimal(raw), raw);
-      }
-      if (choices.size > 1) unresolved.push(path);
-      else
-        for (const raw of choices.values()) {
-          if (raw === String(next)) continue;
-          const group = JSON.stringify(origins);
-          const match = matches.get(group) ?? {
-            raw,
-            capacity: origins.length,
-            targets: [] as JSONPath[],
-          };
-          match.targets.push(path);
-          matches.set(group, match);
-        }
-    } else if (Array.isArray(next)) {
-      const remaining = candidates.flatMap(({ value, path }) =>
-        Array.isArray(value)
-          ? value.flatMap((item: unknown, i) =>
-              retained.has(item) ? [] : [{ value: item, path: [...path, i] }],
-            )
-          : [],
-      );
-      next.forEach((item, i) =>
-        visit(
-          item,
-          [...path, i],
-          originalPath ? [{ value: item, path: [...originalPath, i] }] : remaining,
-        ),
-      );
-    } else if (isRecord(next)) {
-      for (const [key, item] of Object.entries(next)) {
-        visit(
-          item,
-          [...path, key],
-          candidates.flatMap((c) =>
-            isRecord(c.value) ? [{ value: c.value[key], path: [...c.path, key] }] : [],
-          ),
-        );
-      }
+function numberLocations(root: unknown, rounded: Set<number>) {
+  const groups = new Map<number, NumberLocation[]>();
+  function walk(value: unknown, path: JSONPath, parent: unknown) {
+    if (typeof value === 'number' && rounded.has(value)) {
+      const group = groups.get(value) ?? [];
+      group.push({ path, parent });
+      groups.set(value, group);
+    } else if (Array.isArray(value)) {
+      value.forEach((item, i) => walk(item, [...path, i], value));
+    } else if (isRecord(value)) {
+      for (const [key, item] of Object.entries(value)) walk(item, [...path, key], value);
     }
   }
-  visit(value, [], [{ value: baseline.value, path: [] }]);
-  for (const { raw, capacity, targets } of matches.values()) {
-    if (targets.length > capacity) unresolved.push(...targets);
-    else for (const path of targets) literals.push({ path, raw });
+  walk(root, [], undefined);
+  return groups;
+}
+
+function proposalNumbers({ baseline: { origin }, value }: DataEdit) {
+  const literals: NumericLiteral[] = [];
+  const unresolved: JSONPath[] = [];
+  if (!origin.literals.length || origin.value === value)
+    return { literals: origin.literals, unresolved };
+  const rawByPath = new Map(origin.literals.map(({ path, raw }) => [JSON.stringify(path), raw]));
+  const rounded = new Set(origin.literals.map(({ raw }) => Number(raw)));
+  const originals = numberLocations(origin.value, rounded);
+  for (const [number, targets] of numberLocations(value, rounded)) {
+    const sources = originals.get(number) ?? [];
+    const remaining = new Set(sources);
+    const pending: NumberLocation[] = [];
+    for (const target of targets) {
+      const source = sources.find(
+        (item) => item.parent === target.parent && item.path.at(-1) === target.path.at(-1),
+      );
+      if (!source) {
+        pending.push(target);
+        continue;
+      }
+      remaining.delete(source);
+      const raw = rawByPath.get(JSON.stringify(source.path));
+      if (raw) literals.push({ path: target.path, raw });
+    }
+    if (!pending.length || !remaining.size) continue;
+    const byField = new Map<
+      string,
+      { choices: Map<string, string>; capacity: number; targets: JSONPath[] }
+    >();
+    for (const source of remaining) {
+      const raw = rawByPath.get(JSON.stringify(source.path)) ?? String(number);
+      const field = fieldPath(source.path);
+      const group = byField.get(field) ?? {
+        choices: new Map<string, string>(),
+        capacity: 0,
+        targets: [] as JSONPath[],
+      };
+      group.choices.set(normalizedDecimal(raw), raw);
+      group.capacity++;
+      byField.set(field, group);
+    }
+    for (const { path } of pending) {
+      const group = byField.get(fieldPath(path));
+      if (group) group.targets.push(path);
+      else if ([...remaining].some((source) => rawByPath.has(JSON.stringify(source.path))))
+        unresolved.push(path);
+    }
+    for (const { choices, capacity, targets } of byField.values()) {
+      const [raw] = choices.values();
+      if (choices.size === 1 && raw === String(number)) continue;
+      for (const path of targets) {
+        if (!raw || choices.size !== 1 || targets.length > capacity) unresolved.push(path);
+        else literals.push({ path, raw });
+      }
+    }
   }
   return { literals, unresolved };
 }
@@ -296,7 +296,7 @@ export function matchesBaseline(
   if (!baseline) return false;
   if (value === baseline.value) return true;
   if (storeFingerprint(value) !== baseline.storeKey) return false;
-  if (!baseline.literals.length) return true;
+  if (!baseline.origin.literals.length) return true;
   const { literals, unresolved } = proposalNumbers({ value, baseline });
   return !unresolved.length && dataBaseline(value, literals).fileKey === baseline.fileKey;
 }
@@ -321,13 +321,17 @@ export function recoveryValues(
   const paths: JSONPath[] = [];
   const sources: string[] = [];
   for (const [key, baseline] of synced) {
-    if (!baseline.literals.length) continue;
+    if (!baseline.origin.literals.length) continue;
     const { literals, unresolved } = proposalNumbers({ baseline, value: snapshot[key] });
     json = restoreNumbers(json, key, literals);
     for (const path of unresolved) paths.push([key, ...path]);
     if (unresolved.length)
       sources.push(
-        restoreNumbers(JSON.stringify({ [key]: baseline.value }), key, baseline.literals),
+        restoreNumbers(
+          JSON.stringify({ [key]: baseline.origin.value }),
+          key,
+          baseline.origin.literals,
+        ),
       );
   }
   return sources.length

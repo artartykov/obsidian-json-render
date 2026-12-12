@@ -255,7 +255,12 @@ export class DataSync extends Component {
           text: updated.text,
           confirm: () => {
             for (const [key, baseline] of updated.confirmed) {
-              this.synced.set(key, baseline);
+              const origin = changes.get(key)?.baseline.origin;
+              const newerEdit = this.store?.get(pointer(key)) !== baseline.value;
+              this.synced.set(
+                key,
+                newerEdit && origin?.literals.length ? { ...baseline, origin } : baseline,
+              );
               this.deferred.delete(key);
               edits.delete(key);
             }
@@ -341,7 +346,12 @@ export class DataSync extends Component {
         if (next.fileKey !== baseline?.fileKey) this.deferred.add(key);
         continue;
       }
-      this.synced.set(key, next.storeKey === baseline?.storeKey ? { ...next, value: local } : next);
+      this.synced.set(
+        key,
+        next.storeKey === baseline?.storeKey
+          ? { ...next, value: local, origin: { ...next.origin, value: local } }
+          : next,
+      );
       if (next.storeKey === baseline?.storeKey) continue;
       updates[pointer(key)] = value;
     }

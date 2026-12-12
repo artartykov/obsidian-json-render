@@ -1638,3 +1638,54 @@ test('ambiguous recovery distinguishes a retained overflowing ID from a cleared 
   store.set('/tasks', [{ id: null }, { id: Infinity }]);
   expect(notices[0]?.values).toContain('[{"id":null},{"id":"Infinity"}]');
 });
+
+test('undoing a deletion before confirmation restores the exact ID on the next save', async () => {
+  const { notes, emit, delayNextWrite, remount } = await mount();
+  notes.A = fence('{"tasks":[{"id":9007199254740993}]}');
+  await emit();
+  const original = store.get('/tasks');
+  const resume = delayNextWrite();
+  store.set('/tasks', []);
+  await vi.advanceTimersByTimeAsync(500);
+  store.set('/tasks', original);
+  resume();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notes.A).toContain('[]');
+  await emit();
+  expect(store.get('/tasks')).toEqual(original);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toContain('9007199254740993');
+  expect(notices).toHaveLength(0);
+  await remountAfterHandoffExpires(remount);
+  expect(store.get('/tasks')).toEqual(original);
+});
+
+test('moving and editing a copied row keeps its unique literal for recovery and retry', async () => {
+  const { notes, emit } = await mount();
+  const source = fence('{"tasks":{"todo":[{"id":9007199254740993}],"done":[]}}');
+  notes.A = source;
+  await emit();
+  const row = store.get('/tasks/todo/0') as Record<string, unknown>;
+  store.set('/tasks', { todo: [], done: [{ ...row, checked: true }] });
+  notes.A = fence('{"tasks":null}');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices[0]?.values).toContain('"done":[{"id":9007199254740993,"checked":true}]');
+  notes.A = source;
+  notices[0]!.retry!();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notices).toHaveLength(0);
+  expect(notes.A?.replace(/\s/g, '')).toContain('"done":[{"id":9007199254740993,"checked":true}]');
+});
+
+test('a deleted underflowing ID cannot silently replace a new zero in a different field', async () => {
+  const { notes, emit } = await mount();
+  const original = fence('{"tasks":[{"id":1e-400}]}');
+  notes.A = original;
+  await emit();
+  store.set('/tasks', [{ count: 0 }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(notes.A).toBe(original);
+  expect(notices[0]?.message).toMatch(/conflict.*tasks.*ambiguous/i);
+  expect(notices[0]?.values).toContain('"count":0');
+  expect(notices[0]?.values).toContain('"id":1e-400');
+});

@@ -3,7 +3,8 @@ import type { Radio } from './radio';
 
 export const RadioSatori: Preview<typeof Radio.definition> = (props, _children, { bindings }) => {
   const items = strings(props.options);
-  const selected = bindings.value ? text(props.value) : items[0];
+  const selected = props.value ?? (bindings.value ? undefined : items[0]);
+  const selectedIndex = items.findIndex((item) => item === selected);
   const size = toggleSize(props);
   return (
     <div style={{ gap: 8 }} tw="flex flex-col">
@@ -15,7 +16,7 @@ export const RadioSatori: Preview<typeof Radio.definition> = (props, _children, 
               style={{ width: size, height: size }}
               tw="flex items-center justify-center rounded-full border border-border"
             >
-              {item === selected && (
+              {i === selectedIndex && (
                 <div
                   style={{ width: size / 2, height: size / 2 }}
                   tw="flex rounded-full bg-primary"

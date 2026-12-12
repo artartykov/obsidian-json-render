@@ -1,6 +1,9 @@
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { renderSpec } from '../render/render-spec';
+import { markupItems } from './preview-test';
 import { createRoot } from 'react-dom/client';
 import { afterAll, expect, onTestFinished, test, vi } from 'vitest';
 import { setStateInSource } from '../state/source';
@@ -42,6 +45,21 @@ function mount(
   options = ['Bob', 'Alice'],
   state: Record<string, unknown> = { name: 'Bob' },
 ) {
+  const props = {
+    label: 'Name',
+    name: 'name',
+    placeholder: 'Choose',
+    ...((type === 'Select' || type === 'Radio') && { options }),
+    ...(value !== undefined && { value }),
+  };
+  return mountControl(type, props, state);
+}
+
+function mountControl(
+  type: string,
+  props: Record<string, unknown>,
+  state: Record<string, unknown> = {},
+) {
   const root = createRoot(document.body);
   onTestFinished(() => {
     act(() => root.unmount());
@@ -50,13 +68,6 @@ function mount(
   const write = vi.fn();
   store.subscribe(write);
   const change = vi.fn();
-  const props = {
-    label: 'Name',
-    name: 'name',
-    placeholder: 'Choose',
-    ...((type === 'Select' || type === 'Radio') && { options }),
-    ...(value !== undefined && { value }),
-  };
   const spec: Spec = {
     root: 'field',
     elements: {
@@ -78,7 +89,8 @@ function mount(
           ?.labels?.[0]?.textContent
       : (document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.value ??
         document.querySelector('[role="combobox"]')?.textContent);
-  return { read, store, write, change, render, unmount: () => act(() => root.unmount()) };
+  const preview = () => renderToStaticMarkup(renderSpec(spec, store.getSnapshot(), 688));
+  return { preview, read, store, write, change, render, unmount: () => act(() => root.unmount()) };
 }
 
 async function edit(value: string) {
@@ -218,4 +230,121 @@ test('Select keeps its placeholder when no option matches the bound empty string
   expect(field.read()).toBe('Choose');
   expect(field.write).not.toHaveBeenCalled();
   expect(field.change).not.toHaveBeenCalled();
+});
+
+test.each([
+  { value: 'Alice', expected: 'Alice' },
+  { value: { $state: '/name' }, expected: '' },
+  { value: null, expected: 'Bob' },
+  { value: undefined, expected: 'Bob' },
+])('Radio starts with $expected for $value in both renderers', async ({ value, expected }) => {
+  const options = ['Bob', 'Alice', 'Alice', ''];
+  const field = mount('Radio', value, options, { name: '' });
+  expect(field.read()).toBe(expected);
+  const checked = options.map((_, i) => i === options.indexOf(expected));
+  const radios = document.querySelectorAll<HTMLElement>('[role="radio"]');
+  expect(Array.from(radios, (radio) => radio.getAttribute('aria-checked') === 'true')).toEqual(
+    checked,
+  );
+  const preview = markupItems(field.preview(), 'body > *')[0]!;
+  for (const dot of preview.querySelectorAll('[tw~="bg-primary"]')) dot.replaceWith('●');
+  expect(preview.textContent).toBe(
+    'Name' + options.map((label, i) => (checked[i] ? '●' + label : label)).join(''),
+  );
+  expect(field.change).not.toHaveBeenCalled();
+  const index = expected === 'Bob' ? 1 : 0;
+  await act(async () => {
+    radios[index]!.click();
+  });
+  field.render();
+  expect(field.read()).toBe(options[index]);
+  expect(field.write).not.toHaveBeenCalled();
+  expect(field.change).toHaveBeenCalledTimes(1);
+});
+
+const buttons = ['A', 'B', ''].map((value) => ({ value, label: value || 'Empty' }));
+const selectedButton = () => document.querySelector('button.bg-primary')?.textContent;
+
+test.each([
+  { selected: 'B', expected: 'B' },
+  { selected: { $state: '/choice' }, expected: 'Empty' },
+  { selected: null, expected: 'A' },
+  { selected: undefined, expected: 'A' },
+])('ButtonGroup starts with $expected for $selected', async ({ selected, expected }) => {
+  const field = mountControl('ButtonGroup', { buttons, selected }, { choice: '' });
+  expect(selectedButton()).toBe(expected);
+  expect(
+    markupItems(field.preview(), '[tw~="bg-primary"]').map((item) => item.textContent),
+  ).toEqual([expected]);
+  expect(field.change).not.toHaveBeenCalled();
+  await act(async () => {
+    document.querySelectorAll('button')[expected === 'A' ? 1 : 0]!.click();
+  });
+  field.render();
+  expect(selectedButton()).toBe(expected === 'A' ? 'B' : 'A');
+  expect(field.change).toHaveBeenCalledTimes(1);
+  expect(field.write).not.toHaveBeenCalled();
+});
+
+test('ButtonGroup follows external updates and writes bound selections', async () => {
+  const field = mountControl(
+    'ButtonGroup',
+    { buttons, selected: { $bindState: '/choice' } },
+    { choice: 'A' },
+  );
+  act(() => {
+    field.store.set('/choice', 'B');
+  });
+  expect(selectedButton()).toBe('B');
+  await act(async () => {
+    document.querySelector('button')!.click();
+  });
+  expect(field.store.get('/choice')).toBe('A');
+});
+
+const sliderValue = () => document.querySelector('[role="slider"]')?.getAttribute('aria-valuenow');
+
+async function incrementSlider() {
+  await act(async () => {
+    document
+      .querySelector('[role="slider"]')!
+      .dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+}
+
+test.each([
+  { value: 40, min: 0, expected: 40, position: '40%' },
+  { value: { $state: '/level' }, min: -100, expected: 0, position: '50%' },
+  { value: null, min: -10, expected: -10, position: '0%' },
+  { value: undefined, min: undefined, expected: 0, position: '0%' },
+])('Slider starts at $expected for $value', async ({ value, min, expected, position }) => {
+  const field = mountControl('Slider', { label: 'Level', min, value }, { level: 0 });
+  expect(sliderValue()).toBe(String(expected));
+  expect(document.body.textContent).toBe('Level' + expected);
+  const preview = field.preview();
+  expect(markupItems(preview, '[tw~="text-muted-foreground"]')[0]?.textContent).toBe(
+    String(expected),
+  );
+  expect(markupItems(preview, '[tw~="bg-primary"]')[0]?.getAttribute('style')).toContain(
+    'width:' + position,
+  );
+  expect(markupItems(preview, '[tw~="bg-slider-thumb"]')[0]?.getAttribute('style')).toContain(
+    'left:' + position,
+  );
+  expect(field.change).not.toHaveBeenCalled();
+  await incrementSlider();
+  field.render();
+  expect(sliderValue()).toBe(String(expected + 1));
+  expect(field.write).not.toHaveBeenCalled();
+  expect(field.change).toHaveBeenCalledTimes(1);
+});
+
+test('Slider follows external updates and writes bound edits', async () => {
+  const field = mountControl('Slider', { value: { $bindState: '/level' } }, { level: 10 });
+  act(() => {
+    field.store.set('/level', 40);
+  });
+  expect(sliderValue()).toBe('40');
+  await incrementSlider();
+  expect(field.store.get('/level')).toBe(41);
 });

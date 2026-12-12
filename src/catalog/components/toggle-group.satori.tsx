@@ -7,11 +7,12 @@ export const ToggleGroupSatori: Preview<typeof ToggleGroup.definition> = (
   { bindings },
 ) => {
   const items = options(props.items);
-  const selected = !bindings.value
-    ? [items[0]?.value]
-    : props.type === 'multiple'
-      ? strings(props.value)
-      : [props.value];
+  const selected =
+    !bindings.value && props.value == null
+      ? [items[0]?.value]
+      : props.type === 'multiple'
+        ? strings(props.value)
+        : [props.value];
   return (
     <div tw="flex self-start items-center rounded-md">
       {items.map((item, i) => (

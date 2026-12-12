@@ -27,7 +27,7 @@ export const Radio = defineComponent({
       props.options ?? [],
       props.value,
       bindings?.value,
-      props.options?.[0] ?? '',
+      props.value ?? props.options?.[0] ?? '',
     );
     const validateOn = props.validateOn ?? 'change';
     const hasValidation = !!(bindings?.value && props.checks?.length);

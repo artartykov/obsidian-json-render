@@ -3,7 +3,8 @@ import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { afterEach, expect, test, vi } from 'vitest';
 import { JsonRenderBlock } from './block';
 
-vi.mock('obsidian', () => {
+vi.mock('obsidian', async () => {
+  const { parse } = await import('yaml');
   class Component {
     private cleanup: (() => void)[] = [];
     load() {
@@ -33,6 +34,10 @@ vi.mock('obsidian', () => {
   }
   return {
     MarkdownView: class {},
+    parseYaml: parse,
+    getFrontMatterInfo: (text: string) => ({
+      frontmatter: text.startsWith('---\n') ? text.split('---')[1] : '',
+    }),
     Component,
     MarkdownRenderChild: class extends Component {
       constructor(readonly containerEl: HTMLElement) {
@@ -60,7 +65,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount() {
+async function mount(frontmatter = '') {
   vi.useFakeTimers();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   const source = JSON.stringify({
@@ -70,7 +75,7 @@ async function mount() {
     stateFrom: ['A', 'B'],
   });
   const notes: Record<string, string> = {
-    Source: '~~~json-render\n' + source + '\n~~~',
+    Source: frontmatter + '~~~json-render\n' + source + '\n~~~',
     A: initial,
     B: fence('{}'),
   };
@@ -117,7 +122,8 @@ async function mount() {
   };
   const ctx = {
     sourcePath: 'Source',
-    getSectionInfo: () => (el.isConnected ? { lineStart: 0, lineEnd: 2 } : null),
+    getSectionInfo: () =>
+      el.isConnected ? { lineStart: frontmatter ? 3 : 0, lineEnd: frontmatter ? 5 : 2 } : null,
   } as unknown as MarkdownPostProcessorContext;
   block = new JsonRenderBlock(app, source, el as unknown as HTMLElement, ctx);
   block.load();
@@ -294,3 +300,52 @@ test.each(['/local', '/done'])(
     expect(notes).toEqual(expected);
   },
 );
+
+test('checks source frontmatter even before metadata refresh', async () => {
+  const { notes } = await mount('---\nstateFrom: []\n---\n');
+  store.update({ '/done': true, '/local': true });
+  notes.Source = notes.Source!.replace('stateFrom: []', 'stateFrom: ["[[Missing]]"]');
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test.each(['/local', '/done'])(
+  'keeps the session when unrelated prose changes while saving %s',
+  async (key) => {
+    const { notes, files, beforeWrite } = await mount();
+    const original = store;
+    store.update({ [key]: true });
+    beforeWrite.mockImplementationOnce(async () => {
+      notes.B += '\nProse';
+      files.get('B')!.stat.mtime++;
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store).toBe(original);
+    expect(notes[key === '/local' ? 'Source' : 'A']).toContain('true');
+  },
+);
+
+test('validates every dirty note before the first commit', async () => {
+  const { notes, emit } = await mount();
+  notes.B = fence('{"count":1}');
+  await emit('modify', 'B');
+  store.update({ '/done': true, '/count': 2, '/local': true });
+  notes.B += '\n' + fence('{bad}');
+  const expected = { ...notes };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});
+
+test('rejects all changes in a destination when one key loses its owner', async () => {
+  const { notes, emit, beforeWrite } = await mount();
+  notes.A = initial + '\n' + fence('{"count":1}');
+  await emit();
+  store.update({ '/done': true, '/count': 2, '/local': true });
+  beforeWrite.mockImplementationOnce(async () => {
+    notes.A = initial;
+  });
+  const expected = { ...notes, A: initial };
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(notes).toEqual(expected);
+});

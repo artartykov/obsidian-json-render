@@ -1,4 +1,4 @@
-import { parseLinktext, type App } from 'obsidian';
+import { getFrontMatterInfo, parseYaml, parseLinktext, type App } from 'obsidian';
 
 export type NoteNames = { ok: true; names: string[] } | { ok: false; errors: string[] };
 
@@ -7,6 +7,23 @@ export function propertyStateFrom(app: App, sourcePath: string): NoteNames {
   const value: unknown = file
     ? app.metadataCache.getFileCache(file)?.frontmatter?.stateFrom
     : undefined;
+  return parseProperty(value);
+}
+
+export function sourceStateFrom(text: string): NoteNames {
+  const { frontmatter } = getFrontMatterInfo(text);
+  if (!frontmatter) return { ok: true, names: [] };
+  try {
+    const data: unknown = parseYaml(frontmatter);
+    return parseProperty(
+      data && typeof data === 'object' && 'stateFrom' in data ? data.stateFrom : undefined,
+    );
+  } catch {
+    return { ok: false, errors: ['Invalid frontmatter'] };
+  }
+}
+
+function parseProperty(value: unknown): NoteNames {
   if (value === undefined || value === null) return { ok: true, names: [] };
   if (!Array.isArray(value) || !value.every(isNoteEntry))
     return { ok: false, errors: ['stateFrom property: expected a list of links'] };

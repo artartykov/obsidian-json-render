@@ -15,6 +15,11 @@ export type DataLoad = { ok: true; values: StateSnapshot } | { ok: false; errors
 
 export class DataSync extends Component {
   private invalid = false;
+  private stale = false;
+
+  get needsRecheck(): boolean {
+    return this.stale && !this.invalid;
+  }
   private readonly revisions = new Map<TFile, number>();
   private files: TFile[] = [];
   private resolved: (string | null)[] = [];
@@ -100,12 +105,16 @@ export class DataSync extends Component {
     if (this.invalid) return false;
     if (!this.resolutionMatches()) return this.invalidate();
     for (const [file, mtime] of this.revisions) {
-      if (file !== destination && file.stat.mtime !== mtime) return this.invalidate();
+      if (file !== destination && file.stat.mtime !== mtime) {
+        this.stale = true;
+        return false;
+      }
     }
     return true;
   }
 
   async write(snapshot: StateSnapshot, validateSource: () => Promise<boolean>): Promise<boolean> {
+    this.stale = false;
     this.revisions.clear();
     if (!this.validateOrRestart()) return false;
     const source = this.app.vault.getFileByPath(this.sourcePath);
@@ -136,6 +145,7 @@ export class DataSync extends Component {
           this.synced.set(key, JSON.stringify(value));
         return updated.text;
       });
+      if (this.needsRecheck) return false;
       if (!accepted) return this.invalidate();
       this.revisions.set(file, file.stat.mtime);
     }

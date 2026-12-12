@@ -88,8 +88,10 @@ export class StateWriter extends Component {
     const inline = this.inline.prepare(snapshot, canWrite);
     const write = async () => {
       if (this.invalid || !this.isDirty(snapshot)) return;
-      if (this.data && !(await this.data.write(snapshot, inline.validate))) return;
-      if (canWrite() && this.inline.isDirty(snapshot)) await inline.save();
+      do {
+        if (this.data && !(await this.data.write(snapshot, inline.validate))) continue;
+        if (canWrite() && this.inline.isDirty(snapshot)) await inline.save();
+      } while (this.data?.needsRecheck);
     };
     const pending = (this.pending?.then(write) ?? write()).catch(console.error).finally(() => {
       if (this.pending === pending) this.pending = undefined;

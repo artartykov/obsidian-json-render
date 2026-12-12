@@ -1,11 +1,11 @@
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { findJsonBlocks } from './data-note';
-import { propertyStateFrom } from './state-from';
+import { propertyStateFrom, sourceStateFrom } from './state-from';
 import { setStateInSource } from './source';
 import type { StateSnapshot } from './writer';
 
 export class InlineState {
-  private readonly property: string;
+  private readonly initialStateFromJson: string;
 
   constructor(
     private readonly app: App,
@@ -16,7 +16,7 @@ export class InlineState {
     private readonly externalKeys: ReadonlySet<string>,
     private readonly onWrite: (source: string) => void,
   ) {
-    this.property = JSON.stringify(propertyStateFrom(app, ctx.sourcePath));
+    this.initialStateFromJson = JSON.stringify(propertyStateFrom(app, ctx.sourcePath));
   }
 
   isDirty(snapshot: StateSnapshot): boolean {
@@ -28,6 +28,7 @@ export class InlineState {
     const file = this.app.vault.getFileByPath(this.ctx.sourcePath);
     const matches = (text: string) =>
       section &&
+      JSON.stringify(sourceStateFrom(text)) === this.initialStateFromJson &&
       findJsonBlocks(text, 'json-render').some(
         (block) =>
           block.open === section.lineStart &&
@@ -35,7 +36,8 @@ export class InlineState {
           block.body === this.source,
       );
     const propertyMatches = () =>
-      this.property === JSON.stringify(propertyStateFrom(this.app, this.ctx.sourcePath));
+      this.initialStateFromJson ===
+      JSON.stringify(propertyStateFrom(this.app, this.ctx.sourcePath));
     const validate = async () =>
       !!file && propertyMatches() && !!matches(await this.app.vault.read(file));
     const save = async () => {

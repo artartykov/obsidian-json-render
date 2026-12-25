@@ -1,6 +1,8 @@
 import type { Spec } from '@json-render/core';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import satori, { type SatoriNode } from 'satori';
+import { tailwindConfig } from '../catalog/styles/preview-theme';
 import { expect, test } from 'vitest';
 import { renderSpec } from './render-spec';
 
@@ -151,4 +153,30 @@ test.each(['Dialog', 'Drawer'])('shows the optional %s description only while op
   expect(preview(false, 'Details')).toBe('');
   expect(preview(true, 'Details')).toMatch(/Title.*Details.*Body/);
   expect(preview(true)).toMatch(/Title<\/div><[^>]+>Body/);
+});
+
+test('keeps a centered auto-width Card wide enough for a percentage-sized Sparkline', async () => {
+  const tree = renderSpec(
+    {
+      root: 'card',
+      elements: {
+        card: {
+          type: 'Card',
+          props: { maxWidth: 'sm', centered: true, className: 'w-auto' },
+          children: ['spark'],
+        },
+        spark,
+      },
+    },
+    {},
+    688,
+  );
+  const nodes: SatoriNode[] = [];
+  await satori(<div tw="flex flex-col w-full">{tree}</div>, {
+    width: 688,
+    fonts: [],
+    tailwindConfig,
+    onNodeDetected: (node) => nodes.push(node),
+  });
+  expect(nodes.find((node) => node.type === 'svg')).toMatchObject({ left: 209, width: 270 });
 });

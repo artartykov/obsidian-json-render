@@ -1,11 +1,12 @@
 import { type Preview, text, gap, horizontalInset, satoriClasses } from '../preview';
+import { cn } from '../ui/cn';
 import { gridColumns } from '../grid-columns';
 import type { Grid } from './grid';
 
 const requireColumns = (props: { columns?: unknown; className?: unknown }) => {
   const result = gridColumns(props.columns);
   if (result.error !== undefined) throw new Error(result.error);
-  const override = /(?:^| )grid-cols-([2-6])(?: |$)/.exec(text(props.className));
+  const override = /(?:^| )grid-cols-([2-6])(?: |$)/.exec(cn(text(props.className)));
   return override ? Number(override[1]) : result.columns;
 };
 

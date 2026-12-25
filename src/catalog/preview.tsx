@@ -93,21 +93,17 @@ export const OutlineButton = ({ children }: { children: ReactNode }) => (
 
 export const toggleSize = (props: { size?: unknown }) => (props.size === 'lg' ? 20 : 16);
 
-export const Overlay = ({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) => (
-  <div tw="flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2">
-    <div tw={cn('flex text-lg font-semibold', description ? 'mb-2' : 'mb-4')}>{title}</div>
-    {description && <div tw="flex text-sm text-muted-foreground mb-4">{description}</div>}
-    {children}
-  </div>
-);
+export function Overlay(props: { title?: unknown; description?: unknown }, children: ReactNode[]) {
+  const title = text(props.title);
+  const description = text(props.description);
+  return (
+    <div tw="flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2">
+      <div tw={cn('flex text-lg font-semibold', description ? 'mb-2' : 'mb-4')}>{title}</div>
+      {description && <div tw="flex text-sm text-muted-foreground mb-4">{description}</div>}
+      {children}
+    </div>
+  );
+}
 
 const SATORI_REPLACEMENTS: Record<string, string> = {
   'inline-flex': 'flex',

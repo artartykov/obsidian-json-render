@@ -35,12 +35,12 @@ async function note(name: string, ...blocks: string[]) {
   return path;
 }
 
-function run(...args: string[]) {
+function runRender(...args: string[]) {
   return runCommand('render', ...args);
 }
 
 function runNotes(command: string, ...paths: string[]) {
-  return command === 'render' ? run(...paths, '--out', out) : runCommand(command, ...paths);
+  return command === 'render' ? runRender(...paths, '--out', out) : runCommand(command, ...paths);
 }
 
 async function runCommand(...args: string[]) {
@@ -66,7 +66,7 @@ test('keeps both same-line previews and leaves unambiguous names available', asy
   const first = join(out, 'Board-1.png');
   const second = join(out, 'Board-1_2.png');
   const other = join(out, 'Board-1-1.png');
-  expect(await run(a, b, c, '--out', out)).toEqual({
+  expect(await runRender(a, b, c, '--out', out)).toEqual({
     status: 0,
     stderr: '',
     stdout: `${a}:1: ${first}\n${b}:1: ${second}\n${c}:1: ${other}\n`,
@@ -99,7 +99,7 @@ test.each(['conversion', 'data read', 'write'])('continues after a failed %s', a
     await mkdir(join(out, 'Board-5.png'), { recursive: true });
     cause = 'EISDIR';
   }
-  const result = await run(path, next, '--out', out);
+  const result = await runRender(path, next, '--out', out);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(`${path}:5: `);
   expect(result.stderr).toContain(cause);
@@ -112,7 +112,7 @@ test.each(['conversion', 'data read', 'write'])('continues after a failed %s', a
 test('reports an unavailable output directory without claiming success', async () => {
   const path = await note('Board.md', block('One'));
   await writeFile(out, 'occupied');
-  const result = await run(path, '--out', out);
+  const result = await runRender(path, '--out', out);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(out);
   expect(result.stderr).toContain('EEXIST');
@@ -126,7 +126,7 @@ test('keeps the default output location after missing and empty inputs', async (
   const empty = await note('Empty.md');
   const path = await note('Board.md', block('One'));
   const output = join(root, 'obsidian-json-render', 'Board-1.png');
-  const result = await run(missing, empty, path);
+  const result = await runRender(missing, empty, path);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(`${missing}: cannot read file`);
   expect(result.stderr).toContain(`${empty}: no json-render blocks found`);
@@ -135,7 +135,7 @@ test('keeps the default output location after missing and empty inputs', async (
 });
 
 test('returns usage status when no input is given', async () => {
-  expect((await run()).status).toBe(2);
+  expect((await runRender()).status).toBe(2);
 });
 
 test('disambiguates case variants only when the output filesystem aliases them', async () => {
@@ -146,7 +146,7 @@ test('disambiguates case variants only when the output filesystem aliases them',
   const lower = join(out, 'board-1.png');
   await writeFile(upper, 'old');
   const second = existsSync(lower) ? join(out, 'board-1_2.png') : lower;
-  const result = await run(a, b, '--out', out);
+  const result = await runRender(a, b, '--out', out);
   expect(result.status).toBe(0);
   expect(result.stdout).toBe(`${a}:1: ${upper}\n${b}:1: ${second}\n`);
   await expectPreview(upper, a, 'Upper');
@@ -206,5 +206,16 @@ test.each(['validate', 'render'])(
   async (command) => {
     const path = await note('EmptyHeader.md', '---\n---', block('OK'), '---');
     expect((await runNotes(command, path)).status).toBe(0);
+  },
+);
+
+test.each(['validate', 'render'])(
+  '%s reports invalid YAML even without blocks',
+  async (command) => {
+    const path = await note('NoBlocks.md', '---\nstateFrom: [\n---');
+    const result = await runNotes(command, path);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${path}: Invalid frontmatter YAML`);
+    expect(result.stderr).toContain(`${path}: no json-render blocks found`);
   },
 );

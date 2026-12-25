@@ -168,14 +168,17 @@ function childCycle(elements: Spec['elements']): string[] | undefined {
 
 type StateCheck = 'deferred' | 'inline' | 'complete';
 
+function firstPointerKey(path: string): string {
+  return path.slice(1).split('/')[0]!.replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
 function deferIssue(spec: Spec, issue: SpecIssue, check: StateCheck): boolean {
   if (issue.code !== 'repeat_state_mismatch') return false;
   if (check !== 'inline') return check === 'deferred';
   if (issue.elementKey === undefined) return false;
   const path = spec.elements[issue.elementKey]?.repeat?.statePath;
   if (typeof path !== 'string' || path === '/') return false;
-  const key = path.slice(1).split('/')[0]!.replaceAll('~1', '/').replaceAll('~0', '~');
-  return !Object.prototype.hasOwnProperty.call(spec.state ?? {}, key);
+  return !Object.prototype.hasOwnProperty.call(spec.state ?? {}, firstPointerKey(path));
 }
 
 export function structureErrors(spec: Spec, check: StateCheck = 'complete'): string[] {

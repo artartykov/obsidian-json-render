@@ -10,11 +10,14 @@ const requireColumns = (props: { columns?: unknown; className?: unknown }) => {
   return override ? Number(override[1]) : result.columns;
 };
 
+const gridClasses = (props: { className?: unknown }) =>
+  satoriClasses('flex flex-col', text(props.className), 'w-full');
+
 const gridGap = (props: { gap?: unknown }) => gap[text(props.gap) || 'md'] ?? 12;
 
 export const gridColumnWidth = (props: Record<string, unknown>, width: number) => {
   const columns = requireColumns(props);
-  const available = width - horizontalInset(satoriClasses(text(props.className)));
+  const available = width - horizontalInset(gridClasses(props));
   return Math.max(0, available - gridGap(props) * (columns - 1)) / columns;
 };
 
@@ -25,7 +28,7 @@ export const GridSatori: Preview<typeof Grid.definition> = (props, children) => 
     children.slice(i * columns, (i + 1) * columns),
   );
   return (
-    <div style={{ gap: space }} tw={satoriClasses('flex flex-col w-full', text(props.className))}>
+    <div style={{ gap: space }} tw={gridClasses(props)}>
       {rows.map((row, i) => (
         <div key={i} style={{ gap: space }} tw="flex w-full">
           {Array.from({ length: columns }, (_, j) => (

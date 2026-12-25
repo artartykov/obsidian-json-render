@@ -41,6 +41,14 @@ test('fits a heatmap into the content of a Card', () => {
 
 const spark = { type: 'Sparkline', props: { data: [1, 2, 3], height: 40 } };
 
+const sparklineInCard = (maxWidth: string | null, className: string): Spec => ({
+  root: 'card',
+  elements: {
+    card: { type: 'Card', props: { maxWidth, centered: true, className }, children: ['spark'] },
+    spark,
+  },
+});
+
 test.each([
   ['sm', 688, 270],
   ['md', 688, 334],
@@ -49,23 +57,7 @@ test.each([
   [null, 688, 638],
   ['sm', 250, 200],
 ] as const)('sizes a %s Card within %i pixels', (maxWidth, width, content) => {
-  const markup = renderToStaticMarkup(
-    renderSpec(
-      {
-        root: 'card',
-        elements: {
-          card: {
-            type: 'Card',
-            props: { maxWidth, centered: true, className: 'bg-muted' },
-            children: ['spark'],
-          },
-          spark,
-        },
-      },
-      {},
-      width,
-    ),
-  );
+  const markup = renderToStaticMarkup(renderSpec(sparklineInCard(maxWidth, 'bg-muted'), {}, width));
   expect(markup).toContain(`viewBox="0 0 ${content} 40"`);
   expect(markup).toContain('bg-muted');
   expect(markup).toContain('self-center');
@@ -155,28 +147,39 @@ test.each(['Dialog', 'Drawer'])('shows the optional %s description only while op
   expect(preview(true)).toMatch(/Title<\/div><[^>]+>Body/);
 });
 
-test('keeps a centered auto-width Card wide enough for a percentage-sized Sparkline', async () => {
-  const tree = renderSpec(
-    {
-      root: 'card',
-      elements: {
-        card: {
-          type: 'Card',
-          props: { maxWidth: 'sm', centered: true, className: 'w-auto' },
-          children: ['spark'],
-        },
-        spark,
-      },
-    },
-    {},
-    688,
-  );
+async function svgBounds(spec: Spec, width: number) {
+  const tree = renderSpec(spec, {}, width);
   const nodes: SatoriNode[] = [];
   await satori(<div tw="flex flex-col w-full">{tree}</div>, {
-    width: 688,
+    width,
     fonts: [],
     tailwindConfig,
     onNodeDetected: (node) => nodes.push(node),
   });
-  expect(nodes.find((node) => node.type === 'svg')).toMatchObject({ left: 209, width: 270 });
+  return nodes.filter((node) => node.type === 'svg').map(({ left, width }) => ({ left, width }));
+}
+
+test('keeps a centered auto-width Card wide enough for a percentage-sized Sparkline', async () => {
+  expect(await svgBounds(sparklineInCard('sm', 'w-auto'), 688)).toEqual([
+    { left: 209, width: 270 },
+  ]);
+});
+
+test('keeps both Sparklines visible in a centered auto-width Grid', async () => {
+  const spec = {
+    root: 'grid',
+    elements: {
+      grid: {
+        type: 'Grid',
+        props: { columns: 1, className: 'w-auto self-center @md:grid-cols-2' },
+        children: ['a', 'b'],
+      },
+      a: spark,
+      b: spark,
+    },
+  };
+  expect(await svgBounds(spec, 448)).toEqual([
+    { left: 0, width: 218 },
+    { left: 230, width: 218 },
+  ]);
 });

@@ -10,7 +10,7 @@ import {
   type Spec,
 } from '@json-render/core';
 import type { ReactNode } from 'react';
-import { CARD_INSET } from '../catalog/components/card.satori';
+import { cardContentWidth } from '../catalog/components/card.satori';
 import { gridColumnWidth } from '../catalog/components/grid.satori';
 import { resolvedPropError } from '../catalog/resolved-props';
 import { previews } from '../catalog/previews';
@@ -29,7 +29,7 @@ const OVERLAYS = new Set(['Dialog', 'Drawer']);
 const CONTENT_WIDTH: Partial<
   Record<string, (props: Record<string, unknown>, width: number) => number>
 > = {
-  Card: (_props, width) => width - CARD_INSET,
+  Card: cardContentWidth,
   Grid: gridColumnWidth,
 };
 

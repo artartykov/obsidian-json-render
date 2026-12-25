@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from 'react';
 import { CARD_INSET } from '../catalog/components/card.satori';
 import { gridColumnWidth } from '../catalog/components/grid.satori';
+import { resolvedPropError } from '../catalog/resolved-props';
 import { previews } from '../catalog/previews';
 import type { PreviewContext } from '../catalog/preview';
 
@@ -47,6 +48,8 @@ export function renderSpec(
     if (!evaluateVisibility(container, scope)) return null;
     const bindings = resolveBindings(element.props ?? {}, scope) ?? {};
     const props = resolveElementProps(element.props ?? {}, scope);
+    const error = resolvedPropError(key, element.type, props);
+    if (error) throw new Error(error);
     if (typeof props.className === 'string')
       props.className = previewClasses(props.className, rootWidth);
     if (OVERLAYS.has(element.type)) {

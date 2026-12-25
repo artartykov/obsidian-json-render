@@ -1,3 +1,4 @@
+import { parseSpec } from '../spec';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { act } from 'react';
@@ -60,6 +61,23 @@ function mountControl(
   props: Record<string, unknown>,
   state: Record<string, unknown> = {},
 ) {
+  const spec: Spec = {
+    root: 'field',
+    elements: {
+      field: { type, props, children: [], on: { change: { action: 'changed' } } },
+    },
+  };
+  const mounted = mountSpec(spec, state);
+  const read = () =>
+    type === 'Radio'
+      ? document.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')
+          ?.labels?.[0]?.textContent
+      : (document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.value ??
+        document.querySelector('[role="combobox"]')?.textContent);
+  return { ...mounted, read };
+}
+
+function mountSpec(spec: Spec, state = spec.state ?? {}) {
   const root = createRoot(document.body);
   onTestFinished(() => {
     act(() => root.unmount());
@@ -68,12 +86,6 @@ function mountControl(
   const write = vi.fn();
   store.subscribe(write);
   const change = vi.fn();
-  const spec: Spec = {
-    root: 'field',
-    elements: {
-      field: { type, props, children: [], on: { change: { action: 'changed' } } },
-    },
-  };
   const render = () =>
     act(() => {
       root.render(
@@ -83,14 +95,8 @@ function mountControl(
       );
     });
   render();
-  const read = () =>
-    type === 'Radio'
-      ? document.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')
-          ?.labels?.[0]?.textContent
-      : (document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.value ??
-        document.querySelector('[role="combobox"]')?.textContent);
   const preview = () => renderToStaticMarkup(renderSpec(spec, store.getSnapshot(), 688));
-  return { preview, read, store, write, change, render, unmount: () => act(() => root.unmount()) };
+  return { preview, store, write, change, render, unmount: () => act(() => root.unmount()) };
 }
 
 async function edit(value: string) {
@@ -347,4 +353,71 @@ test('Slider follows external updates and writes bound edits', async () => {
   expect(sliderValue()).toBe('40');
   await incrementSlider();
   expect(field.store.get('/level')).toBe(41);
+});
+
+function mountParsed(source: object) {
+  const result = parseSpec(JSON.stringify(source));
+  if (!result.ok) throw new Error(result.errors.join('\n'));
+  return mountSpec(result.spec).store;
+}
+
+test('Select reports invalid refreshes and local edits and recovers in place', () => {
+  const store = mountParsed({
+    root: 'choice',
+    state: { options: ['A'] },
+    elements: {
+      choice: {
+        type: 'Select',
+        props: {
+          name: 'choice',
+          label: 'Choice',
+          options: { $state: '/options' },
+          value: { $bindState: '/unset' },
+        },
+      },
+    },
+  });
+  const alert = () => document.querySelector('[role="alert"]')?.textContent;
+  expect(document.querySelector('[role="combobox"]')).toBeTruthy();
+  act(() => store.update({ '/options': 'bad' }));
+  expect(alert()).toContain('elements.choice.props.options');
+  act(() => store.update({ '/options': ['B'] }));
+  expect(document.querySelector('[role="combobox"]')).toBeTruthy();
+  act(() => store.set('/options', 'bad'));
+  expect(alert()).toContain('elements.choice.props.options');
+});
+
+test('repeated checkboxes resolve labels and write to the selected item', async () => {
+  const store = mountParsed({
+    root: 'list',
+    state: {
+      tasks: [
+        { title: 'First', done: true },
+        { title: 'Second', done: false },
+      ],
+    },
+    elements: {
+      list: { type: 'Stack', props: {}, repeat: { statePath: '/tasks' }, children: ['task'] },
+      task: {
+        type: 'Checkbox',
+        props: {
+          name: 'task',
+          checked: { $bindItem: 'done' },
+          label: {
+            $cond: { $index: true, eq: 0 },
+            $then: { $item: 'title' },
+            $else: { $template: 'Task ${title}' },
+          },
+        },
+      },
+    },
+  });
+  expect(document.body.textContent).toContain('First');
+  expect(document.body.textContent).toContain('Task Second');
+  const boxes = document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]');
+  expect(boxes[0]?.getAttribute('aria-checked')).toBe('true');
+  expect(boxes[1]?.getAttribute('aria-checked')).toBe('false');
+  await act(async () => boxes[1]!.click());
+  expect(store.get('/tasks/1/done')).toBe(true);
+  expect(store.get('/tasks/0/done')).toBe(true);
 });

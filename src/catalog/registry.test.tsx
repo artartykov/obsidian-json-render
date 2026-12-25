@@ -1,3 +1,4 @@
+import { invalidResolvedProps } from './invalid-props.fixture';
 import { hasBackground, markupItems } from './preview-test';
 import { createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
@@ -34,6 +35,12 @@ const form = (state: Record<string, unknown>) => ({
 });
 
 describe('registry', () => {
+  test.each(invalidResolvedProps)('reports invalid resolved $type props', ({ spec, path }) => {
+    const html = render(spec);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('elements.field.props.' + path);
+  });
+
   test('shows bound values from the spec state', () => {
     const html = render(form({ name: 'Write docs', done: true }));
     expect(html).toContain('value="Write docs"');

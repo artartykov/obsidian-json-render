@@ -45,9 +45,16 @@ function validateAction(entry: unknown, path: string, errors: string[]) {
   for (const key of ['confirm', 'preventDefault', 'onSuccess', 'onError'] as const) {
     const value = entry[key];
     if (value === undefined) continue;
-    if ((key === 'onSuccess' || key === 'onError') && isRecord(value) && 'action' in value) {
-      validateAction(value, path + '.' + key, errors);
-      continue;
+    if ((key === 'onSuccess' || key === 'onError') && isRecord(value)) {
+      const [handler, extra] = ['action', 'set', 'navigate'].filter((name) => name in value);
+      if (extra) {
+        errors.push(path + '.' + key + '.' + extra + ': expected a single handler');
+        continue;
+      }
+      if (handler === 'action') {
+        validateAction(value, path + '.' + key, errors);
+        continue;
+      }
     }
     const result = ActionBindingSchema.shape[key].safeParse(value);
     if (!result.success) {

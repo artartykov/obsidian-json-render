@@ -330,6 +330,10 @@ test.each([
   [{ on: { press: { ...validate, confirm: {} } } }, 'on.press.confirm.message'],
   [{ watch: { '/x': { ...validate, confirm: {} } } }, 'watch./x.confirm.message'],
   [{ on: { press: { ...validate, onSuccess: { action: 'bad' } } } }, 'on.press.onSuccess.action'],
+  [
+    { on: { press: { ...validate, onSuccess: { ...validate, set: null } } } },
+    'on.press.onSuccess.set',
+  ],
   [{ watch: 'invalid' }, 'watch'],
   [{ on: [] }, 'on'],
   [{ on: { typo: validate } }, 'on.typo'],

@@ -119,7 +119,7 @@ function elementErrors(candidate: unknown): string[] {
 function validateCheckNames(value: unknown, path: string, errors: string[]) {
   function validateName(name: unknown, field: string) {
     if (isRecord(name) && typeof name.$template === 'string') {
-      if (name.$template.includes('${')) return;
+      if (/\$\{[^}]+\}/.test(name.$template)) return;
       name = name.$template;
     }
     if (!checkNameSchema.safeParse(name).success)

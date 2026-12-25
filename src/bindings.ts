@@ -50,7 +50,7 @@ function validateAction(entry: unknown, path: string, errors: string[]) {
   }
   function checkPath(value: unknown, field: string) {
     if (isRecord(value) && typeof value.$template === 'string') {
-      if (value.$template.startsWith('${')) return;
+      if (/^\$\{[^}]+\}/.test(value.$template)) return;
       value = value.$template;
     }
     if (typeof value !== 'string' || !value.startsWith('/'))
@@ -62,12 +62,16 @@ function validateAction(entry: unknown, path: string, errors: string[]) {
     visitKnownValues(params.clearStatePath, prefix + '.clearStatePath', checkPath);
   if ((action === 'pushState' || action === 'setState') && !('value' in params))
     errors.push(prefix + '.value: required');
-  if (action === 'removeState')
-    visitKnownValues(params.index, prefix + '.index', (index, field) => {
+  if (action === 'removeState') {
+    const fieldPath = prefix + '.index';
+    if (isRecord(params.index) && '$item' in params.index)
+      errors.push(fieldPath + ': $item resolves to a path, expected an index');
+    visitKnownValues(params.index, fieldPath, (index, field) => {
       if (isRecord(index) && index.$index === true) return;
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0)
         errors.push(field + ': expected a non-negative integer');
     });
+  }
   for (const [name, value] of Object.entries(params))
     containsExpression(value, prefix + '.' + name, errors);
 }

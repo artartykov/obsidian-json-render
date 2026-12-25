@@ -354,6 +354,8 @@ test.each([
   ['removeState', { statePath: '/x' }, 'params.index'],
   ['removeState', { statePath: '/x', index: -1 }, 'params.index'],
   ['removeState', { statePath: '/x', index: { $template: '0' } }, 'params.index'],
+  ['removeState', { statePath: '/x', index: { $item: 'index' } }, 'params.index'],
+  ['validateForm', { statePath: { $template: '${}' } }, 'params.statePath'],
   ['validateForm', { statePath: { $index: true } }, 'params.statePath'],
   [
     'validateForm',
@@ -385,11 +387,14 @@ test.each([undefined, { other: { $state: '/password' } }])(
 
 test('preserves the guide todo actions and project watcher', () => {
   const guide = readFileSync('docs/guide.template.md', 'utf8');
-  const todo = guide
-    .split('## Events and actions')[1]!
-    .split('```json-render\n')[1]!
-    .split('```')[0]!;
-  const watcher = guide.split('## Watchers')[1]!.split('```json\n')[1]!.split('```')[0]!;
+  function example(heading: string, language: string) {
+    const section = guide.split('## ' + heading + '\n')[1]?.split('\n## ')[0];
+    const body = section?.split('```' + language + '\n')[1]?.split('\n```')[0];
+    if (!body) throw new Error('Missing ' + language + ' example in ' + heading);
+    return body;
+  }
+  const todo = example('Events and actions', 'json-render');
+  const watcher = example('Watchers', 'json');
   for (const source of [todo, '{"root":"project","elements":{"project":' + watcher + '}}']) {
     expect(parseSpec(source)).toMatchObject({ ok: true, spec: JSON.parse(source) as unknown });
   }

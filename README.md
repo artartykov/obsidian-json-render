@@ -2,6 +2,10 @@
 
 Render JSON as interactive UI components in Obsidian
 
+## Popup appearance
+
+Menus, popovers, tooltips, dialogs and drawers inherit Obsidian’s interface fonts and theme variables from the document `body`. CSS overrides scoped to a note apply only inside that note. To customize popups, set the variables on `body`.
+
 ## Validating notes
 
 The `obsidian-json-render` npm package checks `json-render` blocks without Obsidian, the same way the plugin does:

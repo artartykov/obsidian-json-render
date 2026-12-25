@@ -615,3 +615,174 @@ test('default and explicit change validate immediately while submit waits', asyn
     'One',
   ]);
 }, 20000);
+
+async function openPopup(spec: Spec) {
+  const { page } = await openCatalog();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setContent(`<style>
+    body {
+      --menu-background: navy; --menu-padding: 7px; --menu-radius: 11px;
+      --menu-border-color: red; --menu-border-width: 3px; --menu-shadow: 1px 2px black;
+      --background-modifier-hover: teal; --layer-menu: 165; --layer-popover: 130;
+      --modal-background: beige; --modal-radius: 13px; --modal-border-width: 2px;
+      --modal-border-color: green; --modal-shadow: 2px 3px black;
+      --background-modifier-cover: gray; --layer-modal: 150;
+      --background-modifier-message: black; --tooltip-color: white; --layer-tooltip: 170;
+    }
+    article { --menu-background: red; --modal-background: red; --background-modifier-message: red; --layer-menu: 1 }
+  </style><article></article><aside class="json-render-portals">
+    <template shadowrootmode="open"><div class="json-render-root"></div></template>
+  </aside>`);
+  await page.evaluate(
+    ({ spec, css }) => {
+      const sheet = fixture.styleSheet(css);
+      const portal = document.querySelector('aside')!.shadowRoot!;
+      portal.adoptedStyleSheets = [sheet];
+      const container = portal.querySelector('div');
+      const note = document.querySelector('article')!;
+      fixture.mount(spec, note, container);
+      note.shadowRoot!.adoptedStyleSheets = [sheet];
+    },
+    { spec, css },
+  );
+  return page;
+}
+
+function popupStyle(locator: Locator) {
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderWidth: style.borderWidth,
+      borderTopLeftRadius: style.borderTopLeftRadius,
+      boxShadow: style.boxShadow,
+      color: style.color,
+      fill: style.fill,
+      padding: style.padding,
+      zIndex: style.zIndex,
+    };
+  });
+}
+
+test('popup layers use body menu styles for dropdowns and popovers', async () => {
+  const page = await openPopup({
+    root: 'stack',
+    elements: {
+      stack: { type: 'Stack', props: {}, children: ['menu', 'info'] },
+      menu: {
+        type: 'DropdownMenu',
+        props: { label: 'Actions', items: [{ label: 'Save', value: 'save' }] },
+      },
+      info: { type: 'Popover', props: { trigger: 'Info', content: 'Details' } },
+    },
+  });
+  await page.getByText('Actions').click();
+  const surface = {
+    backgroundColor: 'rgb(0, 0, 128)',
+    borderColor: 'rgb(255, 0, 0)',
+    borderWidth: '3px',
+    borderTopLeftRadius: '11px',
+    boxShadow: 'rgb(0, 0, 0) 1px 2px 0px 0px',
+    padding: '7px',
+  };
+  expect(await popupStyle(page.getByRole('menu'))).toMatchObject({ ...surface, zIndex: '165' });
+  await page.addStyleTag({
+    content: 'body { --layer-menu: 175; --menu-background: green }',
+  });
+  expect(await popupStyle(page.getByRole('menu').locator('..'))).toMatchObject({ zIndex: '175' });
+  expect(await popupStyle(page.getByRole('menu'))).toMatchObject({
+    backgroundColor: 'rgb(0, 128, 0)',
+  });
+  const item = page.getByRole('menuitem');
+  await item.hover();
+  await expect.poll(() => popupStyle(item)).toMatchObject({ backgroundColor: 'rgb(0, 128, 128)' });
+  await item.click();
+  await page.getByText('Info').click();
+  expect(await popupStyle(page.getByRole('dialog'))).toMatchObject({
+    ...surface,
+    backgroundColor: 'rgb(0, 128, 0)',
+    zIndex: '130',
+  });
+}, 25000);
+
+test.each(['Dialog', 'Drawer'])(
+  'popup layers keep a Select usable over a %s',
+  async (type) => {
+    const page = await openPopup({
+      root: 'modal',
+      state: { open: true },
+      elements: {
+        modal: {
+          type,
+          props: { title: 'Preferences', description: 'Choose', openPath: '/open' },
+          children: ['choice'],
+        },
+        choice: {
+          type: 'Select',
+          props: { label: 'Color', name: 'color', options: ['Blue', 'Green'] },
+        },
+      },
+    });
+    const modal = page.getByRole('dialog');
+    const backdrop = page.locator('[data-slot$="-overlay"]');
+    expect(await popupStyle(modal)).toMatchObject({
+      backgroundColor: 'rgb(245, 245, 220)',
+      borderColor: 'rgb(0, 128, 0)',
+      borderWidth: '2px',
+      borderTopLeftRadius: '13px',
+      boxShadow: 'rgb(0, 0, 0) 2px 3px 0px 0px',
+      zIndex: '150',
+    });
+    expect(await popupStyle(backdrop)).toMatchObject({
+      backgroundColor: 'rgb(128, 128, 128)',
+      zIndex: '150',
+    });
+    if (type === 'Drawer')
+      expect(await modal.evaluate((el) => el.getBoundingClientRect().bottom)).toBe(1600);
+    const trigger = page.getByRole('combobox');
+    await trigger.click();
+    const list = page.getByRole('listbox');
+    expect(await popupStyle(list)).toMatchObject({
+      backgroundColor: 'rgb(0, 0, 128)',
+      borderTopLeftRadius: '11px',
+      zIndex: '165',
+    });
+    await page.getByRole('option', { name: 'Green' }).click();
+    await list.waitFor({ state: 'hidden' });
+    expect(await trigger.textContent()).toContain('Green');
+    await page.keyboard.press('Escape');
+    await modal.waitFor({ state: 'hidden' });
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).pointerEvents))
+      .toBe('auto');
+  },
+  25000,
+);
+
+test('popup layers use message and tooltip colors for the tooltip and arrow', async () => {
+  const page = await openPopup({
+    root: 'help',
+    elements: { help: { type: 'Tooltip', props: { text: 'Hover', content: 'Details' } } },
+  });
+  await page.getByText('Hover').hover();
+  const tooltip = page.locator('[data-slot="tooltip-content"]');
+  const arrow = tooltip.locator('svg').first();
+  expect(await popupStyle(tooltip)).toMatchObject({
+    backgroundColor: 'rgb(0, 0, 0)',
+    color: 'rgb(255, 255, 255)',
+    zIndex: '170',
+  });
+  expect(await popupStyle(arrow)).toMatchObject({ fill: 'rgb(0, 0, 0)' });
+  await page.addStyleTag({
+    content:
+      'body { --background-modifier-message: #232323; --tooltip-color: #fafafa; --layer-tooltip: 180 }',
+  });
+  expect(await popupStyle(tooltip)).toMatchObject({
+    backgroundColor: 'rgb(35, 35, 35)',
+    color: 'rgb(250, 250, 250)',
+    zIndex: '180',
+  });
+  expect(await popupStyle(tooltip.locator('..'))).toMatchObject({ zIndex: '180' });
+  expect(await popupStyle(arrow)).toMatchObject({ fill: 'rgb(35, 35, 35)' });
+}, 25000);

@@ -1,7 +1,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { collectState, readDataNote, type DataSource } from '../state/data-note';
+import { parseSpec, type ParseResult } from '../spec';
+import { collectState, readDataNote, type DataSource, type JsonBlock } from '../state/data-note';
 import { isRecord } from '../utils/is-record';
 
 export type NoteState =
@@ -9,7 +10,7 @@ export type NoteState =
 
 type NoteNames = { ok: true; names: string[] } | { ok: false; errors: string[] };
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER = /^---\r?\n((?:[^\n]*\n)*?)---[ \t]*(?:\r?\n|$)/;
 
 export function propertyStateFrom(text: string): NoteNames {
   const yaml = FRONTMATTER.exec(text)?.[1];
@@ -25,6 +26,17 @@ export function propertyStateFrom(text: string): NoteNames {
   if (!Array.isArray(value) || !value.every(isNoteEntry))
     return { ok: false, errors: ['stateFrom property: expected a list of links'] };
   return { ok: true, names: value.map(linkPath) };
+}
+
+export function parseNoteBlock(block: JsonBlock, property: NoteNames): ParseResult {
+  const result = parseSpec(block.body, block.open + 2);
+  if (!property.ok || !result.ok) {
+    return {
+      ok: false,
+      errors: [...(property.ok ? [] : property.errors), ...(result.ok ? [] : result.errors)],
+    };
+  }
+  return { ...result, stateFrom: [...property.names, ...result.stateFrom.map(linkPath)] };
 }
 
 export function linkPath(entry: string): string {

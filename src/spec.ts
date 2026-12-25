@@ -36,7 +36,7 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
   const cycle = childCycle(spec.elements);
   if (cycle) return { ok: false, errors: [`Cyclic child reference: ${cycle.join(' → ')}`] };
 
-  const issues = structureErrors(spec, (issue) => issue.code === 'repeat_state_mismatch');
+  const issues = structureErrors(spec, 'deferred');
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
 
@@ -166,8 +166,20 @@ function childCycle(elements: Spec['elements']): string[] | undefined {
   return undefined;
 }
 
-export function structureErrors(spec: Spec, defer?: (issue: SpecIssue) => boolean): string[] {
+type StateCheck = 'deferred' | 'inline' | 'complete';
+
+function deferIssue(spec: Spec, issue: SpecIssue, check: StateCheck): boolean {
+  if (issue.code !== 'repeat_state_mismatch') return false;
+  if (check !== 'inline') return check === 'deferred';
+  if (issue.elementKey === undefined) return false;
+  const path = spec.elements[issue.elementKey]?.repeat?.statePath;
+  if (typeof path !== 'string' || path === '/') return false;
+  const key = path.slice(1).split('/')[0]!.replaceAll('~1', '/').replaceAll('~0', '~');
+  return !Object.prototype.hasOwnProperty.call(spec.state ?? {}, key);
+}
+
+export function structureErrors(spec: Spec, check: StateCheck = 'complete'): string[] {
   return validateSpec(spec)
-    .issues.filter((issue) => issue.severity === 'error' && !defer?.(issue))
+    .issues.filter((issue) => issue.severity === 'error' && !deferIssue(spec, issue, check))
     .map((issue) => issue.message);
 }

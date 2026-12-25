@@ -39,6 +39,10 @@ function run(...args: string[]) {
   return runCommand('render', ...args);
 }
 
+function runNotes(command: string, ...paths: string[]) {
+  return command === 'render' ? run(...paths, '--out', out) : runCommand(command, ...paths);
+}
+
 async function runCommand(...args: string[]) {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
@@ -166,15 +170,16 @@ test('validate reports the block line and invalid action', async () => {
 test.each(['validate', 'render'])(
   '%s reports invalid declarations and continues the batch',
   async (command) => {
-    const yaml = await note('Yaml.md', '---\nstateFrom: [\n---', block('Bad'));
+    const yaml = await note('Yaml.md', '---\nstateFrom: [\n---', block('Bad', []), block('Bad'));
     const scalar = await note('Scalar.md', '---\nstateFrom: Data\n---', block('Bad'));
     const entry = await note('Entry.md', '---\nstateFrom: [42]\n---', block('Bad'));
     const blocks = await note('Blocks.md', block('Empty', []), block('Blank', [' ']), block('OK'));
     const next = await note('Next.md', block('Next'));
-    const options = command === 'render' ? ['--out', out] : [];
-    const result = await runCommand(command, yaml, scalar, entry, blocks, next, ...options);
+    const result = await runNotes(command, yaml, scalar, entry, blocks, next);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`${yaml}:5: Invalid frontmatter YAML`);
+    expect(result.stderr).toContain(`${yaml}:5: stateFrom: expected an array of note names`);
+    expect(result.stderr).toContain(`${yaml}:9: Invalid frontmatter YAML`);
     for (const path of [scalar, entry]) {
       expect(result.stderr).toContain(`${path}:5: stateFrom property: expected a list of links`);
     }
@@ -193,6 +198,13 @@ test.each(['validate', 'render'])(
 test.each(['validate', 'render'])('%s accepts a valid wikilink', async (command) => {
   await note('Data.md', '~~~json\n{"todos":[]}\n~~~');
   const path = await note('Valid.md', '---\nstateFrom: ["[[Data]]"]\n---', block('OK'));
-  const options = command === 'render' ? ['--out', out] : [];
-  expect((await runCommand(command, path, ...options)).status).toBe(0);
+  expect((await runNotes(command, path)).status).toBe(0);
 });
+
+test.each(['validate', 'render'])(
+  '%s ends empty frontmatter before a later rule',
+  async (command) => {
+    const path = await note('EmptyHeader.md', '---\n---', block('OK'), '---');
+    expect((await runNotes(command, path)).status).toBe(0);
+  },
+);

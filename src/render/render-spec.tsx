@@ -10,11 +10,11 @@ import {
   type Spec,
 } from '@json-render/core';
 import type { ReactNode } from 'react';
-import { CARD_INSET } from '../catalog/components/card.satori';
+import { cardContentWidth } from '../catalog/components/card.satori';
 import { gridColumnWidth } from '../catalog/components/grid.satori';
 import { resolvedPropError } from '../catalog/resolved-props';
 import { previews } from '../catalog/previews';
-import type { PreviewContext } from '../catalog/preview';
+import { overlayInset, type PreviewContext } from '../catalog/preview';
 
 type LoosePreview = (
   props: Record<string, unknown>,
@@ -29,7 +29,7 @@ const OVERLAYS = new Set(['Dialog', 'Drawer']);
 const CONTENT_WIDTH: Partial<
   Record<string, (props: Record<string, unknown>, width: number) => number>
 > = {
-  Card: (_props, width) => width - CARD_INSET,
+  Card: cardContentWidth,
   Grid: gridColumnWidth,
 };
 
@@ -52,17 +52,24 @@ export function renderSpec(
     if (error) throw new Error(error);
     if (typeof props.className === 'string')
       props.className = previewClasses(props.className, rootWidth);
+    let contentWidth = CONTENT_WIDTH[element.type]?.(props, width) ?? width;
+    if (
+      (element.type === 'Card' || element.type === 'Grid') &&
+      typeof props.className === 'string' &&
+      props.className.split(' ').includes('hidden')
+    )
+      return null;
     if (OVERLAYS.has(element.type)) {
       const openPath = typeof props.openPath === 'string' ? props.openPath : null;
       if (!openPath || getByPath(state, openPath) !== true) return null;
+      contentWidth -= overlayInset;
     }
-    const childWidth = Math.max(0, CONTENT_WIDTH[element.type]?.(props, width) ?? width);
     const children = renderChildren(
       element.children ?? [],
       element.repeat,
       itemFilter,
       scope,
-      childWidth,
+      Math.max(0, contentWidth),
     );
     const preview = previewByType[element.type];
     return preview ? (

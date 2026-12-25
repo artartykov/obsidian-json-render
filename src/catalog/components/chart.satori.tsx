@@ -346,15 +346,17 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
   );
 
   if (type === 'pie') {
-    const layout = pieLayout(labels, values[0] ?? [], height, height, donut);
+    const size = Math.min(width, height);
+    if (size <= 0) return null;
+    const layout = pieLayout(labels, values[0] ?? [], size, size, donut);
     const centerLabel = donutCaption(inputs);
     const total = formatValue(layout.total, 'en-US');
     const center = donut && layout.total > 0 ? donutCenter(layout.hole, total, centerLabel) : null;
     return (
       <div tw="flex flex-col w-full">
-        <div style={{ height }} tw="flex w-full justify-center">
-          <div style={{ width: height, height, position: 'relative' }} tw="flex">
-            <svg width={height} height={height} viewBox={`0 0 ${height} ${height}`}>
+        <div style={{ height: size }} tw="flex w-full justify-center">
+          <div style={{ width: size, height: size, position: 'relative' }} tw="flex">
+            <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
               {layout.slices.map((slice, i) => (
                 <path
                   key={i}
@@ -367,7 +369,7 @@ export const ChartSatori: Preview<typeof Chart.definition> = (props, _children, 
             </svg>
             {center && (
               <div
-                style={{ position: 'absolute', left: 0, top: 0, width: height, height }}
+                style={{ position: 'absolute', left: 0, top: 0, width: size, height: size }}
                 tw="flex flex-col items-center justify-center"
               >
                 <span style={{ fontSize: center.fontSize, lineHeight: 1.4 }} tw="font-semibold">

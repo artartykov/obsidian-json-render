@@ -100,12 +100,20 @@ export const OutlineButton = ({ children }: { children: ReactNode }) => (
 export const toggleSize = (props: { size?: unknown }) =>
   checkboxSize * (props.size === 'lg' ? 1.25 : 1);
 
-export const Overlay = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div tw="flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2">
-    <div tw="flex text-lg font-semibold mb-4">{title}</div>
-    {children}
-  </div>
-);
+const overlayClasses = 'flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2';
+export const overlayInset = horizontalInset(overlayClasses);
+
+export function Overlay(props: { title?: unknown; description?: unknown }, children: ReactNode[]) {
+  const title = text(props.title);
+  const description = text(props.description);
+  return (
+    <div tw={overlayClasses}>
+      <div tw={cn('flex text-lg font-semibold', description ? 'mb-2' : 'mb-4')}>{title}</div>
+      {description && <div tw="flex text-sm text-muted-foreground mb-4">{description}</div>}
+      {children}
+    </div>
+  );
+}
 
 const SATORI_REPLACEMENTS: Record<string, string> = {
   'inline-flex': 'flex',
@@ -124,4 +132,24 @@ export function satoriClasses(...classes: string[]): string {
     .filter((name) => name !== '' && !SATORI_UNSUPPORTED.test(name))
     .map((name) => SATORI_REPLACEMENTS[name] ?? name)
     .join(' ');
+}
+
+export function horizontalInset(classes: string) {
+  let left = 0;
+  let right = 0;
+  let borderLeft = 0;
+  let borderRight = 0;
+  for (const token of classes.split(' ')) {
+    const padding = /^p([xlr]?)-(\d+)$/.exec(token);
+    if (padding) {
+      if (padding[1] !== 'r') left = Number(padding[2]) * 4;
+      if (padding[1] !== 'l') right = Number(padding[2]) * 4;
+    }
+    const border = /^border(?:-([lr]))?(?:-(\d+))?$/.exec(token);
+    if (border) {
+      if (border[1] !== 'r') borderLeft = Number(border[2] ?? 1);
+      if (border[1] !== 'l') borderRight = Number(border[2] ?? 1);
+    }
+  }
+  return left + right + borderLeft + borderRight;
 }

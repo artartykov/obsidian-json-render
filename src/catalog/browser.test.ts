@@ -621,7 +621,7 @@ async function openPopup(spec: Spec) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setContent(`<style>
     body {
-      --menu-background: navy; --menu-padding: 7px; --menu-radius: 11px;
+      --menu-background: navy; --menu-corner-shape: superellipse(1.33); --menu-padding: 7px; --menu-radius: 11px;
       --menu-border-color: red; --menu-border-width: 3px; --menu-shadow: 1px 2px black;
       --background-modifier-hover: teal; --layer-menu: 165; --layer-popover: 130;
       --modal-background: beige; --modal-radius: 13px; --modal-border-width: 2px;
@@ -687,6 +687,12 @@ test('popup layers use body menu styles for dropdowns and popovers', async () =>
     padding: '7px',
   };
   expect(await popupStyle(page.getByRole('menu'))).toMatchObject({ ...surface, zIndex: '165' });
+  if (await page.evaluate(() => CSS.supports('corner-shape', 'bevel'))) {
+    const shape = await page
+      .getByRole('menu')
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('corner-shape'));
+    expect(shape).toBe('superellipse(1.33)');
+  }
   await page.addStyleTag({
     content: 'body { --layer-menu: 175; --menu-background: green }',
   });

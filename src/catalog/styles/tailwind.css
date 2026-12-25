@@ -218,6 +218,7 @@
     background-color: var(--menu-background);
     border: var(--menu-border-width) solid var(--menu-border-color);
     border-radius: var(--menu-radius);
+    corner-shape: var(--menu-corner-shape);
     box-shadow: var(--menu-shadow);
     backdrop-filter: var(--menu-backdrop-filter);
     padding: var(--menu-padding);

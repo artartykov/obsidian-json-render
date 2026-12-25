@@ -35,15 +35,19 @@ export const colors = {
 };
 
 export const controlShadow = 'inset 0 0 0 1px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.065)';
-export const controlHeight = 'h-[30px]';
+export const controlHeight = 30;
+export const controlRadius = 'rounded-[5px]';
+export const sliderThumbSize = 18;
+export const switchSize = { width: 40, thumb: 18, padding: 2 };
+export const checkboxSize = 16;
 
 export const controlClasses: Record<string, string> = {
-  'jr-control': 'rounded-[5px] font-normal',
+  'jr-control': `${controlRadius} font-normal`,
   'jr-raised': '',
   'jr-tag': 'rounded-full px-[9px] py-[3.5px] text-sm',
   'jr-tag-default': 'bg-tag-fill text-tag',
-  'min-h-(--jr-control-height)': controlHeight,
-  'min-w-(--jr-control-height)': 'min-w-[30px]',
+  'min-h-(--jr-control-height)': `h-[${controlHeight}px]`,
+  'min-w-(--jr-control-height)': `min-w-[${controlHeight}px]`,
 };
 
 export const headingClasses: Record<string, string> = {

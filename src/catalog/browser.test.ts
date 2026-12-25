@@ -544,6 +544,9 @@ test('Select validates on closed blur and once per popup dismissal or selection'
   await restored.waitFor();
   await error.waitFor();
   await expectInvalid(trigger, true);
+  expect(await trigger.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+    'rgb(0, 0, 255)',
+  );
   expect((await events()).checked).toEqual([null]);
   await trigger.blur();
   expect((await events()).checked).toEqual([null, null]);

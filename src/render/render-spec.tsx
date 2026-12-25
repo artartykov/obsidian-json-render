@@ -53,6 +53,12 @@ export function renderSpec(
     if (typeof props.className === 'string')
       props.className = previewClasses(props.className, rootWidth);
     let contentWidth = CONTENT_WIDTH[element.type]?.(props, width) ?? width;
+    if (
+      (element.type === 'Card' || element.type === 'Grid') &&
+      typeof props.className === 'string' &&
+      props.className.split(' ').includes('hidden')
+    )
+      return null;
     if (OVERLAYS.has(element.type)) {
       const openPath = typeof props.openPath === 'string' ? props.openPath : null;
       if (!openPath || getByPath(state, openPath) !== true) return null;

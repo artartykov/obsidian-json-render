@@ -217,3 +217,21 @@ test('fits a Sparkline beside a responsive Card header', async () => {
   expect(renderToStaticMarkup(renderSpec(spec, {}, 448))).toContain('viewBox="0 0 99 40"');
   expect(await svgBounds(spec, 447)).toEqual([{ left: 25, width: 270 }]);
 });
+
+test('leaves no Grid cell for a responsively hidden Card', async () => {
+  const spec = {
+    root: 'grid',
+    elements: {
+      grid: { type: 'Grid', props: { columns: 2 }, children: ['card', 'a', 'b'] },
+      card: { type: 'Card', props: { className: '@md:hidden' }, children: ['c'] },
+      a: spark,
+      b: spark,
+      c: spark,
+    },
+  };
+  expect(await svgBounds(spec, 448)).toEqual([
+    { left: 0, width: 218 },
+    { left: 230, width: 218 },
+  ]);
+  expect(await svgBounds(spec, 447)).toHaveLength(3);
+});

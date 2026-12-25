@@ -1,4 +1,4 @@
-import { containsExpression, visitLiterals } from './expressions';
+import { containsExpression, visitKnownValues } from './expressions';
 import { isRecord } from './utils/is-record';
 
 export function bindingErrors(
@@ -49,17 +49,22 @@ function validateAction(entry: unknown, path: string, errors: string[]) {
     return;
   }
   function checkPath(value: unknown, field: string) {
+    if (isRecord(value) && typeof value.$template === 'string') {
+      if (value.$template.startsWith('${')) return;
+      value = value.$template;
+    }
     if (typeof value !== 'string' || !value.startsWith('/'))
       errors.push(field + ': expected an absolute state path');
   }
   if (action !== 'validateForm' || 'statePath' in params)
-    visitLiterals(params.statePath, prefix + '.statePath', checkPath);
+    visitKnownValues(params.statePath, prefix + '.statePath', checkPath);
   if (action === 'pushState' && 'clearStatePath' in params)
-    visitLiterals(params.clearStatePath, prefix + '.clearStatePath', checkPath);
+    visitKnownValues(params.clearStatePath, prefix + '.clearStatePath', checkPath);
   if ((action === 'pushState' || action === 'setState') && !('value' in params))
     errors.push(prefix + '.value: required');
   if (action === 'removeState')
-    visitLiterals(params.index, prefix + '.index', (index, field) => {
+    visitKnownValues(params.index, prefix + '.index', (index, field) => {
+      if (isRecord(index) && index.$index === true) return;
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0)
         errors.push(field + ': expected a non-negative integer');
     });

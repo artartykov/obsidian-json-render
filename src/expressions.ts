@@ -89,16 +89,16 @@ export function containsExpression(value: unknown, path: string, errors: string[
   return true;
 }
 
-export function visitLiterals(
+export function visitKnownValues(
   value: unknown,
   path: string,
-  visit: (literal: unknown, path: string) => void,
+  visit: (value: unknown, path: string) => void,
 ): void {
   if (isRecord(value) && Object.keys(value).some((key) => key.startsWith('$'))) {
     if ('$cond' in value) {
-      visitLiterals(value.$then, path + '.$then', visit);
-      visitLiterals(value.$else, path + '.$else', visit);
-    }
+      visitKnownValues(value.$then, path + '.$then', visit);
+      visitKnownValues(value.$else, path + '.$else', visit);
+    } else if ('$index' in value || '$template' in value) visit(value, path);
     return;
   }
   visit(value, path);

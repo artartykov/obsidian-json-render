@@ -353,6 +353,13 @@ test.each([
   ],
   ['removeState', { statePath: '/x' }, 'params.index'],
   ['removeState', { statePath: '/x', index: -1 }, 'params.index'],
+  ['removeState', { statePath: '/x', index: { $template: '0' } }, 'params.index'],
+  ['validateForm', { statePath: { $index: true } }, 'params.statePath'],
+  [
+    'validateForm',
+    { statePath: { $cond: true, $then: '/x', $else: { $index: true } } },
+    'params.statePath.$else',
+  ],
   ['removeState', { statePath: '/x', index: { nested: { $index: true } } }, 'params.index'],
   ['validateForm', null, 'params'],
   ['validateForm', { statePath: 'bad' }, 'params.statePath'],
@@ -390,6 +397,10 @@ test('preserves the guide todo actions and project watcher', () => {
 
 test('accepts ordered built-ins, falsy values and expression parameters', () => {
   const actions = [
+    {
+      action: 'removeState',
+      params: { statePath: { $template: '/lists/${id}' }, index: { $index: true } },
+    },
     validate,
     { action: 'validateForm', params: { statePath: '/result' } },
     ...[false, 0, '', null].map((value) => ({

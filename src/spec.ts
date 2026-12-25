@@ -5,7 +5,7 @@ import { bindingErrors } from './bindings';
 import { catalog, components } from './catalog/catalog';
 import { allowsOmission, elementKey, isComponentName } from './catalog/resolved-props';
 import { checkNameSchema } from './catalog/components/validation';
-import { containsExpression, visitLiterals } from './expressions';
+import { containsExpression, visitKnownValues } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
 
@@ -118,15 +118,19 @@ function elementErrors(candidate: unknown): string[] {
 
 function validateCheckNames(value: unknown, path: string, errors: string[]) {
   function validateName(name: unknown, field: string) {
+    if (isRecord(name) && typeof name.$template === 'string') {
+      if (name.$template.includes('${')) return;
+      name = name.$template;
+    }
     if (!checkNameSchema.safeParse(name).success)
       errors.push(field + ': unsupported check ' + JSON.stringify(name));
   }
   function validateCheck(check: unknown, field: string) {
-    if (isRecord(check)) visitLiterals(check.type, field + '.type', validateName);
+    if (isRecord(check)) visitKnownValues(check.type, field + '.type', validateName);
   }
-  visitLiterals(value, path, (checks, field) => {
+  visitKnownValues(value, path, (checks, field) => {
     if (Array.isArray(checks))
-      checks.forEach((check, index) => visitLiterals(check, field + '.' + index, validateCheck));
+      checks.forEach((check, index) => visitKnownValues(check, field + '.' + index, validateCheck));
   });
 }
 

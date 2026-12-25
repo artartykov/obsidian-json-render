@@ -1,5 +1,6 @@
-import { parseSpec } from '../spec';
+import { structureErrors } from '../spec';
 import { findJsonBlocks } from '../state/data-note';
+import { parseNoteBlock, propertyStateFrom } from './note-state';
 
 export interface BlockReport {
   line: number;
@@ -7,8 +8,14 @@ export interface BlockReport {
 }
 
 export function validateNote(text: string): BlockReport[] {
+  const property = propertyStateFrom(text);
   return findJsonBlocks(text, 'json-render').map((block) => {
-    const result = parseSpec(block.body, block.open + 2);
-    return { line: block.open + 1, errors: result.ok ? [] : result.errors };
+    const result = parseNoteBlock(block, property);
+    const line = block.open + 1;
+    if (!result.ok) return { line, errors: result.errors };
+    const { spec, stateFrom } = result;
+    const state = spec.state ?? {};
+    const errors = structureErrors({ ...spec, state }, stateFrom.length ? 'inline' : 'complete');
+    return { line, errors };
   });
 }

@@ -1,4 +1,4 @@
-import { validateSpec, type Spec } from '@json-render/core';
+import { validateSpec, type Spec, type SpecIssue } from '@json-render/core';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
 import { bindingErrors } from './bindings';
@@ -8,8 +8,6 @@ import { checkNameSchema } from './catalog/components/validation';
 import { containsExpression, visitKnownValues } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
-
-const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
 
 export type ParseResult =
   { ok: true; spec: Spec; stateFrom: string[] } | { ok: false; errors: string[] };
@@ -38,7 +36,7 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
   const cycle = childCycle(spec.elements);
   if (cycle) return { ok: false, errors: [`Cyclic child reference: ${cycle.join(' → ')}`] };
 
-  const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
+  const issues = structureErrors(spec, 'deferred');
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
 
@@ -168,8 +166,23 @@ function childCycle(elements: Spec['elements']): string[] | undefined {
   return undefined;
 }
 
-export function structureErrors(spec: Spec, ignored: readonly string[] = []): string[] {
+type StateCheck = 'deferred' | 'inline' | 'complete';
+
+function firstPointerKey(path: string): string {
+  return path.slice(1).split('/')[0]!.replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
+function deferIssue(spec: Spec, issue: SpecIssue, check: StateCheck): boolean {
+  if (issue.code !== 'repeat_state_mismatch') return false;
+  if (check !== 'inline') return check === 'deferred';
+  if (issue.elementKey === undefined) return false;
+  const path = spec.elements[issue.elementKey]?.repeat?.statePath;
+  if (typeof path !== 'string' || path === '/') return false;
+  return !Object.prototype.hasOwnProperty.call(spec.state ?? {}, firstPointerKey(path));
+}
+
+export function structureErrors(spec: Spec, check: StateCheck = 'complete'): string[] {
   return validateSpec(spec)
-    .issues.filter((issue) => issue.severity === 'error' && !ignored.includes(issue.code))
+    .issues.filter((issue) => issue.severity === 'error' && !deferIssue(spec, issue, check))
     .map((issue) => issue.message);
 }

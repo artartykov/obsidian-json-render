@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-wasm';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -35,10 +35,18 @@ async function note(name: string, ...blocks: string[]) {
   return path;
 }
 
-async function run(...args: string[]) {
+function runRender(...args: string[]) {
+  return runCommand('render', ...args);
+}
+
+function runNotes(command: string, ...paths: string[]) {
+  return command === 'render' ? runRender(...paths, '--out', out) : runCommand(command, ...paths);
+}
+
+async function runCommand(...args: string[]) {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-  const status = await main(['render', ...args]);
+  const status = await main(args);
   return {
     status,
     stdout: stdout.mock.calls.map(([line]) => line).join(''),
@@ -58,7 +66,7 @@ test('keeps both same-line previews and leaves unambiguous names available', asy
   const first = join(out, 'Board-1.png');
   const second = join(out, 'Board-1_2.png');
   const other = join(out, 'Board-1-1.png');
-  expect(await run(a, b, c, '--out', out)).toEqual({
+  expect(await runRender(a, b, c, '--out', out)).toEqual({
     status: 0,
     stderr: '',
     stdout: `${a}:1: ${first}\n${b}:1: ${second}\n${c}:1: ${other}\n`,
@@ -91,7 +99,7 @@ test.each(['conversion', 'data read', 'write'])('continues after a failed %s', a
     await mkdir(join(out, 'Board-5.png'), { recursive: true });
     cause = 'EISDIR';
   }
-  const result = await run(path, next, '--out', out);
+  const result = await runRender(path, next, '--out', out);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(`${path}:5: `);
   expect(result.stderr).toContain(cause);
@@ -104,7 +112,7 @@ test.each(['conversion', 'data read', 'write'])('continues after a failed %s', a
 test('reports an unavailable output directory without claiming success', async () => {
   const path = await note('Board.md', block('One'));
   await writeFile(out, 'occupied');
-  const result = await run(path, '--out', out);
+  const result = await runRender(path, '--out', out);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(out);
   expect(result.stderr).toContain('EEXIST');
@@ -118,7 +126,7 @@ test('keeps the default output location after missing and empty inputs', async (
   const empty = await note('Empty.md');
   const path = await note('Board.md', block('One'));
   const output = join(root, 'obsidian-json-render', 'Board-1.png');
-  const result = await run(missing, empty, path);
+  const result = await runRender(missing, empty, path);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(`${missing}: cannot read file`);
   expect(result.stderr).toContain(`${empty}: no json-render blocks found`);
@@ -127,7 +135,7 @@ test('keeps the default output location after missing and empty inputs', async (
 });
 
 test('returns usage status when no input is given', async () => {
-  expect((await run()).status).toBe(2);
+  expect((await runRender()).status).toBe(2);
 });
 
 test('disambiguates case variants only when the output filesystem aliases them', async () => {
@@ -138,7 +146,7 @@ test('disambiguates case variants only when the output filesystem aliases them',
   const lower = join(out, 'board-1.png');
   await writeFile(upper, 'old');
   const second = existsSync(lower) ? join(out, 'board-1_2.png') : lower;
-  const result = await run(a, b, '--out', out);
+  const result = await runRender(a, b, '--out', out);
   expect(result.status).toBe(0);
   expect(result.stdout).toBe(`${a}:1: ${upper}\n${b}:1: ${second}\n`);
   await expectPreview(upper, a, 'Upper');
@@ -158,3 +166,56 @@ test('validate reports the block line and invalid action', async () => {
     expect.stringContaining(path + ':3: elements.a.on.press.action:'),
   );
 });
+
+test.each(['validate', 'render'])(
+  '%s reports invalid declarations and continues the batch',
+  async (command) => {
+    const yaml = await note('Yaml.md', '---\nstateFrom: [\n---', block('Bad', []), block('Bad'));
+    const scalar = await note('Scalar.md', '---\nstateFrom: Data\n---', block('Bad'));
+    const entry = await note('Entry.md', '---\nstateFrom: [42]\n---', block('Bad'));
+    const blocks = await note('Blocks.md', block('Empty', []), block('Blank', [' ']), block('OK'));
+    const next = await note('Next.md', block('Next'));
+    const result = await runNotes(command, yaml, scalar, entry, blocks, next);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${yaml}:5: Invalid frontmatter YAML`);
+    expect(result.stderr).toContain(`${yaml}:5: stateFrom: expected an array of note names`);
+    expect(result.stderr).toContain(`${yaml}:9: Invalid frontmatter YAML`);
+    for (const path of [scalar, entry]) {
+      expect(result.stderr).toContain(`${path}:5: stateFrom property: expected a list of links`);
+    }
+    for (const line of [1, 5]) {
+      expect(result.stderr).toContain(
+        `${blocks}:${line}: stateFrom: expected an array of note names`,
+      );
+    }
+    expect(result.stdout).toContain(next);
+    if (command === 'render') {
+      expect((await readdir(out)).sort()).toEqual(['Blocks-9.png', 'Next-1.png']);
+    }
+  },
+);
+
+test.each(['validate', 'render'])('%s accepts a valid wikilink', async (command) => {
+  await note('Data.md', '~~~json\n{"todos":[]}\n~~~');
+  const path = await note('Valid.md', '---\nstateFrom: ["[[Data]]"]\n---', block('OK'));
+  expect((await runNotes(command, path)).status).toBe(0);
+});
+
+test.each(['validate', 'render'])(
+  '%s ends empty frontmatter before a later rule',
+  async (command) => {
+    const path = await note('EmptyHeader.md', '---\n---', block('OK'), '---');
+    expect((await runNotes(command, path)).status).toBe(0);
+  },
+);
+
+test.each(['validate', 'render'])(
+  '%s reports invalid YAML even without blocks',
+  async (command) => {
+    const path = await note('NoBlocks.md', '---\nstateFrom: [\n---');
+    const result = await runNotes(command, path);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${path}: Invalid frontmatter YAML`);
+    expect(result.stderr).toContain(`${path}: no json-render blocks found`);
+  },
+);

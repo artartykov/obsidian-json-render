@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
+import { propertyStateFrom } from './note-state';
 import { renderNote } from './render-note';
 import { validateNote } from './validate-note';
 
@@ -35,14 +36,18 @@ async function readNote(path: string): Promise<string | null> {
   }
 }
 
+function reportMissingBlocks(path: string, text: string): false {
+  const property = propertyStateFrom(text);
+  if (!property.ok) for (const error of property.errors) printError(`${path}: ${error}`);
+  printError(`${path}: no json-render blocks found`);
+  return false;
+}
+
 async function validateFile(path: string): Promise<boolean> {
   const text = await readNote(path);
   if (text === null) return false;
   const reports = validateNote(text);
-  if (reports.length === 0) {
-    printError(`${path}: no json-render blocks found`);
-    return false;
-  }
+  if (reports.length === 0) return reportMissingBlocks(path, text);
   const invalid = reports.filter((report) => report.errors.length > 0);
   for (const { line, errors } of invalid)
     for (const error of errors) printError(`${path}:${line}: ${error}`);
@@ -82,10 +87,7 @@ async function renderFile(
   const text = await readNote(path);
   if (text === null) return false;
   const blocks = await renderNote(path, text);
-  if (blocks.length === 0) {
-    printError(`${path}: no json-render blocks found`);
-    return false;
-  }
+  if (blocks.length === 0) return reportMissingBlocks(path, text);
   let success = true;
   for (const { line, errors, png } of blocks) {
     for (const error of errors) printError(`${path}:${line}: ${error}`);

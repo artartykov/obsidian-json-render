@@ -1,8 +1,8 @@
 import { PADDING, renderPng } from '../render/png';
 import { renderSpec } from '../render/render-spec';
-import { parseSpec, structureErrors } from '../spec';
+import { structureErrors } from '../spec';
 import { findJsonBlocks } from '../state/data-note';
-import { linkPath, loadNoteState, propertyStateFrom } from './note-state';
+import { loadNoteState, parseNoteBlock, propertyStateFrom } from './note-state';
 
 export const RENDER_WIDTH = 720;
 
@@ -19,17 +19,12 @@ export async function renderNote(path: string, text: string): Promise<RenderedBl
     const line = block.open + 1;
     const fail = (errors: string[]) => blocks.push({ line, errors, png: null });
     try {
-      const result = parseSpec(block.body, block.open + 2);
+      const result = parseNoteBlock(block, property);
       if (!result.ok) {
         fail(result.errors);
         continue;
       }
-      if (!property.ok) {
-        fail(property.errors);
-        continue;
-      }
-      const names = [...property.names, ...result.stateFrom.map(linkPath)];
-      const state = await loadNoteState(path, names, result.spec.state ?? {});
+      const state = await loadNoteState(path, result.stateFrom, result.spec.state ?? {});
       if (!state.ok) {
         fail(state.errors);
         continue;

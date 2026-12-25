@@ -144,3 +144,17 @@ test('disambiguates case variants only when the output filesystem aliases them',
   await expectPreview(upper, a, 'Upper');
   await expectPreview(second, b, 'Lower');
 });
+
+test('validate reports the block line and invalid action', async () => {
+  const a = { type: 'Button', props: { label: 'Go' }, on: { press: { action: 'bad' } } };
+  const path = await note(
+    'Action.md',
+    '# Heading',
+    ['~~~json-render', JSON.stringify({ root: 'a', elements: { a } }), '~~~'].join('\n'),
+  );
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  expect(await main(['validate', path])).toBe(1);
+  expect(stderr).toHaveBeenCalledWith(
+    expect.stringContaining(path + ':3: elements.a.on.press.action:'),
+  );
+});

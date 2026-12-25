@@ -88,3 +88,18 @@ export function containsExpression(value: unknown, path: string, errors: string[
   }
   return true;
 }
+
+export function visitLiterals(
+  value: unknown,
+  path: string,
+  visit: (literal: unknown, path: string) => void,
+): void {
+  if (isRecord(value) && Object.keys(value).some((key) => key.startsWith('$'))) {
+    if ('$cond' in value) {
+      visitLiterals(value.$then, path + '.$then', visit);
+      visitLiterals(value.$else, path + '.$else', visit);
+    }
+    return;
+  }
+  visit(value, path);
+}

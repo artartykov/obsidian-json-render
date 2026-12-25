@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { parseSpec, structureErrors } from './spec';
 
@@ -314,4 +315,121 @@ test('counts standalone carriage returns in duplicate locations', () => {
     ok: false,
     errors: ['Duplicate key "a" at line 11'],
   });
+});
+
+function expectErrorAt(source: string, path: string) {
+  const result = parseSpec(source);
+  expect(result.ok).toBe(false);
+  if (!result.ok)
+    expect(result.errors).toContainEqual(expect.stringContaining('elements.a.' + path + ':'));
+}
+
+const validate = { action: 'validateForm' };
+
+test.each([
+  [{ watch: 'invalid' }, 'watch'],
+  [{ on: [] }, 'on'],
+  [{ on: { typo: validate } }, 'on.typo'],
+  [{ watch: { name: validate } }, 'watch.name'],
+  [{ on: { press: { action: 'bad' } } }, 'on.press.action'],
+  [{ on: { press: [validate, { action: 'bad' }] } }, 'on.press.1.action'],
+  [{ watch: { '/x': [validate, null] } }, 'watch./x.1'],
+  [{ watch: { '/x': { action: 'bad' } } }, 'watch./x.action'],
+] as const)('rejects invalid bindings %j', (bindings, path) => {
+  const a = { type: 'Button', props: { label: 'Go' }, ...bindings };
+  expectErrorAt(JSON.stringify({ root: 'a', elements: { a } }), path);
+});
+
+test.each([
+  ['setState', undefined, 'params'],
+  ['setState', { value: 1 }, 'params.statePath'],
+  ['setState', { statePath: '/x' }, 'params.value'],
+  ['pushState', { statePath: '/x' }, 'params.value'],
+  ['pushState', { statePath: '/x', value: 0, clearStatePath: 'bad' }, 'params.clearStatePath'],
+  [
+    'pushState',
+    { statePath: '/x', value: { title: { $state: 'bad' } } },
+    'params.value.title.$state',
+  ],
+  ['removeState', { statePath: '/x' }, 'params.index'],
+  ['removeState', { statePath: '/x', index: -1 }, 'params.index'],
+  ['removeState', { statePath: '/x', index: { nested: { $index: true } } }, 'params.index'],
+  ['validateForm', null, 'params'],
+  ['validateForm', { statePath: 'bad' }, 'params.statePath'],
+] as const)('checks %s parameters %j', (action, params, path) => {
+  const a = {
+    type: 'Button',
+    props: { label: 'Go' },
+    watch: { '/x': [validate, { action, params }] },
+  };
+  expectErrorAt(JSON.stringify({ root: 'a', elements: { a } }), 'watch./x.1.' + path);
+});
+
+test.each([undefined, { other: { $state: '/password' } }])(
+  'rejects unknown checks with args %j',
+  (args) => {
+    const checks = [{ type: 'requried', message: 'Required', args }];
+    expectErrorAt(
+      single('Input', { label: 'Name', name: 'name', value: { $bindState: '/name' }, checks }),
+      'props.checks.0.type',
+    );
+  },
+);
+
+test('preserves the guide todo actions and project watcher', () => {
+  const guide = readFileSync('docs/guide.template.md', 'utf8');
+  const todo = guide
+    .split('## Events and actions')[1]!
+    .split('```json-render\n')[1]!
+    .split('```')[0]!;
+  const watcher = guide.split('## Watchers')[1]!.split('```json\n')[1]!.split('```')[0]!;
+  for (const source of [todo, '{"root":"project","elements":{"project":' + watcher + '}}']) {
+    expect(parseSpec(source)).toMatchObject({ ok: true, spec: JSON.parse(source) as unknown });
+  }
+});
+
+test('accepts ordered built-ins, falsy values and expression parameters', () => {
+  const actions = [
+    validate,
+    { action: 'validateForm', params: { statePath: '/result' } },
+    ...[false, 0, '', null].map((value) => ({
+      action: 'setState',
+      params: { statePath: { $state: '/target' }, value },
+    })),
+    { action: 'removeState', params: { statePath: '/list', index: { $state: '/selection' } } },
+  ];
+  const a = {
+    type: 'Button',
+    props: { label: 'Go' },
+    on: { press: actions },
+    watch: { '/x': actions },
+  };
+  expect(parseSpec(JSON.stringify({ root: 'a', elements: { a } }))).toMatchObject({
+    ok: true,
+    spec: { elements: { a } },
+  });
+});
+
+test('accepts the documented checks and aliases', () => {
+  const checks = [
+    'required',
+    'email',
+    'url',
+    'numeric',
+    'minLength',
+    'maxLength',
+    'min',
+    'max',
+    'pattern',
+    'matches',
+    'equalTo',
+    'lessThan',
+    'greaterThan',
+    'requiredIf',
+  ].map((type) => ({ type, message: 'Invalid' }));
+  expect(
+    parseSpec(
+      single('Input', { name: 'name', label: 'Name', value: { $bindState: '/name' }, checks }),
+    ).ok,
+  ).toBe(true);
 });

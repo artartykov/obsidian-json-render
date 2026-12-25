@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-wasm';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -35,10 +35,14 @@ async function note(name: string, ...blocks: string[]) {
   return path;
 }
 
-async function run(...args: string[]) {
+function run(...args: string[]) {
+  return runCommand('render', ...args);
+}
+
+async function runCommand(...args: string[]) {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-  const status = await main(['render', ...args]);
+  const status = await main(args);
   return {
     status,
     stdout: stdout.mock.calls.map(([line]) => line).join(''),
@@ -157,4 +161,38 @@ test('validate reports the block line and invalid action', async () => {
   expect(stderr).toHaveBeenCalledWith(
     expect.stringContaining(path + ':3: elements.a.on.press.action:'),
   );
+});
+
+test.each(['validate', 'render'])(
+  '%s reports invalid declarations and continues the batch',
+  async (command) => {
+    const yaml = await note('Yaml.md', '---\nstateFrom: [\n---', block('Bad'));
+    const scalar = await note('Scalar.md', '---\nstateFrom: Data\n---', block('Bad'));
+    const entry = await note('Entry.md', '---\nstateFrom: [42]\n---', block('Bad'));
+    const blocks = await note('Blocks.md', block('Empty', []), block('Blank', [' ']), block('OK'));
+    const next = await note('Next.md', block('Next'));
+    const options = command === 'render' ? ['--out', out] : [];
+    const result = await runCommand(command, yaml, scalar, entry, blocks, next, ...options);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${yaml}:5: Invalid frontmatter YAML`);
+    for (const path of [scalar, entry]) {
+      expect(result.stderr).toContain(`${path}:5: stateFrom property: expected a list of links`);
+    }
+    for (const line of [1, 5]) {
+      expect(result.stderr).toContain(
+        `${blocks}:${line}: stateFrom: expected an array of note names`,
+      );
+    }
+    expect(result.stdout).toContain(next);
+    if (command === 'render') {
+      expect((await readdir(out)).sort()).toEqual(['Blocks-9.png', 'Next-1.png']);
+    }
+  },
+);
+
+test.each(['validate', 'render'])('%s accepts a valid wikilink', async (command) => {
+  await note('Data.md', '~~~json\n{"todos":[]}\n~~~');
+  const path = await note('Valid.md', '---\nstateFrom: ["[[Data]]"]\n---', block('OK'));
+  const options = command === 'render' ? ['--out', out] : [];
+  expect((await runCommand(command, path, ...options)).status).toBe(0);
 });

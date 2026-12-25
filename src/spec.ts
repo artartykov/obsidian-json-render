@@ -1,4 +1,4 @@
-import { validateSpec, type Spec } from '@json-render/core';
+import { validateSpec, type Spec, type SpecIssue } from '@json-render/core';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
 import { bindingErrors } from './bindings';
@@ -8,8 +8,6 @@ import { checkNameSchema } from './catalog/components/validation';
 import { containsExpression, visitKnownValues } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
-
-const STATE_DEPENDENT_ISSUES = ['repeat_state_mismatch'];
 
 export type ParseResult =
   { ok: true; spec: Spec; stateFrom: string[] } | { ok: false; errors: string[] };
@@ -38,7 +36,7 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
   const cycle = childCycle(spec.elements);
   if (cycle) return { ok: false, errors: [`Cyclic child reference: ${cycle.join(' → ')}`] };
 
-  const issues = structureErrors(spec, STATE_DEPENDENT_ISSUES);
+  const issues = structureErrors(spec, (issue) => issue.code === 'repeat_state_mismatch');
   return issues.length > 0 ? { ok: false, errors: issues } : { ok: true, spec, stateFrom };
 }
 
@@ -168,8 +166,8 @@ function childCycle(elements: Spec['elements']): string[] | undefined {
   return undefined;
 }
 
-export function structureErrors(spec: Spec, ignored: readonly string[] = []): string[] {
+export function structureErrors(spec: Spec, defer?: (issue: SpecIssue) => boolean): string[] {
   return validateSpec(spec)
-    .issues.filter((issue) => issue.severity === 'error' && !ignored.includes(issue.code))
+    .issues.filter((issue) => issue.severity === 'error' && !defer?.(issue))
     .map((issue) => issue.message);
 }

@@ -17,8 +17,8 @@ export function propertyStateFrom(text: string): NoteNames {
   let frontmatter: unknown;
   try {
     frontmatter = parseYaml(yaml);
-  } catch {
-    return { ok: true, names: [] };
+  } catch (error) {
+    return { ok: false, errors: [`Invalid frontmatter YAML: ${String(error)}`] };
   }
   const value = isRecord(frontmatter) ? frontmatter.stateFrom : undefined;
   if (value === undefined || value === null) return { ok: true, names: [] };

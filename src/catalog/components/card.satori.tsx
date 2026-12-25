@@ -14,23 +14,42 @@ const cardClasses = (props: { centered?: unknown; className?: unknown }) =>
     'w-full',
   );
 
-export const cardContentWidth = (props: Record<string, unknown>, width: number) =>
-  Math.min(width, cardLimit(props.maxWidth) ?? width) -
-  horizontalInset(contentClasses) -
-  horizontalInset(cardClasses(props));
+const sectionGap = 24;
 
-export const CardSatori: Preview<typeof Card.definition> = (props, children) => (
-  <div style={{ maxWidth: cardLimit(props.maxWidth) }} tw={cardClasses(props)}>
-    {(text(props.title) || text(props.description)) && (
-      <div tw="flex flex-col px-6 mb-6">
-        {text(props.title) && <div tw="font-semibold">{text(props.title)}</div>}
-        {text(props.description) && (
-          <div tw="text-muted-foreground text-sm mt-2">{text(props.description)}</div>
-        )}
+function cardLayout(props: Record<string, unknown>, width: number) {
+  const classes = cardClasses(props);
+  const maxWidth = cardLimit(props.maxWidth);
+  const header = text(props.title) || text(props.description);
+  const row = classes.split(' ').includes('flex-row');
+  const available = Math.min(width, maxWidth ?? width) - horizontalInset(classes);
+  const sectionWidth = row && header ? (available - sectionGap) / 2 : available;
+  return {
+    classes,
+    maxWidth,
+    header,
+    sectionStyle: row ? { width: Math.max(0, sectionWidth) } : undefined,
+    contentWidth: sectionWidth - horizontalInset(contentClasses),
+  };
+}
+
+export const cardContentWidth = (props: Record<string, unknown>, width: number) =>
+  cardLayout(props, width).contentWidth;
+
+export const CardSatori: Preview<typeof Card.definition> = (props, children, { width }) => {
+  const { classes, maxWidth, header, sectionStyle } = cardLayout(props, width);
+  return (
+    <div style={{ maxWidth, gap: sectionGap }} tw={classes}>
+      {header && (
+        <div style={sectionStyle} tw={contentClasses}>
+          {text(props.title) && <div tw="font-semibold">{text(props.title)}</div>}
+          {text(props.description) && (
+            <div tw="text-muted-foreground text-sm mt-2">{text(props.description)}</div>
+          )}
+        </div>
+      )}
+      <div style={{ ...sectionStyle, gap: 12 }} tw={contentClasses}>
+        {children}
       </div>
-    )}
-    <div style={{ gap: 12 }} tw={contentClasses}>
-      {children}
     </div>
-  </div>
-);
+  );
+};

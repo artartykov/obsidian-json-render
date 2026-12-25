@@ -1,3 +1,4 @@
+import inter from '@fontsource/inter/files/inter-latin-400-normal.woff';
 import type { Spec } from '@json-render/core';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -149,7 +150,7 @@ async function svgBounds(spec: Spec, width: number) {
   const nodes: SatoriNode[] = [];
   await satori(<div tw="flex flex-col w-full">{tree}</div>, {
     width,
-    fonts: [],
+    fonts: [{ name: 'Inter', data: Buffer.from(inter) }],
     tailwindConfig,
     onNodeDetected: (node) => nodes.push(node),
   });
@@ -162,19 +163,16 @@ test('keeps a centered auto-width Card wide enough for a percentage-sized Sparkl
   ]);
 });
 
+const sparklineGrid = (className: string, children: string[]): Spec => ({
+  root: 'grid',
+  elements: {
+    grid: { type: 'Grid', props: { columns: 1, className }, children },
+    ...Object.fromEntries(children.map((key) => [key, spark])),
+  },
+});
+
 test('keeps both Sparklines visible in a centered auto-width Grid', async () => {
-  const spec = {
-    root: 'grid',
-    elements: {
-      grid: {
-        type: 'Grid',
-        props: { columns: 1, className: 'w-auto self-center @md:grid-cols-2' },
-        children: ['a', 'b'],
-      },
-      a: spark,
-      b: spark,
-    },
-  };
+  const spec = sparklineGrid('w-auto self-center @md:grid-cols-2', ['a', 'b']);
   expect(await svgBounds(spec, 448)).toEqual([
     { left: 0, width: 218 },
     { left: 230, width: 218 },
@@ -182,20 +180,7 @@ test('keeps both Sparklines visible in a centered auto-width Grid', async () => 
 });
 
 test('stacks responsive Grid rows even with a flex direction utility', async () => {
-  const spec = {
-    root: 'grid',
-    elements: {
-      grid: {
-        type: 'Grid',
-        props: { columns: 1, className: '@md:grid-cols-2 @md:flex-row' },
-        children: ['a', 'b', 'c', 'd'],
-      },
-      a: spark,
-      b: spark,
-      c: spark,
-      d: spark,
-    },
-  };
+  const spec = sparklineGrid('@md:grid-cols-2 @md:flex-row', ['a', 'b', 'c', 'd']);
   expect(await svgBounds(spec, 448)).toEqual([
     { left: 0, width: 218 },
     { left: 230, width: 218 },
@@ -214,4 +199,21 @@ test.each(['Dialog', 'Drawer'])('fits a pie inside the %s padding and border', (
   };
   const markup = renderToStaticMarkup(renderSpec(spec, { open: true }, 150));
   expect(markup).toContain('viewBox="0 0 100 100"');
+});
+
+test('fits a Sparkline beside a responsive Card header', async () => {
+  const spec = {
+    root: 'card',
+    elements: {
+      card: {
+        type: 'Card',
+        props: { title: 'Title', maxWidth: 'sm', className: '@md:flex-row' },
+        children: ['spark'],
+      },
+      spark,
+    },
+  };
+  expect(await svgBounds(spec, 448)).toEqual([{ left: 196, width: 99 }]);
+  expect(renderToStaticMarkup(renderSpec(spec, {}, 448))).toContain('viewBox="0 0 99 40"');
+  expect(await svgBounds(spec, 447)).toEqual([{ left: 25, width: 270 }]);
 });

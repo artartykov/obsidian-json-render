@@ -48,6 +48,7 @@ export const Input = defineComponent({
         {props.label && <Label htmlFor={id}>{props.label}</Label>}
         <InputPrimitive
           id={id}
+          aria-invalid={errors.length > 0 || undefined}
           name={props.name ?? undefined}
           type={props.type ?? 'text'}
           placeholder={props.placeholder ?? ''}

@@ -41,6 +41,7 @@ export const Textarea = defineComponent({
         {props.label && <Label htmlFor={id}>{props.label}</Label>}
         <TextareaPrimitive
           id={id}
+          aria-invalid={errors.length > 0 || undefined}
           name={props.name ?? undefined}
           placeholder={props.placeholder ?? ''}
           rows={props.rows ?? 3}

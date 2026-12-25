@@ -1,4 +1,5 @@
 import { type Preview, satoriClasses, options } from '../preview';
+import { controlHeight, controlShadow } from '../styles/preview-theme';
 import { tabsListVariants } from '../ui/tabs';
 import type { Tabs } from './tabs';
 
@@ -8,11 +9,12 @@ export const TabsSatori: Preview<typeof Tabs.definition> = (props, children, { b
   const active = boundValue ?? props.defaultValue ?? tabs[0]?.value;
   return (
     <div style={{ gap: 8 }} tw="flex flex-col w-full">
-      <div tw={satoriClasses(tabsListVariants(), 'h-9')}>
+      <div tw={satoriClasses(tabsListVariants(), controlHeight)}>
         {tabs.map((tab) => (
           <div
             key={tab.value}
-            tw={`flex h-full items-center justify-center rounded-md px-2 text-sm font-medium ${tab.value === active ? 'bg-primary/10 text-foreground shadow-sm' : 'text-muted-foreground'}`}
+            style={tab.value === active ? { boxShadow: controlShadow } : undefined}
+            tw={`flex h-full items-center justify-center rounded-[5px] px-2 text-sm ${tab.value === active ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}`}
           >
             {tab.label}
           </div>

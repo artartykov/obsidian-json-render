@@ -9,7 +9,7 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        'peer border-border data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=checked]:border-primary focus-visible:border-focus focus-visible:ring-focus/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive size-(--toggle-size) shrink-0 rounded-[4px] border shadow-xs transition-shadow outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50',
+        'peer jr-control jr-checkbox grid place-content-center size-(--jr-item-size) shrink-0 border disabled:opacity-50',
         className,
       )}
       {...props}
@@ -18,7 +18,7 @@ function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxP
         data-slot="checkbox-indicator"
         className="grid place-content-center text-current transition-none"
       >
-        <CheckIcon className="size-[calc(var(--toggle-size)*0.875)]" />
+        <CheckIcon className="size-[calc(var(--jr-item-size)*0.875)]" />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

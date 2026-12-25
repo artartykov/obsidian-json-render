@@ -50,10 +50,10 @@
   --font-popup: var(--font-interface, inherit);
   --text-interface: var(--font-ui-small, inherit);
   --color-*: initial;
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.625rem;
-  --radius-xl: 0.875rem;
+  --radius-sm: var(--radius-s);
+  --radius-md: var(--radius-m);
+  --radius-lg: var(--radius-l);
+  --radius-xl: initial;
   --shadow-xs: var(--shadow-s);
   --shadow-sm: var(--shadow-s);
   --shadow-md: var(--shadow-l);
@@ -61,6 +61,8 @@
   --shadow-xl: var(--shadow-l);
   --color-link: var(--link-color);
   --color-link-hover: var(--link-color-hover, var(--link-color));
+  --color-primary-hover: var(--interactive-accent-hover);
+  --color-slider-fill: var(--slider-fill-background);
   --color-primary: var(--interactive-accent);
   --color-primary-foreground: var(--text-on-accent);
   --color-foreground: var(--text-normal);
@@ -74,12 +76,15 @@
   --color-hover: var(--background-modifier-hover);
   --color-surface: var(--background-primary);
   --color-cover: var(--background-modifier-cover);
-  --color-slider-thumb: var(--slider-thumb-background);
   --color-toggle-thumb: var(--toggle-thumb-color);
   --color-callout-info: var(--callout-info);
   --color-callout-warning: var(--callout-warning);
   --color-callout-success: var(--callout-success);
   --color-callout-error: var(--callout-error);
+}
+
+@utility rounded-xl {
+  border-radius: var(--radius-xl);
 }
 
 @layer base {
@@ -119,9 +124,39 @@
     --jr-chart-cyan: var(--color-cyan);
     --jr-chart-pink: var(--color-pink);
     --jr-chart-yellow: var(--color-yellow);
+    --jr-tab-shadow: var(--input-shadow);
+    --jr-field-radius: var(--input-radius);
+    --jr-button-radius: var(--button-radius);
     --jr-toggle-size: var(--checkbox-size, 1rem);
     --jr-control-height: var(--input-height, 2.25rem);
     @apply @container text-foreground;
+    caret-color: var(--caret-color);
+  }
+
+  .json-render-root ::selection {
+    background-color: var(--text-selection);
+  }
+
+  .json-render-root ::placeholder {
+    color: var(--input-placeholder-color, var(--text-faint));
+  }
+
+  .json-render-root ::-webkit-scrollbar {
+    width: var(--scrollbar-width);
+    height: var(--scrollbar-height);
+    background: var(--scrollbar-bg);
+  }
+
+  .json-render-root ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb-bg);
+    background-clip: padding-box;
+    border: solid transparent;
+    border-width: var(--scrollbar-border-width);
+    border-radius: var(--scrollbar-radius);
+  }
+
+  .json-render-root ::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-active-thumb-bg);
   }
 
   [data-pressable] {
@@ -138,6 +173,126 @@
 }
 
 @layer components {
+  .jr-field {
+    outline: none;
+    padding: var(--input-padding);
+    line-height: 1.25;
+    border-width: var(--input-border-width, 1px);
+    border-radius: var(--jr-field-radius);
+  }
+
+  .jr-field:enabled:hover:not(:focus) {
+    border-color: var(--background-modifier-border-hover);
+  }
+
+  .jr-field:focus {
+    border-color: var(--background-modifier-border-focus);
+    box-shadow: 0 0 0 1px var(--background-modifier-border-focus);
+  }
+
+  .jr-control {
+    line-height: 1.25;
+    border-radius: var(--jr-button-radius);
+    font-weight: var(--input-font-weight);
+  }
+
+  .jr-raised {
+    box-shadow: var(--input-shadow);
+  }
+
+  .jr-raised:enabled:hover {
+    box-shadow: var(--input-shadow-hover, var(--input-shadow));
+  }
+
+  .jr-control:focus-visible {
+    outline: 2px solid var(--background-modifier-border-focus);
+    outline-offset: 1px;
+  }
+
+  .jr-field[aria-invalid='true'],
+  .jr-control[aria-invalid='true'] {
+    outline: 2px solid var(--color-red);
+    outline-offset: 1px;
+  }
+
+  .jr-control[data-placeholder] {
+    color: var(--input-placeholder-color, var(--text-faint));
+  }
+
+  .jr-tag {
+    padding: var(--tag-padding-y) var(--tag-padding-x);
+    border-radius: var(--tag-radius);
+    font-size: var(--tag-size);
+    font-weight: var(--tag-weight);
+  }
+
+  .jr-tag-default {
+    color: var(--tag-color);
+    background-color: var(--tag-background);
+    border: var(--tag-border-width) solid var(--tag-border-color);
+  }
+
+  .jr-checkbox {
+    border-radius: var(--checkbox-radius);
+    border-color: var(--checkbox-border-color);
+  }
+
+  .jr-checkbox:enabled:hover {
+    border-color: var(--checkbox-border-color-hover);
+  }
+
+  .jr-checkbox[data-state='checked'] {
+    color: var(--checkbox-marker-color);
+    background-color: var(--checkbox-color);
+    border-color: transparent;
+  }
+
+  .jr-checkbox[data-state='checked']:enabled:hover {
+    background-color: var(--checkbox-color-hover);
+  }
+
+  .jr-switch {
+    --jr-scale: calc(var(--jr-item-size) / var(--jr-toggle-size));
+    width: calc(var(--toggle-width, 40px) * var(--jr-scale));
+    padding: var(--toggle-border-width, 2px);
+    border-radius: var(--toggle-radius);
+  }
+
+  .jr-switch-thumb {
+    width: calc(var(--toggle-thumb-width, 18px) * var(--jr-scale));
+    height: calc(var(--toggle-thumb-height, 18px) * var(--jr-scale));
+    border-radius: var(--toggle-thumb-radius);
+  }
+
+  .jr-slider-track {
+    height: var(--slider-track-height);
+    background: var(--slider-track-background);
+  }
+
+  .jr-slider-thumb {
+    background-color: var(--slider-thumb-background);
+    width: var(--slider-thumb-width);
+    height: var(--slider-thumb-height);
+    border: var(--slider-thumb-border-width) solid var(--slider-thumb-border-color);
+    border-radius: var(--slider-thumb-radius);
+    box-shadow: var(--slider-thumb-shadow);
+  }
+
+  .jr-slider-thumb:hover {
+    background-color: var(--slider-thumb-background-hover);
+    box-shadow: var(--slider-thumb-shadow-hover);
+  }
+
+  .jr-slider-thumb:active {
+    width: var(--slider-thumb-width-active);
+    height: var(--slider-thumb-height-active);
+    box-shadow: var(--slider-thumb-shadow-active);
+  }
+
+  .jr-slider-thumb:focus-visible {
+    box-shadow: var(--slider-thumb-shadow-focus);
+  }
+
   .jr-link {
     --jr-link-decoration: var(--link-decoration);
     text-decoration: var(--jr-link-decoration, underline);

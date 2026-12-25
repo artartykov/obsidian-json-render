@@ -59,6 +59,7 @@ export const Select = defineComponent({
         >
           <SelectTrigger
             id={id}
+            aria-invalid={errors.length > 0 || undefined}
             className="w-full"
             onBlur={(event) => {
               if (event.currentTarget.getAttribute('aria-expanded') === 'false') validateOnBlur?.();

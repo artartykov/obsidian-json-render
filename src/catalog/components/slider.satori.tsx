@@ -14,14 +14,14 @@ export const SliderSatori: Preview<typeof Slider.definition> = (props) => {
           <span tw="text-muted-foreground">{String(value)}</span>
         </div>
       )}
-      <div tw="flex relative w-full h-4 items-center">
-        <div tw="flex w-full h-1.5 rounded-full bg-muted overflow-hidden">
+      <div tw="flex relative w-full h-[30px] items-center">
+        <div tw="flex w-full h-1 rounded-full bg-border-hover overflow-hidden">
           <div style={{ width: `${percent}%` }} tw="flex h-full bg-primary" />
         </div>
-        <div style={{ position: 'absolute', left: 0, right: 16, top: 0, bottom: 0 }} tw="flex">
+        <div style={{ position: 'absolute', left: 0, right: 18, top: 6, bottom: 6 }} tw="flex">
           <div
-            style={{ position: 'absolute', left: `${percent}%`, width: 16, height: 16 }}
-            tw="flex rounded-full border border-primary bg-slider-thumb shadow-sm"
+            style={{ position: 'absolute', left: `${percent}%`, width: 18, height: 18 }}
+            tw="flex rounded-full border border-border-hover bg-slider-thumb shadow-sm"
           />
         </div>
       </div>

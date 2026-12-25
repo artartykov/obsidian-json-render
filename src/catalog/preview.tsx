@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { output, ZodObject } from 'zod';
-import { colors, controlHeight } from './styles/preview-theme';
+import { colors, controlClasses } from './styles/preview-theme';
 import { records } from './records';
 import { cn } from './ui/cn';
 
@@ -78,10 +78,10 @@ export const Box = ({
   height?: number;
 }) => (
   <div
-    style={height ? { height } : undefined}
-    tw="flex w-full rounded-md border border-border bg-transparent px-3 py-2 text-sm"
+    style={{ height: height ?? 30, alignItems: height ? 'flex-start' : 'center' }}
+    tw="flex w-full rounded-[5px] border border-border bg-transparent px-2 py-1 text-sm"
   >
-    {value ? <span>{value}</span> : <span tw="text-muted-foreground">{placeholder}</span>}
+    {value ? <span>{value}</span> : <span tw="text-faint">{placeholder}</span>}
   </div>
 );
 
@@ -105,11 +105,11 @@ const SATORI_REPLACEMENTS: Record<string, string> = {
   grid: 'flex flex-col',
   'w-fit': 'self-start',
   'shadow-xs': 'shadow-sm',
-  'h-(--jr-control-height)': controlHeight,
+  ...controlClasses,
 };
 
 const SATORI_UNSUPPORTED =
-  /:|^\[|^(?:group|peer)(?:\/|$)|^(?:gap-|relative|whitespace-|transition|outline-|ring-|grid-cols-|col-start-|line-clamp-|tracking-)/;
+  /:|^\[|^(?:group|peer)(?:\/|$)|^(?:gap-|relative|wrap-anywhere|whitespace-|transition|outline-|ring-|grid-cols-|col-start-|line-clamp-|tracking-)/;
 
 export function satoriClasses(...classes: string[]): string {
   return cn('border-border', ...classes)

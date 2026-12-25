@@ -327,6 +327,9 @@ function expectErrorAt(source: string, path: string) {
 const validate = { action: 'validateForm' };
 
 test.each([
+  [{ on: { press: { ...validate, confirm: {} } } }, 'on.press.confirm.message'],
+  [{ watch: { '/x': { ...validate, confirm: {} } } }, 'watch./x.confirm.message'],
+  [{ on: { press: { ...validate, onSuccess: { action: 'bad' } } } }, 'on.press.onSuccess.action'],
   [{ watch: 'invalid' }, 'watch'],
   [{ on: [] }, 'on'],
   [{ on: { typo: validate } }, 'on.typo'],
@@ -407,6 +410,11 @@ test('accepts ordered built-ins, falsy values and expression parameters', () => 
       params: { statePath: { $template: '/lists/${id}' }, index: { $index: true } },
     },
     validate,
+    {
+      ...validate,
+      onSuccess: { action: 'pushState', params: { statePath: '/list', value: { id: '$id' } } },
+    },
+    { ...validate, confirm: { title: 'Review', message: 'Ready?' }, preventDefault: true },
     { action: 'validateForm', params: { statePath: '/result' } },
     ...[false, 0, '', null].map((value) => ({
       action: 'setState',

@@ -1,3 +1,4 @@
+import { ActionBindingSchema } from '@json-render/core';
 import { containsExpression, visitKnownValues } from './expressions';
 import { isRecord } from './utils/is-record';
 
@@ -40,6 +41,19 @@ function validateAction(entry: unknown, path: string, errors: string[]) {
   ) {
     errors.push(path + '.action: unsupported action ' + JSON.stringify(action));
     return;
+  }
+  for (const key of ['confirm', 'preventDefault', 'onSuccess', 'onError'] as const) {
+    const value = entry[key];
+    if (value === undefined) continue;
+    if ((key === 'onSuccess' || key === 'onError') && isRecord(value) && 'action' in value) {
+      validateAction(value, path + '.' + key, errors);
+      continue;
+    }
+    const result = ActionBindingSchema.shape[key].safeParse(value);
+    if (!result.success) {
+      for (const issue of result.error.issues)
+        errors.push([path, key, ...issue.path].join('.') + ': ' + issue.message);
+    }
   }
   const { params } = entry;
   if (action === 'validateForm' && params === undefined) return;

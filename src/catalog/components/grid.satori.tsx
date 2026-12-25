@@ -11,7 +11,7 @@ const requireColumns = (props: { columns?: unknown; className?: unknown }) => {
 };
 
 const gridClasses = (props: { className?: unknown }) =>
-  satoriClasses('flex flex-col', text(props.className), 'w-full');
+  satoriClasses('flex', text(props.className), 'flex-col w-full');
 
 const gridGap = (props: { gap?: unknown }) => gap[text(props.gap) || 'md'] ?? 12;
 

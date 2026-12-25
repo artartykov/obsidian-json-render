@@ -95,23 +95,20 @@ test.each([
   expect(markup.split(`viewBox="0 0 ${cell} 40"`)).toHaveLength(3);
 });
 
+const pie = (donut: boolean) => ({
+  type: 'Chart',
+  props: {
+    type: 'pie',
+    donut,
+    height: 240,
+    labelKey: 'name',
+    data: [{ name: 'Books', pages: 12 }],
+    series: [{ key: 'pages', label: 'Pages' }],
+  },
+});
+
 test.each([false, true])('fits the pie and its legend in a narrow cell (donut %s)', (donut) => {
-  const spec = {
-    root: 'chart',
-    elements: {
-      chart: {
-        type: 'Chart',
-        props: {
-          type: 'pie',
-          donut,
-          height: 240,
-          labelKey: 'name',
-          data: [{ name: 'Books', pages: 12 }],
-          series: [{ key: 'pages', label: 'Pages' }],
-        },
-      },
-    },
-  };
+  const spec = { root: 'chart', elements: { chart: pie(donut) } };
   const markup = renderToStaticMarkup(renderSpec(spec, {}, 150));
   expect(markup).toContain('width="150" height="150" viewBox="0 0 150 150"');
   expect(markup).toContain('M75,4 A71,71');
@@ -182,4 +179,39 @@ test('keeps both Sparklines visible in a centered auto-width Grid', async () => 
     { left: 0, width: 218 },
     { left: 230, width: 218 },
   ]);
+});
+
+test('stacks responsive Grid rows even with a flex direction utility', async () => {
+  const spec = {
+    root: 'grid',
+    elements: {
+      grid: {
+        type: 'Grid',
+        props: { columns: 1, className: '@md:grid-cols-2 @md:flex-row' },
+        children: ['a', 'b', 'c', 'd'],
+      },
+      a: spark,
+      b: spark,
+      c: spark,
+      d: spark,
+    },
+  };
+  expect(await svgBounds(spec, 448)).toEqual([
+    { left: 0, width: 218 },
+    { left: 230, width: 218 },
+    { left: 0, width: 218 },
+    { left: 230, width: 218 },
+  ]);
+});
+
+test.each(['Dialog', 'Drawer'])('fits a pie inside the %s padding and border', (type) => {
+  const spec = {
+    root: 'overlay',
+    elements: {
+      overlay: { type, props: { title: 'Title', openPath: '/open' }, children: ['chart'] },
+      chart: pie(false),
+    },
+  };
+  const markup = renderToStaticMarkup(renderSpec(spec, { open: true }, 150));
+  expect(markup).toContain('viewBox="0 0 100 100"');
 });

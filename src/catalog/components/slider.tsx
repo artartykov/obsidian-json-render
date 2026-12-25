@@ -28,7 +28,7 @@ export const Slider = defineComponent({
     return (
       <div className="space-y-2">
         {props.label && (
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-2">
             <Label className="text-sm">{props.label}</Label>
             <span className="text-interface text-muted-foreground">{value}</span>
           </div>

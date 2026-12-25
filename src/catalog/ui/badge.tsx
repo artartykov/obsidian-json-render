@@ -5,15 +5,16 @@ import { Slot } from 'radix-ui';
 import { cn } from './cn';
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-full border border-transparent px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-focus focus-visible:ring-focus/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
+  'inline-flex items-center justify-center jr-tag w-fit max-w-full wrap-anywhere [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-focus focus-visible:ring-focus/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground [a&]:hover:bg-primary/90',
+        default: 'jr-tag-default',
         secondary: 'bg-muted text-foreground [a&]:hover:bg-muted/90',
         destructive:
           'bg-destructive text-primary-foreground [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20',
-        outline: 'border-border text-foreground [a&]:hover:bg-hover [a&]:hover:text-foreground',
+        outline:
+          'border border-border text-foreground [a&]:hover:bg-hover [a&]:hover:text-foreground',
       },
     },
     defaultVariants: {

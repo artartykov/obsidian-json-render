@@ -10,6 +10,10 @@ export const chartColorValues = {
 };
 
 export const colors = {
+  tag: '#8a5cf5',
+  'tag-fill': 'rgba(152, 115, 247, 0.1)',
+  faint: '#ababab',
+  'border-hover': '#d4d4d4',
   surface: '#ffffff',
   foreground: '#222222',
   primary: '#9873f7',
@@ -30,7 +34,21 @@ export const colors = {
   'callout-error': chartColorValues.red,
 };
 
-export const controlHeight = 'h-9';
+export const controlShadow = 'inset 0 0 0 1px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.065)';
+export const controlHeight = 30;
+export const controlRadius = 'rounded-[5px]';
+export const sliderThumbSize = 18;
+export const switchSize = { width: 40, thumb: 18, padding: 2 };
+export const checkboxSize = 16;
+
+export const controlClasses: Record<string, string> = {
+  'jr-control': `${controlRadius} font-normal`,
+  'jr-raised': '',
+  'jr-tag': 'rounded-full px-[9px] py-[3.5px] text-sm',
+  'jr-tag-default': 'bg-tag-fill text-tag',
+  'min-h-(--jr-control-height)': `h-[${controlHeight}px]`,
+  'min-w-(--jr-control-height)': `min-w-[${controlHeight}px]`,
+};
 
 export const headingClasses: Record<string, string> = {
   h1: 'text-2xl font-bold',
@@ -45,7 +63,7 @@ export const tailwindConfig = {
   theme: {
     extend: {
       colors,
-      borderRadius: { xl: '14px', lg: '10px', md: '8px', sm: '6px' },
+      borderRadius: { xl: '24px', lg: '12px', md: '8px', sm: '4px' },
     },
   },
 };

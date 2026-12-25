@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { stdout } from 'node:process';
 import * as timers from 'node:timers';
 import { build } from 'esbuild';
-import { type Browser, chromium } from 'playwright-core';
+import { type Browser, type Locator, chromium } from 'playwright-core';
 import { beforeAll, expect, onTestFinished, test } from 'vitest';
 
 declare const fixture: typeof import('./browser.fixture');
@@ -444,8 +444,40 @@ async function renderFields(...types: string[]) {
       ...Object.fromEntries(types.map((type) => [type, field(type, 'blur')])),
     },
   });
+  await page.evaluate((css) => {
+    const note = document.querySelector('main')!;
+    note.shadowRoot!.adoptedStyleSheets = [fixture.styleSheet(css)];
+  }, css);
+  await page.addStyleTag({
+    content: 'main { --color-red: red; --background-modifier-border-focus: blue }',
+  });
   return { page, events: () => page.evaluate(() => form.events) };
 }
+
+async function expectInvalid(control: Locator, invalid: boolean) {
+  const state = await control.evaluate((el) => ({
+    invalid: el.getAttribute('aria-invalid') === 'true',
+    errorOutline: getComputedStyle(el).outlineColor === 'rgb(255, 0, 0)',
+  }));
+  expect(state).toEqual({ invalid, errorOutline: invalid });
+}
+
+test('text fields expose and clear validation errors on blur', async () => {
+  const { page } = await renderFields('Input', 'Textarea');
+  const fields = page.getByRole('textbox');
+  expect(await fields.count()).toBe(4);
+  for (const field of await fields.all()) {
+    await field.focus();
+    await field.blur();
+    const error = page.getByText(/required/);
+    await error.waitFor();
+    await expectInvalid(field, true);
+    await field.fill('Done');
+    await field.blur();
+    await error.waitFor({ state: 'hidden' });
+    await expectInvalid(field, false);
+  }
+}, 20000);
 
 test('bound toggles validate only their own row on blur', async () => {
   const { page, events } = await renderFields('Checkbox', 'Switch');
@@ -455,6 +487,7 @@ test('bound toggles validate only their own row on blur', async () => {
     await toggle.focus();
     await toggle.blur();
     await error.waitFor();
+    await expectInvalid(toggle, true);
     expect(
       await page
         .getByRole(role)
@@ -466,6 +499,7 @@ test('bound toggles validate only their own row on blur', async () => {
     expect(await error.isVisible()).toBe(true);
     await toggle.blur();
     await error.waitFor({ state: 'hidden' });
+    await expectInvalid(toggle, false);
   }
   expect(await events()).toEqual({ checked: [null, true, null, true], writes: 2, changes: 2 });
   expect(await page.evaluate(() => form.store.getSnapshot())).toEqual({
@@ -509,6 +543,10 @@ test('Select validates on closed blur and once per popup dismissal or selection'
   await page.keyboard.press('Escape');
   await restored.waitFor();
   await error.waitFor();
+  await expectInvalid(trigger, true);
+  expect(await trigger.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(
+    'rgb(0, 0, 255)',
+  );
   expect((await events()).checked).toEqual([null]);
   await trigger.blur();
   expect((await events()).checked).toEqual([null, null]);
@@ -523,6 +561,7 @@ test('Select validates on closed blur and once per popup dismissal or selection'
   await page.getByRole('option', { name: 'Two' }).click();
   await restored.waitFor();
   await error.waitFor({ state: 'hidden' });
+  await expectInvalid(trigger, false);
   expect(await events()).toEqual({ checked: [null, null, null, 'Two'], writes: 1, changes: 1 });
 }, 20000);
 

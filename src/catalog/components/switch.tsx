@@ -45,6 +45,7 @@ export const Switch = defineComponent({
           </Label>
           <SwitchPrimitive
             id={id}
+            aria-invalid={errors.length > 0 || undefined}
             className={toggleSizeClass(props.size)}
             checked={checked}
             onBlur={hasValidation && validateOn === 'blur' ? validate : undefined}

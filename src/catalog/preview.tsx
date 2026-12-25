@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import type { output, ZodObject } from 'zod';
-import { colors, controlHeight } from './styles/preview-theme';
+import {
+  colors,
+  controlClasses,
+  controlHeight,
+  controlRadius,
+  checkboxSize,
+} from './styles/preview-theme';
 import { records } from './records';
 import { cn } from './ui/cn';
 
@@ -78,10 +84,10 @@ export const Box = ({
   height?: number;
 }) => (
   <div
-    style={height ? { height } : undefined}
-    tw="flex w-full rounded-md border border-border bg-transparent px-3 py-2 text-sm"
+    style={{ height: height ?? controlHeight, alignItems: height ? 'flex-start' : 'center' }}
+    tw={`flex w-full ${controlRadius} border border-border bg-transparent px-2 py-1 text-sm`}
   >
-    {value ? <span>{value}</span> : <span tw="text-muted-foreground">{placeholder}</span>}
+    {value ? <span>{value}</span> : <span tw="text-faint">{placeholder}</span>}
   </div>
 );
 
@@ -91,7 +97,8 @@ export const OutlineButton = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-export const toggleSize = (props: { size?: unknown }) => (props.size === 'lg' ? 20 : 16);
+export const toggleSize = (props: { size?: unknown }) =>
+  checkboxSize * (props.size === 'lg' ? 1.25 : 1);
 
 export const Overlay = ({ title, children }: { title: string; children: ReactNode }) => (
   <div tw="flex flex-col w-full rounded-lg border border-border bg-surface p-6 mt-2">
@@ -105,11 +112,11 @@ const SATORI_REPLACEMENTS: Record<string, string> = {
   grid: 'flex flex-col',
   'w-fit': 'self-start',
   'shadow-xs': 'shadow-sm',
-  'h-(--jr-control-height)': controlHeight,
+  ...controlClasses,
 };
 
 const SATORI_UNSUPPORTED =
-  /:|^\[|^(?:group|peer)(?:\/|$)|^(?:gap-|relative|whitespace-|transition|outline-|ring-|grid-cols-|col-start-|line-clamp-|tracking-)/;
+  /:|^\[|^(?:group|peer)(?:\/|$)|^(?:gap-|relative|wrap-anywhere|whitespace-|transition|outline-|ring-|grid-cols-|col-start-|line-clamp-|tracking-)/;
 
 export function satoriClasses(...classes: string[]): string {
   return cn('border-border', ...classes)

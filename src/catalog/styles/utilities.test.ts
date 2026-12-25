@@ -68,3 +68,25 @@ test('built colors follow inherited theme variables without overriding them', ()
     generated.match(/\.bg-primary(?:,[^{}]+)?\{background-color:var\(--interactive-accent\)/),
   ).toBeTruthy();
 });
+
+test('compiled controls use inherited geometry and text interaction colors', () => {
+  for (const [size, radius] of Object.entries({ sm: 's', md: 'm', lg: 'l', xl: 'xl' })) {
+    expect(generated).toContain(`.rounded-${size}{border-radius:var(--radius-${radius})`);
+  }
+  for (const token of [
+    'input-radius',
+    'button-radius',
+    'input-shadow',
+    'tag-radius',
+    'tag-padding-x',
+    'tag-padding-y',
+    'tag-color',
+    'tag-background',
+    'scrollbar-thumb-bg',
+    'text-selection',
+    'text-faint',
+    'caret-color',
+  ]) {
+    expect(generated).toContain(`var(--${token}`);
+  }
+});

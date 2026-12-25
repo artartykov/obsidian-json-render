@@ -1,15 +1,15 @@
-import { type Preview, text } from '../preview';
+import { type Preview, text, toggleSize } from '../preview';
 import { colors } from '../styles/preview-theme';
 import type { Checkbox } from './checkbox';
 
 export const CheckboxSatori: Preview<typeof Checkbox.definition> = (props) => {
-  const size = props.size === 'lg' ? 20 : 16;
+  const size = toggleSize(props);
   const checked = props.checked === true;
   return (
     <div style={{ gap: 8 }} tw="flex items-center">
       <div
         style={{ width: size, height: size }}
-        tw={`flex items-center justify-center rounded border text-xs ${checked ? 'bg-primary border-primary text-primary-foreground' : 'border-border'}`}
+        tw={`flex items-center justify-center rounded-sm border text-xs ${checked ? 'bg-primary border-primary text-primary-foreground' : 'border-faint'}`}
       >
         {checked && (
           <svg

@@ -8,16 +8,14 @@ function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimi
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-border focus-visible:border-focus focus-visible:ring-focus/50 group/switch inline-flex shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 h-[calc(var(--toggle-size)*1.15)] w-[calc(var(--toggle-size)*2)]',
+        'peer jr-control jr-switch inline-flex shrink-0 items-center data-[state=checked]:justify-end data-[state=checked]:bg-primary data-[state=unchecked]:bg-border enabled:hover:data-[state=checked]:bg-primary-hover enabled:hover:data-[state=unchecked]:bg-muted-foreground disabled:opacity-50',
         className,
       )}
       {...props}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className={cn(
-          'bg-toggle-thumb pointer-events-none block rounded-full ring-0 transition-transform size-(--toggle-size) data-[state=checked]:translate-x-[calc(100%-2px)] data-[state=unchecked]:translate-x-0',
-        )}
+        className={cn('jr-switch-thumb bg-toggle-thumb pointer-events-none block')}
       />
     </SwitchPrimitive.Root>
   );

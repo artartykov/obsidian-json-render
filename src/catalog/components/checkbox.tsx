@@ -42,6 +42,7 @@ export const Checkbox = defineComponent({
         <div className="flex items-center space-x-2">
           <CheckboxPrimitive
             id={id}
+            aria-invalid={errors.length > 0 || undefined}
             className={toggleSizeClass(props.size)}
             checked={checked}
             onBlur={hasValidation && validateOn === 'blur' ? validate : undefined}

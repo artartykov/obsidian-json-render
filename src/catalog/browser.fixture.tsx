@@ -1,4 +1,4 @@
-import { createStateStore, type Spec } from '@json-render/core';
+import { builtInValidationFunctions, createStateStore, type Spec } from '@json-render/core';
 import { JSONUIProvider, Renderer } from '@json-render/react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -6,13 +6,15 @@ import { setStateInSource } from '../state/source';
 import { registry } from './registry';
 import { PortalContainerContext } from './ui/portal';
 
+const required = builtInValidationFunctions.required!;
+
 export function mount(spec: Spec, target = document.body, portals: HTMLElement | null = null) {
   const store = createStateStore(spec.state ?? {});
   const shadow = target.attachShadow({ mode: 'open' });
   const events = { checked: [] as unknown[], writes: 0, changes: 0 };
-  const present = (value: unknown) => {
+  builtInValidationFunctions.required = (value, ...args) => {
     events.checked.push(value);
-    return value != null;
+    return required(value, ...args);
   };
   const root = createRoot(shadow);
   flushSync(() =>
@@ -22,7 +24,6 @@ export function mount(spec: Spec, target = document.body, portals: HTMLElement |
           <JSONUIProvider
             registry={registry}
             store={store}
-            validationFunctions={{ present }}
             handlers={{
               changed: async () => {
                 events.changes++;

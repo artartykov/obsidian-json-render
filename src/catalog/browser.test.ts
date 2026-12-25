@@ -427,7 +427,7 @@ function field(type: string, validateOn?: string) {
       ...(toggle
         ? { checked: { $bindItem: type } }
         : { value: { $bindItem: type }, options: ['One', 'Two'] }),
-      checks: [{ type: 'present', message: type + ' required' }],
+      checks: [{ type: 'required', message: type + ' required' }],
       ...(validateOn && { validateOn }),
     },
     on: { change: { action: 'changed' } },

@@ -1636,3 +1636,15 @@ test.each(invalidNotes)(
     expect(notices[0]?.message).toContain(error);
   },
 );
+
+test('an invalid button shows a block error before mounting controls', async () => {
+  const { mountCopy, el, errors } = await mount();
+  block.unload();
+  el.appendChild.mockClear();
+  const a = { type: 'Button', props: { label: 'Go' }, on: { press: { action: 'bad' } } };
+  block = mountCopy(JSON.stringify({ root: 'a', elements: { a } }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(errors).toContain('Invalid json-render block');
+  expect(errors.join(' ')).toContain('elements.a.on.press.action');
+  expect(el.appendChild).not.toHaveBeenCalled();
+});

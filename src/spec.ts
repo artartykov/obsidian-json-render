@@ -1,9 +1,11 @@
 import { validateSpec, type Spec } from '@json-render/core';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import { z, type ZodError, type ZodObject, type ZodType } from 'zod';
+import { bindingErrors } from './bindings';
 import { catalog, components } from './catalog/catalog';
 import { allowsOmission, elementKey, isComponentName } from './catalog/resolved-props';
-import { containsExpression } from './expressions';
+import { checkNameSchema } from './catalog/components/validation';
+import { containsExpression, visitKnownValues } from './expressions';
 import { parseJsonTree, sourceLine } from './json';
 import { isRecord } from './utils/is-record';
 
@@ -28,7 +30,7 @@ export function parseSpec(source: string, firstLine = 1): ParseResult {
     ...(stateFrom ? [] : ['stateFrom: expected an array of note names']),
     ...(structure.success ? [] : formatZodError(structure.error)),
     ...repeatErrors(candidate),
-    ...propErrors(candidate),
+    ...elementErrors(candidate),
   ];
   if (errors.length > 0 || !stateFrom) return { ok: false, errors };
 
@@ -96,20 +98,39 @@ function repeatErrors(candidate: unknown): string[] {
   });
 }
 
-function propErrors(candidate: unknown): string[] {
+function elementErrors(candidate: unknown): string[] {
   if (!isRecord(candidate) || !isRecord(candidate.elements)) return [];
   return Object.entries(candidate.elements).flatMap(([key, element]) => {
     if (!isRecord(element) || !isComponentName(element.type)) return [];
     const props: Record<string, unknown> = isRecord(element.props) ? element.props : {};
-    const errors: string[] = [];
+    const errors = bindingErrors(element, components[element.type].events, `elements.${key}`);
     const dynamic = Object.keys(props).filter((name) =>
       containsExpression(props[name], `elements.${key}.props.${name}`, errors),
     );
+    if ('checks' in props) validateCheckNames(props.checks, `elements.${key}.props.checks`, errors);
     if (errors.length) return errors;
     const result = lenientProps(components[element.type].props, dynamic).safeParse(props);
     return result.success
       ? []
       : formatZodError(result.error, `elements.${key}.props (${element.type}) `);
+  });
+}
+
+function validateCheckNames(value: unknown, path: string, errors: string[]) {
+  function validateName(name: unknown, field: string) {
+    if (isRecord(name) && typeof name.$template === 'string') {
+      if (/\$\{[^}]+\}/.test(name.$template)) return;
+      name = name.$template;
+    }
+    if (!checkNameSchema.safeParse(name).success)
+      errors.push(field + ': unsupported check ' + JSON.stringify(name));
+  }
+  function validateCheck(check: unknown, field: string) {
+    if (isRecord(check)) visitKnownValues(check.type, field + '.type', validateName);
+  }
+  visitKnownValues(value, path, (checks, field) => {
+    if (Array.isArray(checks))
+      checks.forEach((check, index) => visitKnownValues(check, field + '.' + index, validateCheck));
   });
 }
 
